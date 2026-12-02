@@ -2,25 +2,61 @@ import { exact, exactSum, canonicalJson } from "./profitReports";
 import { decimalSource } from "./salesAnalytics";
 import { dispatchOrderHeaders } from './dispatchOrderNumber';
 
-export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@11-dispatch-date";
+export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@12-completed-dispatch";
 export const DEDUCTION_STORE_RULE = 'deduction-store@1-sh-number';
+const completedDateHeader = '完成日期';
+const skcQuantityHeader = 'SKC数量(件)';
 export const supplementFields = {
   owner: ["登记人", "姓名", "名字", "名字+店铺", "负责人", "采购人", "跟单人"],
-  date: ["日期", "登记日期", "代发日期", "月份", "年月"],
+  date: [completedDateHeader, "日期", "登记日期", "代发日期", "月份", "年月"],
   store: ["店铺", "店铺名称", "店铺号", "店铺编号"],
   platformSkc: ["SKC", "skc", "平台SKC"],
   supplierNumber: ["供方货号", "货号"],
   businessId: ["订单号", "补扣款单号", "扣款单号", "单号"],
   order1688: dispatchOrderHeaders,
-  quantity: ["sku数量", "件数", "数量", "采购数量", "发货数量"],
+  quantity: [skcQuantityHeader, "sku数量", "件数", "数量", "采购数量", "发货数量"],
   amount: ["分摊后运费", "分摊金额", "扣款金额", "运费金额", "金额"],
 };
 const normalized = value => String(value ?? "").normalize("NFKC").trim();
 const headerKey = value => normalized(value).replace(/\s/g, "").toLowerCase();
-export function suggestSupplementStore(sourceName, stores=[]) {
+// In a completed-purchase export one store column can contain both full names
+// and numbers. Use the entire sheet and the ledger to detect name collisions.
+function completedDispatchStoreAliases(cells, headerIndex, fields, stores) {
+  const headers = cells[headerIndex];
+  if (headerKey(headers[Number(fields.date)]) !== headerKey(completedDateHeader)
+    || headerKey(headers[Number(fields.quantity)]) !== headerKey(skcQuantityHeader)
+    || !(Number(fields.store) >= 0)) return null;
+
+  const ledgerStores = new Set(stores);
+  const labels = new Set(ledgerStores);
+  for (let index = headerIndex + 1; index < cells.length; index++) {
+    labels.add(normalized(cells[index][Number(fields.store)]));
+  }
+  const groups = new Map();
+  for (const label of labels) {
+    const name = normalized(label).toUpperCase();
+    const parts = /^((?:\p{Script=Han}+)?(?:SH)?)(\d+)店?$/u.exec(name);
+    if (!parts) continue;
+    const [, prefix, number] = parts;
+    const group = groups.get(number) ?? { names: new Set(), prefixes: new Set(), targets: [] };
+    group.names.add(name);
+    if (prefix && prefix !== 'SH') group.prefixes.add(prefix);
+    if (ledgerStores.has(label)) group.targets.push(label);
+    groups.set(number, group);
+  }
+  const aliases = new Map();
+  for (const { names, prefixes, targets } of groups.values()) {
+    if (targets.length === 1 && prefixes.size <= 1) {
+      for (const name of names) aliases.set(name, targets[0]);
+    }
+  }
+  return aliases;
+}
+export function suggestSupplementStore(sourceName, stores=[], completedAliases) {
   const name=normalized(sourceName).toUpperCase();
   const exactMatches=stores.filter(store=>normalized(store).toUpperCase()===name);
   if(exactMatches.length)return exactMatches.length===1?exactMatches[0]:'';
+  if(completedAliases)return completedAliases.get(name) ?? '';
   if(!/^\d+(?:店)?$/.test(name))return '';
   const matches=stores.filter(store=>/^\d+(?:店)?$/.test(normalized(store))&&normalized(store).replace(/店$/,'')===name.replace(/店$/,''));
   return matches.length===1?matches[0]:'';
@@ -65,6 +101,7 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
   if (!includeAll && !(selectedSet ? selectedSet.size : marker)) throw new Error(kind==='dispatch'?"请选择登记人或全部登记人。":"请选择供方货号或全部记录。");
   if (!includeAll && !(Number(fields[ownerField]) >= 0)) throw new Error(kind==='dispatch'?"未识别登记人列，请在高级设置中映射。":"未识别供方货号列，请在高级设置中映射。");
   if (!(Number(fields[kind === "dispatch" ? "quantity" : "amount"]) >= 0)) throw new Error(kind==='dispatch'?"未识别数量列，请在高级设置中映射。":"未识别扣款金额列，请在高级设置中映射。");
+  const storeAliases = kind === 'dispatch' ? completedDispatchStoreAliases(cells, headerIndex, fields, stores) : null;
   const rows = [], errors = [], ignored = [];
   let group=null;
   for (let index = headerIndex+1; index < cells.length; index++) {
@@ -132,7 +169,7 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
     if (amount === null || (kind === "dispatch" && !/^\d+$/.test(exact(amount)))) { errors.push({ ...position, message:kind==='dispatch'?"数量须为非负整数，请核对源数量列。":"扣款金额须为有效数值，空金额不能按零计入。" }); continue; }
     const identifiers = ["businessId", "order1688", "platformSkc", "supplierNumber"];
     if (identifiers.some(field => typeof get(field) === "number" && (!Number.isSafeInteger(get(field)) || Math.abs(get(field)) >= 1e15))) { errors.push({ ...position, message:"源表数字标识符可能已丢失精度，请使用原始文本单号。" }); continue; }
-    const targetStore = sourceStore ? (kind==='deduction'?suggestDeductionStore(sourceStore,stores):suggestSupplementStore(sourceStore,stores))||sourceStore : fallbackStore;
+    const targetStore = sourceStore ? (kind==='deduction'?suggestDeductionStore(sourceStore,stores):suggestSupplementStore(sourceStore,stores,storeAliases))||sourceStore : fallbackStore;
     if (kind === "deduction" && !targetStore) { errors.push({ ...position, code:'missing_store', message:"请为此工作表选择实际店铺。" }); continue; }
     const mapped=new Set(Object.values(fields).map(Number).filter(value=>value>=0));
     const remarks=values.flatMap((value,col)=>!mapped.has(col)&&normalized(value)?[{column:col+1,header:normalized(headers[col]),value:normalized(value)}]:[]);

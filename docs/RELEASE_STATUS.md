@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.2.2 稳定版
+
+代发导入支持「已完成采购代发」导出，自动识别完成日期、SKC 件数以及可唯一匹配的店号。[2.2.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.2)
+
 ## 2.2.1 稳定版
 
 跨月趋势复用来源未变的月份。利润页按当前采用的批次读取代发和扣款明细，沿用原有的来源顺序。[2.2.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.1)

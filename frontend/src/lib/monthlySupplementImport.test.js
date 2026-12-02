@@ -1,7 +1,8 @@
 import { expect,it } from "vitest";
 import * as XLSX from "xlsx";
 import { readSupplementWorkbook } from "./monthlySupplementImport";
-import { inspectSupplementSource } from "../domain/monthlySupplements";
+import { inspectSupplementSource, suggestSupplementMapping } from "../domain/monthlySupplements";
+import { dispatchSourcePeriods } from "../domain/dispatchPeriods";
 it('preserves actual source coordinates for a non-A1 XLSX range',async()=>{
  const sheet={B5:{t:'s',v:'姓名'},C5:{t:'s',v:'数量'},B6:{t:'s',v:'测试人员'},C6:{t:'n',v:3},'!ref':'B5:C6'};
  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'来源');
@@ -65,4 +66,30 @@ it('reads a shared XLSX purchase merge across SKCs and leaves out-of-range blank
  expect(inspectSupplementSource(sources[1],{kind:'dispatch',includeAll:true}).rows[0].order1688).toBe('');
  const roundTrip=XLSX.read(bytes,{type:'array'});
  expect(roundTrip.Sheets['甲'].G2).toMatchObject({t:'s',v:anchor});
+});
+it('detects completed-purchase detail quantities beside order totals and splits merged and serial dates by month', async () => {
+  const headers = ['数量总计', '完成日期', '店铺', '登记人', '订单号', 'SKC', 'ＳＫＣ 数量（件）', '1688订单号', '1688整单实付'];
+  const aprilEnd = (Date.UTC(2026, 3, 30) - Date.UTC(1899, 11, 30)) / 86400000;
+  const purchaseId = '0010000000000000012';
+  const sheet = XLSX.utils.aoa_to_sheet([['采购记录'], headers,
+    [9, aprilEnd, '样例SH42', '登记甲', 'P1', 'S1', 4, purchaseId, 108],
+    [null, null, null, null, 'P1', 'S2', 5],
+    [7, aprilEnd + 1, 42, '登记甲', 'P2', 'S3', 7, '0010000000000000013', 70]]);
+  sheet.B3.z = 'yyyy-mm-dd';
+  sheet['!merges'] = [0, 1, 2, 3, 7, 8].map(c => ({s:{r:2,c}, e:{r:3,c}}));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, '采购明细');
+  const bytes = XLSX.write(book, {type:'array',bookType:'xlsx'});
+  const [source] = await readSupplementWorkbook({name:'采购.xlsx',arrayBuffer:async()=>bytes}, 'dispatch');
+  expect(source.headerRow).toBe(2);
+  source.mapping = suggestSupplementMapping(source.cells[source.headerRow - 1]);
+  expect(source.mapping).toMatchObject({date:'1', quantity:'6', amount:'-1'});
+  const scope = dispatchSourcePeriods(source, '2026-04');
+  expect(scope.periods).toEqual(['2026-04','2026-05']);
+  const preview = month => inspectSupplementSource(source, {kind:'dispatch', headerRow:source.headerRow,
+    mapping:source.mapping, ownerMarker:'登记甲', stores:['42店'], periodScope:{...scope, selected:new Set([month])}});
+  expect(preview('2026-04').rows).toMatchObject([
+    {sourceRow:3, store:'42店', platformSkc:'S1', quantityExact:'4', order1688:purchaseId, dispatchDate:'2026-04-30'},
+    {sourceRow:4, store:'42店', platformSkc:'S2', quantityExact:'5', order1688:purchaseId, dispatchDateSourceRow:3}]);
+  expect(preview('2026-05').rows).toMatchObject([{sourceRow:5, store:'42店', quantityExact:'7', dispatchDate:'2026-05-01'}]);
 });

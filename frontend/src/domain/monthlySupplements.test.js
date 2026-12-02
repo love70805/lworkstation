@@ -33,6 +33,25 @@ it('matches trimmed registrant names exactly and retains all remarks and source 
  expect(candidate('dispatch',result.rows,{adoptedQuantityExact:'99'}).adoptedQuantityExact).toBe('5');
 });
 it.each([
+  [['示例sh42', 42], ['42店'], ['42店', '42店']],
+  [['示例sh42', 42], ['示例SH42'], ['示例SH42', '示例SH42']],
+  [['示例0042', '0042', 42], ['0042店', '42店'], ['0042店', '0042店', '42店']],
+  [['甲SH42', 42], ['甲SH42', '乙42'], ['甲SH42', '42']],
+  [['甲SH42', '乙42'], ['42店'], ['甲SH42', '乙42']],
+  [['甲SH42', '乙42'], ['甲SH42'], ['甲SH42', '乙42']],
+  [[42, '42店', '甲SH42'], ['42', '42店'], ['42', '42店', '甲SH42']],
+])('resolves completed-purchase store labels %j against %j without guessing', (labels, stores, expected) => {
+  const cells = [['完成日期', '店铺', '登记人', '订单号', 'SKC', 'SKC 数量（件）', '1688订单号'],
+    ...labels.map((label, index) => ['8/1', label, '甲人', 'O' + index, 'S', 1, 'P' + index])];
+  const result = inspectSupplementSource({...source([]), cells}, {kind:'dispatch', stores, includeAll:true});
+  expect(result.rows.map(row => row.store)).toEqual(expected);
+  expect(result.rows.map(row => row.originalStore)).toEqual(labels.map(String));
+  if (expected.some(store => !stores.includes(store))) {
+    expect(() => normalizeSupplementCandidate({kind:'dispatch', ledgerId:'L', workspaceId:'W',
+      period:'2026-08', rows:result.rows}, {...context, stores})).toThrow('不在本月账本中');
+  }
+});
+it.each([
  ['sh20',['20店'],'20店'],['SH27',['27店'],'27店'],[' ｓｈ２０ ',['20店'],'20店'],
  ['901',['901店'],'901店'],['EZ627',['627店'],''],['sh20',['27店'],''],
  ['sh20',['20','20店'],''],['sh20',['sh20','20店'],'sh20'],['sh20',['sh20','SH20','20店'],''],

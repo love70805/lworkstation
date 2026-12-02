@@ -3,3 +3,4 @@ allowBuilds:
 overrides:
   # CVE-2026-93749: validate indexed source-map offsets in PostCSS's existing range.
   'postcss@8.5.25>source-map-js': 1.2.2
+  'ws@>=8 <8.23.0': 8.23.0
