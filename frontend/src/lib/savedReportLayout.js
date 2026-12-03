@@ -9,7 +9,7 @@ const attribute=(tag,name)=>tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
 const fail=()=>{throw new Error('报告样式信息不足，无法调整下载布局。原始存档保持不变。');};
 
 // Change presentation only. Preserve numeric XML literals, text, merges and files.
-export function formatSavedReportLayout(bytes){
+export function formatSavedReportLayout(bytes, { preserveSummaryView = true } = {}){
   let book;try{book=XLSX.read(bytes,{type:'array',bookFiles:true});}catch{return fail();}
   const files=new Map(Object.entries(book.files??{}).filter(([name,entry])=>name&&entry.type===2&&name!=='\u0001Sh33tJ5').map(([name,entry])=>[name,new Uint8Array(entry.content)]));
   const read=name=>files.has(name)?new TextDecoder().decode(files.get(name)):fail();
@@ -61,7 +61,8 @@ export function formatSavedReportLayout(bytes){
       return /\bs="[^"]*"/.test(cell)?cell.replace(/\bs="[^"]*"/,`s="${id}"`):cell.replace(/\/?>(?=$)/,end=>` s="${id}"${end}`);
     });
     if(name==='汇总表')xml=lowerSavedReportSummary(xml,sheet);
-    files.set(file,new TextEncoder().encode(unfreezeReportSheet(xml)));
+    if (name !== '汇总表' || !preserveSummaryView) xml = unfreezeReportSheet(xml);
+    files.set(file,new TextEncoder().encode(xml));
   }
   let themed=styles.replace(block[0],`<cellXfs count="${originals.length+variants.length}">${block[1]}${variants.join('')}</cellXfs>`);
   const theme = [profitThemeXml, storeDeductionThemeV16, previousProfitThemeXml].find(theme => styles.includes(theme.fonts)) ?? reportThemeXml;

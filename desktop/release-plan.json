@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/dispatch-only-stores-2-2-3",
+  "integrationBranch": "codex/summary-frozen-header-2-2-4",
   "requiredCommits": [
     {
-      "module": "release-2.2.2",
-      "commit": "2ef4e0916c6941a451d60afde7f8e9a343753c30"
+      "module": "release-2.2.3",
+      "commit": "f769880609abaac4b7c61b0cf702c282a5fa2b63"
     }
   ]
 }
