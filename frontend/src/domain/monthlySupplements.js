@@ -2,7 +2,7 @@ import { exact, exactSum, canonicalJson } from "./profitReports";
 import { decimalSource } from "./salesAnalytics";
 import { dispatchOrderHeaders } from './dispatchOrderNumber';
 
-export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@12-completed-dispatch";
+export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@13-dispatch-only-stores";
 export const DEDUCTION_STORE_RULE = 'deduction-store@1-sh-number';
 const completedDateHeader = '完成日期';
 const skcQuantityHeader = 'SKC数量(件)';
@@ -21,22 +21,19 @@ const normalized = value => String(value ?? "").normalize("NFKC").trim();
 const headerKey = value => normalized(value).replace(/\s/g, "").toLowerCase();
 // In a completed-purchase export one store column can contain both full names
 // and numbers. Use the entire sheet and the ledger to detect name collisions.
-function completedDispatchStoreAliases(cells, headerIndex, fields, stores) {
-  const headers = cells[headerIndex];
-  if (headerKey(headers[Number(fields.date)]) !== headerKey(completedDateHeader)
-    || headerKey(headers[Number(fields.quantity)]) !== headerKey(skcQuantityHeader)
-    || !(Number(fields.store) >= 0)) return null;
-
+function completedDispatchStoreAliases(sourceLabels, stores) {
   const ledgerStores = new Set(stores);
-  const labels = new Set(ledgerStores);
-  for (let index = headerIndex + 1; index < cells.length; index++) {
-    labels.add(normalized(cells[index][Number(fields.store)]));
-  }
+  const labels = new Set([...ledgerStores, ...sourceLabels]);
   const groups = new Map();
+  const aliases = new Map();
   for (const label of labels) {
     const name = normalized(label).toUpperCase();
+    if (!name) continue;
     const parts = /^((?:\p{Script=Han}+)?(?:SH)?)(\d+)店?$/u.exec(name);
-    if (!parts) continue;
+    if (!parts) {
+      if (!aliases.has(name)) aliases.set(name, normalized(label));
+      continue;
+    }
     const [, prefix, number] = parts;
     const group = groups.get(number) ?? { names: new Set(), prefixes: new Set(), targets: [] };
     group.names.add(name);
@@ -44,10 +41,9 @@ function completedDispatchStoreAliases(cells, headerIndex, fields, stores) {
     if (ledgerStores.has(label)) group.targets.push(label);
     groups.set(number, group);
   }
-  const aliases = new Map();
-  for (const { names, prefixes, targets } of groups.values()) {
-    if (targets.length === 1 && prefixes.size <= 1) {
-      for (const name of names) aliases.set(name, targets[0]);
+  for (const [number, { names, prefixes, targets }] of groups) {
+    if (targets.length <= 1 && prefixes.size <= 1) {
+      for (const name of names) aliases.set(name, targets[0] ?? number);
     }
   }
   return aliases;
@@ -101,7 +97,11 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
   if (!includeAll && !(selectedSet ? selectedSet.size : marker)) throw new Error(kind==='dispatch'?"请选择登记人或全部登记人。":"请选择供方货号或全部记录。");
   if (!includeAll && !(Number(fields[ownerField]) >= 0)) throw new Error(kind==='dispatch'?"未识别登记人列，请在高级设置中映射。":"未识别供方货号列，请在高级设置中映射。");
   if (!(Number(fields[kind === "dispatch" ? "quantity" : "amount"]) >= 0)) throw new Error(kind==='dispatch'?"未识别数量列，请在高级设置中映射。":"未识别扣款金额列，请在高级设置中映射。");
-  const storeAliases = kind === 'dispatch' ? completedDispatchStoreAliases(cells, headerIndex, fields, stores) : null;
+  const completedDispatch = kind === 'dispatch' && Number(fields.store) >= 0
+    && headerKey(headers[Number(fields.date)]) === headerKey(completedDateHeader)
+    && headerKey(headers[Number(fields.quantity)]) === headerKey(skcQuantityHeader);
+  const storeAliases = completedDispatch
+    ? completedDispatchStoreAliases(cells.slice(headerIndex + 1).map(row => row[Number(fields.store)]), stores) : null;
   const rows = [], errors = [], ignored = [];
   let group=null;
   for (let index = headerIndex+1; index < cells.length; index++) {
@@ -169,7 +169,9 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
     if (amount === null || (kind === "dispatch" && !/^\d+$/.test(exact(amount)))) { errors.push({ ...position, message:kind==='dispatch'?"数量须为非负整数，请核对源数量列。":"扣款金额须为有效数值，空金额不能按零计入。" }); continue; }
     const identifiers = ["businessId", "order1688", "platformSkc", "supplierNumber"];
     if (identifiers.some(field => typeof get(field) === "number" && (!Number.isSafeInteger(get(field)) || Math.abs(get(field)) >= 1e15))) { errors.push({ ...position, message:"源表数字标识符可能已丢失精度，请使用原始文本单号。" }); continue; }
-    const targetStore = sourceStore ? (kind==='deduction'?suggestDeductionStore(sourceStore,stores):suggestSupplementStore(sourceStore,stores,storeAliases))||sourceStore : fallbackStore;
+    const matchedStore = sourceStore && (kind === 'deduction' ? suggestDeductionStore(sourceStore, stores) : suggestSupplementStore(sourceStore, stores, storeAliases));
+    const targetStore = matchedStore || sourceStore || fallbackStore;
+    if (completedDispatch && matchedStore && !stores.includes(matchedStore)) position.sourceOnlyStore = true;
     if (kind === "deduction" && !targetStore) { errors.push({ ...position, code:'missing_store', message:"请为此工作表选择实际店铺。" }); continue; }
     const mapped=new Set(Object.values(fields).map(Number).filter(value=>value>=0));
     const remarks=values.flatMap((value,col)=>!mapped.has(col)&&normalized(value)?[{column:col+1,header:normalized(headers[col]),value:normalized(value)}]:[]);
@@ -180,10 +182,22 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
 
 export function normalizeSupplementCandidate(input, { ledger, stores }) {
   if (!["dispatch","deduction"].includes(input.kind) || input.period !== ledger.period || input.ledgerId !== ledger.id || input.workspaceId !== ledger.workspaceId) throw new Error("补充数据与目标工作区或账本月份不一致。");
-  const rows = (input.rows ?? []).map(raw => {
+  const inputRows = input.rows ?? [];
+  const sourceOnlyRows = inputRows.filter(row => row.sourceOnlyStore && row.kind === 'dispatch');
+  // Retained and newly selected files share a store namespace. Recheck their
+  // original labels together against the sales stores visible at adoption.
+  const sourceAliases = sourceOnlyRows.length
+    ? completedDispatchStoreAliases(sourceOnlyRows.map(row => row.originalStore), stores) : null;
+  const rows = inputRows.map(raw => {
     const { id, batchId, workspaceId, ledgerId, ...row } = raw;
     if (row.kind !== input.kind) throw new Error("补充数据类型不一致。");
-    if (input.kind === 'dispatch' && row.store && !stores.includes(row.store)) throw new Error(`代发店铺 ${row.store} 不在本月账本中。`);
+    if (input.kind === 'dispatch' && row.sourceOnlyStore) {
+      const target = !row.manual && normalized(row.originalStore) && suggestSupplementStore(row.originalStore, stores, sourceAliases);
+      if (!target) throw new Error(`代发来源中的店铺「${row.originalStore}」无法唯一对应，请核对同号店铺。`);
+      row.store = target;
+    } else if (input.kind === 'dispatch' && row.store && !stores.includes(row.store)) {
+      throw new Error(`代发店铺 ${row.store} 不在本月账本中，或同号店铺无法唯一对应。请核对来源店名。`);
+    }
     if (input.kind === "deduction" && !stores.includes(row.store)) throw new Error(`扣款店铺 ${row.store || "未映射"} 不在账本基础中。`);
     if (!row.manual && (!row.fileHash || !row.sourceSheet || !(Number(row.sourceRow) >= 1))) throw new Error("源行缺少可追溯位置。");
     return { ...row, ...(input.kind === "dispatch" ? {quantityExact:exact(row.quantityExact,{nonnegative:true})} : {signedAmountExact:exact(row.signedAmountExact)}) };
