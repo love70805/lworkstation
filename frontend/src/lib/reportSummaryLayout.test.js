@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { reportTotals, sha256, REPORT_TEMPLATE_VERSION } from '../domain/profitReports';
+import { reportTotals, sha256, REPORT_DOWNLOAD_FORMAT, REPORT_TEMPLATE_VERSION } from '../domain/profitReports';
 import { buildProfitReportWorkbook, bytesToBase64, prepareReportDownload, writeReportArchive } from './profitReportWorkbook';
 import { formatSavedReportLayout } from './savedReportLayout';
 import { lowerSavedReportSummary, unfreezeReportSheet } from './reportSummaryLayout';
@@ -44,18 +44,30 @@ it('removes frozen/split panes and their selections while preserving zoom and no
   expect(unfreezeReportSheet(output)).toBe(output);
 });
 
-it.each(['pre_deduction', 'financial'])('exports %s with distinct blue headers, both summary tables lowered and no frozen panes', async kind => {
+function expectOnlySummaryHeaderFrozen(book) {
+  book.SheetNames.forEach((name, index) => {
+    const xml = xmlFile(book, `xl/worksheets/sheet${index + 1}.xml`);
+    const panes = xml.match(/<pane\b[^>]*\/>/g) ?? [];
+    if (name === '汇总表') {
+      expect(panes).toEqual(['<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>']);
+      expect(xml).toContain('<selection pane="bottomLeft" activeCell="A2" sqref="A2"/>');
+    } else expect(panes).toEqual([]);
+  });
+}
+it.each(['pre_deduction', 'financial'])('exports %s with only the summary header frozen and both right-hand totals below it', async kind => {
   const report = reportFor(kind), snapshot = structuredClone({ report, products, dispatchRows, deductions });
   const built = buildProfitReportWorkbook({ report, products, dispatchRows, deductionRows: deductions }), book = read(built.bytes), summary = book.Sheets['汇总表'];
-  expect(REPORT_TEMPLATE_VERSION).toBe('profit-zebra@17-mode-precision');expect(built.templateVersion).toBe(REPORT_TEMPLATE_VERSION);
+  expect(built.templateVersion).toBe(REPORT_TEMPLATE_VERSION);
   expect(summary.L1).toBeUndefined();expect(summary.L2.v).toBe('店铺');expect(summary.M2.v).toBe('销量');expect(summary.N2.v).toBe('利润');
   expect(summary.L3).toMatchObject({ t: 's', v: '00027' });expect(summary.M3).toMatchObject({ t: 'n', v: 35 });expect(summary.N3).toMatchObject({ t: 'n', v: 8.5 });
   expect(summary.L6.v).toBe('项目');expect(summary.L7.v).toBe('代发');
   expect(xmlFile(book, 'xl/styles.xml')).toContain('rgb="FFDDE5F3"');expect(xmlFile(book, 'xl/styles.xml')).toContain('rgb="FFEBEEF5"');
-  for (let index = 0; index < book.SheetNames.length; index++) expect(xmlFile(book, `xl/worksheets/sheet${index + 1}.xml`)).not.toMatch(/<pane\b|state="frozen/);
+  expectOnlySummaryHeaderFrozen(book);
   const stored = { ...report, templateVersion: built.templateVersion, fileBase64: bytesToBase64(built.bytes), fileSha256: await sha256(built.bytes) }, original = structuredClone(stored);
   const output = await prepareReportDownload(stored, { dispatchRows, ...(kind === 'financial' ? { deductionRows: deductions } : {}) });
   const repeated = formatSavedReportLayout(output), after = read(repeated);
+  expectOnlySummaryHeaderFrozen(read(output));
+  expectOnlySummaryHeaderFrozen(after);
   for (const name of book.SheetNames) {
     expect(after.Sheets[name]['!merges']).toEqual(book.Sheets[name]['!merges']);
     for (const [address, cell] of Object.entries(book.Sheets[name])) if (cell.v != null) expect(after.Sheets[name][address]).toMatchObject({ t: cell.t, v: cell.v });
@@ -63,9 +75,22 @@ it.each(['pre_deduction', 'financial'])('exports %s with distinct blue headers, 
   expect(stored).toEqual(original);expect({ report, products, dispatchRows, deductions }).toEqual(snapshot);
 });
 
+it('returns the original unfrozen @17 workbook when downloading a past export', async () => {
+  const report = reportFor('pre_deduction');
+  const built = buildProfitReportWorkbook({report,products,dispatchRows});
+  const book = read(built.bytes), files = archive(book), path = 'xl/worksheets/sheet1.xml';
+  files.set(path, new TextEncoder().encode(unfreezeReportSheet(xmlFile(book,path))));
+  const bytes = writeReportArchive(files);
+  const saved = {...report, templateVersion:'profit-zebra@17-mode-precision', downloadFormat:REPORT_DOWNLOAD_FORMAT,
+    fileBase64:bytesToBase64(bytes), fileSha256:await sha256(bytes)};
+  expect(await prepareReportDownload(saved)).toEqual(bytes);
+  expect(await prepareReportDownload(saved,{useStoredFile:true})).toEqual(bytes);
+  const rendered = read(await prepareReportDownload(saved,{dispatchRows}));
+  expect(xmlFile(rendered,path)).not.toContain('<pane');
+});
 it('supports a frozen @12 report, moves its old L1 header once and preserves the original archive', async () => {
   const report = reportFor('pre_deduction'), built = buildProfitReportWorkbook({ report, products, dispatchRows }), files = archive(read(built.bytes));
-  const originalXml = xmlFile(read(built.bytes), 'xl/worksheets/sheet1.xml');
+  const originalXml = unfreezeReportSheet(xmlFile(read(built.bytes), 'xl/worksheets/sheet1.xml'));
   let legacy = originalXml.replace(/<c\b(?=[^>]*\br="[LMN]\d+")[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, '');
   const cell = (address, value, numeric = false) => numeric ? `<c r="${address}" t="n"><v>${value}</v></c>` : `<c r="${address}" t="inlineStr"><is><t>${value}</t></is></c>`;
   for (const [row, cells] of [[1, cell('L1', '店铺') + cell('M1', '销量') + cell('N1', '利润')], [2, cell('L2', '00027') + cell('M2', '35', true) + cell('N2', '-0.0000000001', true)], [3, cell('L3', '商品合计') + cell('N3', '8.5', true)]]) legacy = legacy.replace(new RegExp(`(<row\\b[^>]*\\br="${row}"[^>]*>)`), '$1' + cells);

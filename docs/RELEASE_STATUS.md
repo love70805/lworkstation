@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.2.4 稳定版
+
+新导出的利润报告默认冻结「汇总表」首行，向下滚动核对商品时可持续查看列名。[2.2.4 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.4)
+
 ## 2.2.3 稳定版
 
 导入「已完成采购代发」时，当月无销售记录的店铺也能登记代发，预览中可核对这些店铺各自的件数。代发节省计入整月利润，Excel「代发表」保留店铺明细。[2.2.3 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.3)
