@@ -147,6 +147,15 @@ export function SupplementEditor({ state, kind, onClose }) {
   const label=kind==='dispatch'?'登记人':'供方货号',unit=kind==='dispatch'?'件':'元';
   const oldTotal=current?.adoptedQuantityExact??current?.signedAmountExact;
   const finalTotal=finalCandidate?.adoptedQuantityExact??finalCandidate?.signedAmountExact;
+  const dispatchOnlyStores = useMemo(() => {
+    const totals = new Map(), salesStores = new Set(state.stores);
+    for (const row of finalCandidate?.rows ?? []) {
+      if (row.kind === 'dispatch' && row.store && !salesStores.has(row.store)) {
+        totals.set(row.store, (totals.get(row.store) ?? new Exact(0)).plus(row.quantityExact));
+      }
+    }
+    return [...totals].map(([store, quantity]) => `${store}（${quantity.toFixed()} 件）`).join('、');
+  }, [finalCandidate, state.stores]);
   const blocked=Boolean(finalCandidate?.conflicts?.length&&!finalCandidate.reviewedCrossFileConflicts);
   const priorKeys=new Set(state.adoptedRows.filter(row=>row.kind===kind).map(supplementRowIdentity));
   const visibleConflicts=(finalCandidate?.conflicts??[]).filter(row=>!(current?.reviewedCrossFileConflicts&&retaining&&priorKeys.has(supplementRowIdentity(row))&&priorKeys.has(supplementRowIdentity({fileHash:row.previousFileHash,sourceSheet:row.previousSourceSheet,sourceRow:row.previousSourceRow}))));
@@ -196,6 +205,7 @@ export function SupplementEditor({ state, kind, onClose }) {
     {finalCandidate?<Panel className="report-adoption-preview"><strong>{state.ledger.period} 整月导入预览</strong>
       {mode==='files'?<p>本次筛选新增 {draft.stats.addedRows.length} 行 / {exactSum(draft.stats.addedRows,kind==='dispatch'?'quantityExact':'signedAmountExact')} {unit}；保留已有 {draft.stats.retainedCount} 行{current&&retaining?`（原采用 ${oldTotal} ${unit}）`:''}。</p>:null}
       <p className="report-final-total">最终整月：{kind==='dispatch'?`采用 ${finalTotal} 件`:`有符号扣款合计 ${finalTotal} 元`} · 共 {finalCandidate.rows.length} 行</p>
+      {dispatchOnlyStores && <p>{dispatchOnlyStores} 本月仅有代发，件数已计入合计。</p>}
       {kind==='dispatch'?<p className="report-dispatch-amount">代发金额 ¥{displayMoney(new Exact(finalTotal).times(state.ledger.warehouseRate??'0.7'))}（{finalTotal} 件 × 每件 {state.ledger.warehouseRate??'0.7'} 元），采用后立即计入整月利润汇总。</p>:null}
       {finalCandidate.missingStores.length?<p>尚未取得扣款：{finalCandidate.missingStores.join('、')}。</p>:null}
       <div className="report-preview-rows"><table><thead><tr><th>来源 / 位置</th><th>店铺 / {label}</th><th>单号 / SKC</th><th>{kind==='dispatch'?'件数':'金额'}</th><th>来源说明 / 备注</th></tr></thead><tbody>{finalCandidate.rows.slice(0,100).map((row,index)=><tr key={index}><td>{row.sourceName} / {row.sourceSheet}<br/>{supplementRowLabel(row)}</td><td>{row.store} / {row.ownerMarker}</td><td>{row.businessId} / {row.platformSkc}</td><td>{row.quantityExact??row.signedAmountExact}</td><td>{row.inheritedFrom?`登记人沿用${row.sourceFormat==='csv'?'CSV 物理':'来源'}第 ${row.inheritedFrom} 行；`:''}{row.amountHeader}{(row.remarks??[]).map(note=>`${note.header||`第${note.column}列`}：${note.value}`).join('；')}</td></tr>)}</tbody></table></div>

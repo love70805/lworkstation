@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.2.3 稳定版
+
+导入「已完成采购代发」时，当月无销售记录的店铺也能登记代发，预览中可核对这些店铺各自的件数。代发节省计入整月利润，Excel「代发表」保留店铺明细。[2.2.3 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.3)
+
 ## 2.2.2 稳定版
 
 代发导入支持「已完成采购代发」导出，自动识别完成日期、SKC 件数以及可唯一匹配的店号。[2.2.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.2)

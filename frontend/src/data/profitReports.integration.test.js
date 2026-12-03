@@ -22,6 +22,9 @@ import {readSupplementWorkbook} from '../lib/monthlySupplementImport';
 import {prepareReportDownload,base64ToBytes,buildProfitReportWorkbook,bytesToBase64} from '../lib/profitReportWorkbook';
 import {toggleAccountingMode} from './repositories/inventoryAccountingRepository';
 import {profitReportFileName} from '../domain/profitReportPresentation';
+import {readSalesProfitAnalysis} from './repositories/salesProfitAnalysisRepository';
+import {readLedgerPeriodSalesDetails} from './repositories/salesAnalyticsRepository';
+import {withDetailProfit} from '../domain/salesProfitAnalysis';
 const scope={workspaceId:"W",ledgerId:"L",period:"2026-08"};
 async function adopt(kind,patch={}){const input={...scope,kind,mode:"manual",...(kind==='dispatch'?{adoptedQuantityExact:'100',rows:[]}:{rows:[{kind,manual:true,store:'甲',signedAmountExact:'0.0009',sourceRow:1},{kind,manual:true,store:'乙',signedAmountExact:'-0.0001',sourceRow:1}]}),...patch};const preview=await previewMonthlySupplement(input);return adoptMonthlySupplement(input,preview);}
 async function report(kind='pre_deduction',baseReportId){const input={ledgerId:'L',kind,baseReportId};const preview=await previewProfitReport(input);const result=await saveProfitReport(input,{expectedFingerprint:preview.fingerprint});return result;}
@@ -58,6 +61,36 @@ it('reads only adopted batches and preserves the old ordering of interleaved leg
   expect((await read()).adoptedRows.map(item=>item.id)).toEqual(['A-man','ZZ:2','ZZ:10']);
   await db.monthlySupplementBatches.update('ZZ', {status:'superseded'});
   expect((await read()).adoptedRows).toEqual([]);
+});
+it('adopts a dispatch-only store in both modes and freezes its contribution without adding sales', async () => {
+  const source = {fileName:'sample.xlsx', fileHash:'DISPATCH', sheetName:'采购明细', sourceFormat:'xlsx',
+    cells:[['完成日期','登记人','店铺','订单号','SKC 数量（件）'], ['8/1','甲人','样例SH43','O1',4], ['8/2','甲人','甲','O2',2]]};
+  const parsed = inspectSupplementSource(source, {kind:'dispatch', stores:['甲','乙'], ownerMarker:'甲人'});
+  const batch = await adopt('dispatch', {mode:'files', rows:parsed.rows, sources:[parsed.source]});
+  expect(batch).toMatchObject({adoptedQuantityExact:'6', coveredStores:['43','甲']});
+  const sales = await db.salesRows.toArray();
+  await adopt('deduction');
+  for (const mode of ['weighted','historical_lowest']) {
+    if (mode === 'historical_lowest') await toggleAccountingMode('W');
+    const state = await readMonthlyReportState('L');
+    expect(state.dispatch.id).toBe(batch.id);
+    expect(state.stores.sort()).toEqual(['乙','甲'].sort());
+    const analysis = await readSalesProfitAnalysis({...scope, daily:false});
+    const detail = withDetailProfit(await readLedgerPeriodSalesDetails(scope), analysis);
+    expect(detail.stores.find(row => row.store === '43')).toMatchObject({
+      dispatchOnly:true, quantityExact:'0', revenueExact:'0', salesProfitExact:'0', dispatchQuantityExact:'4', profitExact:'2.8',
+    });
+    const saved = await createCurrentProfitReport({ledgerId:'L', kind:'financial'});
+    expect(saved.totalsExact).toMatchObject({quantityExact:'1', revenueExact:'0.018', dispatchQuantityExact:'6', dispatchAmountExact:'4.2'});
+    expect(saved.totalsExact.stores.map(row => row.store).sort()).toEqual(['甲','乙'].sort());
+    const frozen = await readProfitReportDownload(saved.id);
+    expect(frozen.dispatchRows.find(row => row.store === '43')).toMatchObject({originalStore:'样例SH43', sourceRow:2, quantityExact:'4'});
+    const book = XLSX.read(await prepareReportDownload(frozen.report,{useStoredFile:true}), {type:'array'});
+    const sheet = book.Sheets['代发表'];
+    expect(XLSX.utils.sheet_to_json(sheet,{header:1}).find(row => row[0] === '43').slice(0,4)).toEqual(['43', '', 'O1', 4]);
+    expect([sheet.G2.v, sheet.H2.v]).toEqual([6, 4.2]);
+  }
+  expect(await db.salesRows.toArray()).toEqual(sales);
 });
 it('archives every direct export with its own verified workbook, source lines and audit',async()=>{
  const input={ledgerId:'L',kind:'pre_deduction'},stages=[];

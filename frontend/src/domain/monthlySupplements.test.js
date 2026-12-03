@@ -51,6 +51,30 @@ it.each([
       period:'2026-08', rows:result.rows}, {...context, stores})).toThrow('不在本月账本中');
   }
 });
+const completedStoreRows = (labels, fileHash = 'A', stores = context.stores) => inspectSupplementSource({
+  ...source([]), fileHash, cells: [['完成日期', '登记人', '店铺', 'SKC 数量（件）'],
+    ...labels.map(label => ['8/1', '甲人', label, 2])],
+}, {kind:'dispatch', stores, includeAll:true}).rows;
+it('keeps unambiguous dispatch-only stores with their original labels and leading zeros', () => {
+  const rows = completedStoreRows(['样例SH0043', '0043店', 43, '独立门店', '甲']);
+  const result = candidate('dispatch', rows);
+  expect(result.rows.map(row => [row.store, row.originalStore])).toEqual([
+    ['0043', '样例SH0043'], ['0043', '0043店'], ['43', '43'], ['独立门店', '独立门店'], ['甲', '甲'],
+  ]);
+  expect(result.coveredStores).toEqual(['0043', '43', '独立门店', '甲']);
+  expect(result.adoptedQuantityExact).toBe('10');
+});
+it('rechecks new and retained source-only stores together and rejects ambiguous or manual assignments', () => {
+  const rows = completedStoreRows(['甲SH43']);
+  expect(() => candidate('dispatch', [...rows, ...completedStoreRows(['乙SH43'], 'B')])).toThrow('同号店铺');
+  expect(() => candidate('dispatch', completedStoreRows(['甲SH43', '乙SH43']))).toThrow('同号店铺');
+  const input = {kind:'dispatch', ledgerId:'L', workspaceId:'W', period:'2026-08', rows};
+  expect(normalizeSupplementCandidate(input, {...context, stores:['43店']}).rows[0].store).toBe('43店');
+  expect(() => normalizeSupplementCandidate(input, {...context, stores:['43店','43']})).toThrow('同号店铺');
+  expect(() => candidate('dispatch', [{...rows[0], manual:true}])).toThrow();
+  expect(() => candidate('dispatch', [{...rows[0], sourceOnlyStore:undefined}])).toThrow();
+  expect(() => candidate('deduction', [{...rows[0], kind:'deduction', signedAmountExact:'1'}])).toThrow('扣款店铺');
+});
 it.each([
  ['sh20',['20店'],'20店'],['SH27',['27店'],'27店'],[' ｓｈ２０ ',['20店'],'20店'],
  ['901',['901店'],'901店'],['EZ627',['627店'],''],['sh20',['27店'],''],
