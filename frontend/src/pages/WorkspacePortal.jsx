@@ -89,6 +89,7 @@ export default function WorkspacePortal() {
   const historyEntry = location.state?.trendEntry ?? location.key;
   const { notify } = useToast();
   const ledgerScope = useWorkspaceLedgerScope();
+  const workflowLedger = ledgerScope.ready && !ledgerScope.context?.error ? ledgerScope.context?.selected : null;
   const [refresh, setRefresh] = useState(0);
   const [healthChecked, setHealthChecked] = useState(false);
   const portalData = useLiveQuery(async () => {
@@ -106,35 +107,35 @@ export default function WorkspacePortal() {
     };
     } catch (error) { return { refresh, error: error.message }; }
   }, [refresh], null);
-  const profitData = useLiveQuery(async () => {
-    if (!portalData?.summary) return null;
+  const monthData = useLiveQuery(async () => {
+    if (!workflowLedger) return null;
     try {
-      const { summary, workspaceId } = portalData;
-      const ledgers = await withCurrentLedgerResults([summary.latestLedger, summary.latestReadyLedger ?? summary.latestFinalizedLedger].filter(Boolean));
-      if ((await getActiveMemberContext()).workspaceId !== workspaceId) return null;
-      return { source: portalData, ledgers };
-    } catch (error) { return { source: portalData, error: error.message }; }
-  }, [portalData], null);
+      const [ledger] = await withCurrentLedgerResults([workflowLedger]);
+      if (ledger?.id !== workflowLedger.id || ledger.workspaceId !== workflowLedger.workspaceId ||
+          (await getActiveMemberContext()).workspaceId !== workflowLedger.workspaceId) {
+        throw new Error('账本已变更，请重新选择月份。');
+      }
+      return { source: workflowLedger, refresh, ledger };
+    } catch (error) { return { source: workflowLedger, refresh, error: error.message }; }
+  }, [workflowLedger, refresh], null);
   const checkingHealth = Boolean(refresh && portalData?.refresh !== refresh);
   useEffect(() => {
     if (refresh && portalData?.refresh === refresh) setHealthChecked(!portalData.error);
   }, [portalData, refresh]);
 
-  const summary = useMemo(() => {
-    const base = portalData?.summary;
-    if (!base || profitData?.source !== portalData || !profitData.ledgers) return base;
-    return { ...base, ...Object.fromEntries(['latestLedger', 'latestReadyLedger', 'latestFinalizedLedger'].map(key => [key, profitData.ledgers.find(ledger => ledger.id === base[key]?.id) ?? null])) };
-  }, [portalData, profitData]);
-  const latestLedger = summary?.latestLedger ?? null;
-  const latestFinalizedLedger = summary?.latestReadyLedger ?? summary?.latestFinalizedLedger ?? null;
-  const latestSales = latestLedger?.summary ?? {};
+  const summary = portalData?.summary;
+  // A live query can still hold the previous result during a month switch.
+  const currentMonth = workflowLedger && monthData?.source === workflowLedger && monthData.refresh === refresh ? monthData : null;
+  const sales = currentMonth?.ledger?.summary ?? workflowLedger?.summary;
+  const profit = currentMonth?.ledger && (currentMonth.ledger.currentResult ?? currentLedgerResult(currentMonth.ledger));
+  const monthLabel = workflowLedger?.period ?? '月度';
+  const noMonthLabel = !ledgerScope.ready ? '正在读取账本…' : ledgerScope.context?.error ? '请选择有效账本' : '尚无账本';
   const recentActivities = (portalData?.auditEvents ?? []).map((event) => ({
     ...describeAuditEvent(event),
     id: event.id,
     time: formatRelativeTime(event.createdAt),
   }));
 
-  const workflowLedger = ledgerScope.context?.selected;
   const nextStep = ledgerNextStep(workflowLedger, { loading: !ledgerScope.ready });
   const resultsReady = nextStep.key === 'report';
   const workflowQuery = ledgerScope.context?.query ?? '';
@@ -177,13 +178,19 @@ export default function WorkspacePortal() {
 
       {!portalData || checkingHealth ? <div className="workspace-load-state" role="status" aria-live="polite"><RefreshCw className="spin" size={16} />正在读取工作区总览...</div> : null}
       {portalData?.error ? <div className="workspace-load-state" role="alert">总览读取失败：{portalData.error}<Button onClick={runHealthCheck}>重试</Button></div> : null}
-      {profitData?.source === portalData && profitData?.error ? <div className="workspace-load-state" role="alert">利润摘要读取失败：{profitData.error}<Button onClick={runHealthCheck}>重试利润摘要</Button></div> : null}
+      {currentMonth?.error ? <div className="workspace-load-state" role="alert">利润摘要读取失败：{currentMonth.error}<Button onClick={runHealthCheck}>重试利润摘要</Button></div> : null}
 
       {summary ? <div className="dashboard-metric-grid">
         <Panel className="dashboard-metric-card"><span className="overview-icon primary"><PackageCheck size={19} /></span><span><small>已登记商品</small><strong>{summary?.productCount ?? 0}</strong><em>{summary?.platformSkuCount ?? 0} 个平台 SKU（含草稿）</em></span></Panel>
         <Panel className="dashboard-metric-card"><span className="overview-icon warning"><Hourglass size={19} /></span><span><small>待核算账本</small><strong>{summary?.pendingLedgerTasks?.length ?? 0}</strong><em>{summary?.pendingLedgerTasks?.length ? "进入当前月份继续处理" : "当前账本均已处理"}</em></span></Panel>
-        <Panel className="dashboard-metric-card"><span className="overview-icon info"><ShoppingCart size={19} /></span><span><small>{latestLedger ? `${latestLedger.period} 销售额` : "最近月度销售额"}</small><strong>{money(latestSales.revenue ?? 0)}</strong><em>总销量 {Number(latestSales.quantity ?? 0).toLocaleString("zh-CN")} 件</em></span></Panel>
-        <Panel className="dashboard-metric-card"><span className="overview-icon success"><CircleDollarSign size={19} /></span><span><small>最近月度利润</small><strong>{latestFinalizedLedger && (latestFinalizedLedger.currentResult ?? currentLedgerResult(latestFinalizedLedger)).profit != null ? money((latestFinalizedLedger.currentResult ?? currentLedgerResult(latestFinalizedLedger)).profit) : "--"}</strong><em>{latestFinalizedLedger ? `${latestFinalizedLedger.period} · ${(latestFinalizedLedger.currentResult ?? currentLedgerResult(latestFinalizedLedger)).label}` : "尚无已核算账本"}</em></span></Panel>
+        <Panel className="dashboard-metric-card"><span className="overview-icon info"><ShoppingCart size={19} /></span><span>
+          <small>{monthLabel} 销售额</small><strong>{sales?.revenue != null ? money(sales.revenue) : '--'}</strong>
+          <em>{workflowLedger ? sales?.quantity != null ? `全部店铺 · ${Number(sales.quantity).toLocaleString('zh-CN')} 件` : '暂无销量' : noMonthLabel}</em>
+        </span></Panel>
+        <Panel className="dashboard-metric-card"><span className="overview-icon success"><CircleDollarSign size={19} /></span><span>
+          <small>{monthLabel} 利润</small><strong>{profit?.profit != null ? money(profit.profit) : '--'}</strong>
+          <em>{workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel}</em>
+        </span></Panel>
       </div> : null}
 
       <WorkspaceLedgerControls scope={ledgerScope} onError={message => notify(`切换账本失败：${message}`, 'error')}>
@@ -250,7 +257,7 @@ export default function WorkspacePortal() {
             </div>
             <div className="quick-actions">
               <button onClick={() => navigate("/products?view=reference")}><BarChart3 size={21} /><span><strong>查看选品参考</strong><small>{summary?.platformSkuCount ?? 0} 个平台 SKU 可分析</small></span><ArrowUpRight size={17} /></button>
-              <button onClick={() => navigate("/ledger")}><CalendarDays size={21} /><span><strong>管理月度账本</strong><small>{summary?.openLedgerCount ?? 0} 个月份 · {summary?.readyLedgerCount ?? 0} 个成本已齐</small></span><ArrowUpRight size={17} /></button>
+              <button onClick={() => navigate(workflowLedger ? `/ledger?${workflowQuery}` : '/ledger')}><CalendarDays size={21} /><span><strong>管理月度账本</strong><small>{summary?.openLedgerCount ?? 0} 个月份 · {summary?.readyLedgerCount ?? 0} 个成本已齐</small></span><ArrowUpRight size={17} /></button>
             </div>
           </Panel>
         </aside>

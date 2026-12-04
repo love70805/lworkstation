@@ -75,6 +75,52 @@ it.each(['pre_deduction', 'financial'])('exports %s with only the summary header
   expect(stored).toEqual(original);expect({ report, products, dispatchRows, deductions }).toEqual(snapshot);
 });
 
+it.each(['pre_deduction', 'financial'])('limits %s number-as-text exceptions to identifier cells on every sheet', async kind => {
+  const orderNumber = '1234567890123456789';
+  const rows = ['0008', '0009'].map(platformSku => ({...products[0], platformSku, orderNumber, attribute:'123', accountingMode:'weighted'}));
+  const deductionRows = [{...deductions[0], platformSkc: rows[0].groupSkc, supplierNumber: '0006'}];
+  const report = {...reportFor(kind), totalsExact: reportTotals(rows, '35', '0.7', kind === 'financial' ? deductionRows : [])};
+  const options = { dispatchRows, ...(kind === 'financial' ? { deductionRows } : {}) };
+  const {bytes,templateVersion} = buildProfitReportWorkbook({report,products:rows,...options});
+  const stored = {...report,templateVersion,downloadFormat:REPORT_DOWNLOAD_FORMAT,fileBase64:bytesToBase64(bytes),fileSha256:await sha256(bytes)};
+  const ranges = {
+    汇总表: ['A2:A4','B3:B4','F3:F4','L3'],
+    '00027': ['A2:A3','B2:B3','F2:F3'],
+    代发表: ['A2','B2','C2','E2'],
+    扣款: ['A2','B2','C2','F2'],
+  };
+  expect(await prepareReportDownload(stored)).toEqual(bytes);
+  for (const book of [read(bytes), read(await prepareReportDownload(stored,options))]) {
+    book.SheetNames.forEach((name, index) => {
+      const xml = xmlFile(book, `xl/worksheets/sheet${index + 1}.xml`);
+      expect(xml).toContain(`<ignoredErrors><ignoredError sqref="${ranges[name].join(' ')}" numberStoredAsText="1"/></ignoredErrors></worksheet>`);
+    });
+    const sheet = book.Sheets['汇总表'];
+    expect(sheet.A2).toMatchObject({t:'s',v:'00027'});
+    expect(sheet.F3).toMatchObject({t:'s',v:orderNumber});
+    expect(sheet.H3).toMatchObject({t:'n',v:7,f:'QUOTIENT(D3*1*100,5)/100'});
+    expect(sheet.J3).toMatchObject({t:'n',v:8.5});
+  }
+  if (process.env.REPORT_QA_DIR) writeFileSync(process.env.REPORT_QA_DIR + '/' + kind + '-identifiers.xlsx',bytes);
+});
+
+it('keeps @18 downloads and legacy reconstructions free of the new identifier rules', async () => {
+  const report = reportFor('financial'), options = {dispatchRows,deductionRows:deductions};
+  const files = archive(read(buildProfitReportWorkbook({report,products,...options}).bytes));
+  for (const [path, data] of files) if (path.startsWith('xl/worksheets/')) {
+    files.set(path,new TextDecoder().decode(data).replace(/<ignoredErrors>.*?<\/ignoredErrors>/g,''));
+  }
+  const bytes = writeReportArchive(files);
+  const stored = {...report,templateVersion:'profit-zebra@18-frozen-summary-header',downloadFormat:REPORT_DOWNLOAD_FORMAT,
+    fileBase64:bytesToBase64(bytes),fileSha256:await sha256(bytes)};
+  expect(await prepareReportDownload(stored)).toEqual(bytes);
+  expect(await prepareReportDownload(stored,{useStoredFile:true})).toEqual(bytes);
+  const rebuilt = await prepareReportDownload(stored,options);
+  expectOnlySummaryHeaderFrozen(read(rebuilt));
+  for (const data of [rebuilt,buildProfitReportWorkbook({report,products,legacyLayout:true,...options}).bytes]) {
+    expect(new TextDecoder().decode(data)).not.toContain('<ignoredError');
+  }
+});
 it('returns the original unfrozen @17 workbook when downloading a past export', async () => {
   const report = reportFor('pre_deduction');
   const built = buildProfitReportWorkbook({report,products,dispatchRows});

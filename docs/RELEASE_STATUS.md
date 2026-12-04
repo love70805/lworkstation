@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.2.5 稳定版
+
+利润报告保留文本编号，自动忽略编号的文本数字提示。月度账本可从侧栏直接打开，卡片按月份正序排列。经营概览显示所选月份的整月销售额、销量和利润。[2.2.5 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.5)
+
 ## 2.2.4 稳定版
 
 新导出的利润报告默认冻结「汇总表」首行，向下滚动核对商品时可持续查看列名。[2.2.4 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.4)
