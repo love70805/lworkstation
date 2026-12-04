@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from './UI';
+import { recordSupport } from '../lib/supportLog';
 import { erpCollectionPresentation, hasFinishedCostAttemptWithIssues } from '../domain/erpCollectionStatus';
 
 export default function ErpCollectionLauncher({ workspaceId, ledgerId, requestId, ready, task, onStarted, onRegistrationRetry, mode = 'cost', onStart, onRecollect, recollectReady = false, preparing = false, scopeEmpty = false, supplement = false }) {
@@ -12,8 +13,12 @@ export default function ErpCollectionLauncher({ workspaceId, ledgerId, requestId
     void read();const timer=setInterval(read,3000);
     return()=>{active=false;clearInterval(timer);};
   },[runtime,requestId]);
-  if (!runtime?.startErpCollection) return null;
   const current=state?.requestId===requestId?state:null;
+  const syncFailed=current?.status==='sync_error';
+  useEffect(() => {
+    if (syncFailed) recordSupport('erp_sync', {}, current?.error);
+  }, [syncFailed,requestId]);
+  if (!runtime?.startErpCollection) return null;
   const catalog = mode === 'catalog';
   const completed=task?.requestId===requestId&&task?.batches?.length&&task.batches.every(batch=>batch.deliveryId);
   const costCompleted = !catalog && !supplement && Boolean(completed);
@@ -38,7 +43,7 @@ export default function ErpCollectionLauncher({ workspaceId, ledgerId, requestId
         if(!result?.ok)throw new Error(result?.error||'采集尚未启动，请重试。');
       }
       setState(result);onStarted?.();
-    }catch(error){setError(error.message);}finally{setBusy(false);}
+    }catch(error){recordSupport('erp_start', {}, error);setError(error.message);}finally{setBusy(false);}
   }
   return <div className="erp-workspace-launcher">
     {!(onRecollect && (costCompleted || finishedWithIssues)) && <Button variant="primary" loading={busy||preparing} disabled={scopeEmpty||busy||preparing||!ready||running||costCompleted} onClick={start}>{scopeEmpty?'当前范围无需采集':costCompleted?'成本已采集':waitingLogin?'核验登录并继续':retryConnection?'重新连接 ERP':connecting||taskView.state==='queued'?'正在连接 ERP':catalog ? running?'正在获取商品档案':catalogCompleted?'重新获取商品档案':task?.runMode==='catalog'?'继续获取商品档案':'一键获取商品档案':running?'正在采集成本':finishedWithIssues?'补采缺失成本':task?'继续成本核算':'开始成本核算'}</Button>}

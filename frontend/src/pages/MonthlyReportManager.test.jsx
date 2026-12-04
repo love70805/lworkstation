@@ -6,6 +6,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {SupplementEditor,AdoptedDispatchNotice} from './MonthlyReportManager';
 import {ToastProvider} from '../components/UI';
 import {normalizeSupplementCandidate} from '../domain/monthlySupplements';
+import {readSupportLog} from '../lib/supportLog';
 const mock=vi.hoisted(()=>({preview:vi.fn(),adopt:vi.fn(),read:vi.fn()}));
 vi.mock('../data/repositories/profitReportRepository',()=>({previewMonthlySupplement:mock.preview,adoptMonthlySupplement:mock.adopt}));
 vi.mock('../lib/monthlySupplementImport',()=>({readSupplementWorkbook:mock.read}));
@@ -26,6 +27,76 @@ const supplier=code=>[...container.querySelectorAll('.report-supplier-option')].
 async function toggle(code,checked){await act(async()=>Simulate.change(supplier(code),{target:{checked}}));}
 async function upload(sources){await act(async()=>Simulate.change(container.querySelector('input[type=file]'),{target:{files:[{sources}]}}));}
 afterEach(async()=>{if(root)await act(async()=>root.unmount());container?.remove();root=null;});
+function disabledReason() {
+ const submit=button('导入本月来源') || button('导入并更新本月来源');
+ expect(submit.disabled).toBe(true);
+ const reason=document.getElementById(submit.getAttribute('aria-describedby'));
+ expect(submit.closest('.modal-footer').contains(reason)).toBe(true);
+ return reason.textContent;
+}
+it('identifies a store error from the old sheet beside the button; only technical positions leave the editor',async()=>{
+ const old={...source('OLD',[['登记人','店铺','订单号','SKU数量'],['甲人','ZX042','SENSITIVE',2]]),
+   sourceFormat:'xlsx',fileName:'组内资料.xlsx',sheetName:'8月代发',sourceRows:[1,31],recordRows:[1,31]};
+ const completed=source('NEW',[['完成日期','登记人','店铺','订单号','SKC 数量（件）'],['8/1','甲人','ZX042','SENSITIVE',2]]);
+ await mount();
+ expect(disabledReason()).toContain('请选择代发表');
+ await upload([completed,old]);
+ expect(disabledReason()).toContain('请选择登记人');
+ await change(field('登记人'),'甲人');
+ const reason=disabledReason();
+ for(const text of ['店铺「ZX042」不在本月账本中','已完成采购代发','组内资料.xlsx','8月代发','第 31 行']) expect(reason).toContain(text);
+ const events=readSupportLog().events;
+ const blocked=events.at(-1);
+ expect(blocked).toMatchObject({code:'store_missing',sourceIndex:2,sourceRow:31,quantityColumn:4,stage:'validate'});
+ expect(container.querySelector('.modal-footer').textContent).toContain(blocked.caseId);
+ expect(JSON.stringify(events)).not.toMatch(/ZX042|SENSITIVE|组内资料|甲人/);
+ expect(button('导出排错日志')).toBeTruthy();
+ expect(mock.preview).not.toHaveBeenCalled();
+ const remove=container.querySelectorAll('.report-source-heading button')[1];
+ await act(async()=>remove.click());
+ expect(button('导入本月来源').disabled).toBe(false);
+ expect(container.querySelector('.dispatch-import-status')).toBeNull();
+ expect(mock.adopt).not.toHaveBeenCalled();
+});
+it('lists invalid rows and jumps to the details without submitting',async()=>{
+ await mount();await upload([source('BAD',[['登记人','订单号','数量'],['甲人','A',-2],['甲人','B',1.4]])]);
+ await change(field('登记人'),'甲人');
+ expect(disabledReason()).toContain('2 行异常。数量须为非负整数');
+ expect(disabledReason()).toContain('CSV 物理第 2 行');
+ await act(async()=>button('查看异常行').click());
+ expect(document.activeElement.textContent).toContain('第 3 行');
+ expect(readSupportLog().events.at(-1).code).toBe('quantity_invalid');
+ expect(mock.adopt).not.toHaveBeenCalled();
+});
+it('keeps file, preview and save failures visible and requires a fresh preview before retry',async()=>{
+ await mount();
+ mock.read.mockRejectedValueOnce(new Error('格式无法读取'));
+ await upload([source()]);
+ expect(disabledReason()).toContain('格式无法读取');
+ await upload([source()]);
+ mock.preview.mockRejectedValueOnce(new Error('无财务权限'));
+ await change(field('登记人'),'甲人');
+ expect(disabledReason()).toContain('无财务权限');
+ expect(readSupportLog().events.at(-1)).toMatchObject({code:'preview_failed',cause:'permission'});
+ await act(async()=>button('重新读取预览').click());
+ mock.adopt.mockRejectedValueOnce(new Error('来源已变化'));
+ await act(async()=>button('导入本月来源').click());
+ expect(disabledReason()).toContain('来源已变化');
+ expect(readSupportLog().events.at(-1)).toMatchObject({code:'save_failed',cause:'changed'});
+ await act(async()=>button('重新读取预览').click());
+ expect(button('导入本月来源').disabled).toBe(false);
+ expect(mock.adopt).toHaveBeenCalledOnce();
+});
+it('explains an unmapped registrant and manual quantity errors without blocking a true zero',async()=>{
+ await mount();await upload([source('MISSING',[['未知','订单号','数量'],['甲人','A',1]])]);
+ expect(disabledReason()).toContain('未识别登记人列');
+ await change(field('来源方式'),'manual');
+ expect(disabledReason()).toContain('至少填写一家');
+ await change(field('甲 代发件数'),'-1');
+ expect(disabledReason()).toContain('非负整数');
+ await change(field('甲 代发件数'),'0');
+ expect(button('导入本月来源').disabled).toBe(false);
+});
 it('preselects only the ledger month and applies exactly the checked months to the saved rows',async()=>{
  const mixed={...source('DATES',[['日期','登记人','订单号','数量'],['2026/8/1','甲人','A',3],['9月1日','甲人','B',7],['2025-08-01','甲人','C',11],['日期不明','甲人','D',4]]),fileName:'代发.csv'};
  await mount();await upload([mixed]);await change(field('登记人'),'甲人');
@@ -41,6 +112,7 @@ it('leaves unmatched months and undated sources unchecked without creating a zer
  await mount();await upload([{...source(),fileName:'代发.csv',sheetName:'7月'},{...source('UNKNOWN'),fileName:'代发.csv'}]);
  await change(field('登记人'),'甲人');
  expect(container.textContent).toContain('未找到 2026-08');expect(mock.preview).not.toHaveBeenCalled();
+ expect(disabledReason()).toContain('所选月份没有代发记录');
  expect(button('导入本月来源').disabled).toBe(true);
 });
 it('defaults to no registrant, searches identified names and previews append/replacement totals without mutating prior sources',async()=>{
@@ -71,6 +143,7 @@ it('keeps an explicit old manual aggregate when adding file records',async()=>{
 it('ignores out-of-order preview responses and can only adopt the latest registrant selection',async()=>{
  await mount();const pending=[];mock.preview.mockImplementation(input=>new Promise(resolve=>pending.push({input,resolve})));
  await upload([source()]);await change(field('登记人'),'甲人');expect(button('导入本月来源').disabled).toBe(true);
+ expect(disabledReason()).toContain('正在更新代发预览');
  await change(field('登记人'),'乙人');expect(pending).toHaveLength(2);
  await act(async()=>pending[1].resolve(check(pending[1].input)));expect(container.textContent).toContain('采用 7 件');
  await act(async()=>pending[0].resolve(check(pending[0].input)));expect(container.textContent).toContain('采用 7 件');
@@ -84,6 +157,9 @@ it('shows empty skipped selections and mapping failures without making a zero-va
 it('resolves only real cross-file conflicts in place and refreshes automatically after keeping or excluding rows',async()=>{
  await mount();await upload([source('ONE'),source('TWO')]);await change(field('登记人'),'甲人');
  expect(container.textContent).toContain('跨文件相似记录');expect(button('导入本月来源').disabled).toBe(true);
+ expect(disabledReason()).toContain('1 条跨文件相似记录');
+ await act(async()=>button('核对相似记录').click());
+ expect(document.activeElement.textContent).toContain('跨文件相似记录');
  await act(async()=>button('保留全部记录').click());expect(button('导入本月来源').disabled).toBe(false);expect(mock.preview.mock.calls.at(-1)[0].reviewedCrossFileConflicts).toBe(true);
  await act(async()=>button('排除此条').click());expect(container.textContent).not.toContain('跨文件相似记录');expect(container.textContent).toContain('采用 3 件');expect(mock.preview.mock.calls.at(-1)[0].sources[1].excludedRows).toMatchObject([{sourceRow:2,businessId:'A'}]);
 });

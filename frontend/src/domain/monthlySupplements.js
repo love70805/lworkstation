@@ -83,6 +83,19 @@ export function supplementRowLabel(row) {
   const position=row.recordRow?`表格第 ${row.recordRow} 行${csv?`（CSV 物理第 ${row.sourceRow} 行）`:''}`:`${csv?'CSV 物理':'工作表'}第 ${row.sourceRow} 行`;
   return `${position}${row.businessId?` · 单号 ${row.businessId}`:''}`;
 }
+// Keep the actionable, local explanation separate from the code used in diagnostics.
+// Preview and adoption both run this check against the current sales stores.
+function dispatchStoreError(row, ambiguous) {
+  const store = row.sourceOnlyStore ? row.originalStore : row.store;
+  const message = ambiguous
+    ? `店铺「${store}」无法唯一对应。请核对同号店铺，使用与账本一致的完整店名。`
+    : `店铺「${store}」不在本月账本中。请核对原表店名。如果该店本月只有代发，可改用「已完成采购代发」导出表。`;
+  const { sourceName, sourceSheet, sourceRow, recordRow, sourceFormat, fileHash } = row;
+  const issue = { code: ambiguous ? 'store_ambiguous' : 'store_missing', message,
+    sourceName, sourceSheet, sourceRow, recordRow, sourceFormat, fileHash };
+  const location = [sourceName, sourceSheet, sourceRow && supplementRowLabel(issue)].filter(Boolean).join(' / ');
+  return Object.assign(new Error([location, message].filter(Boolean).join('，')), { dispatchIssue: issue });
+}
 export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, ownerMarker = "", supplierNumbers, ownerField = kind==='deduction'?'supplierNumber':'owner', matchMode = 'exact', store, stores = [], includeAll = false, periodScope } = {}) {
   const cells = source.cells ?? [];
   const headerIndex=source.sourceRows?source.sourceRows.indexOf(Number(headerRow)):Number(headerRow)-1;
@@ -153,7 +166,7 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
       }else if(group){owner=group.owner;sourceStore=sourceStore||group.store;inheritedFrom=group.sourceRow;}
       else {
         if(missingQuantity)ignored.push({...position,reason:'missing_quantity',ownerMarker:'',inheritedFrom:null});
-        else errors.push({...position,message:'连续记录的登记人归属不确定，请核对日期/分组并补齐来源登记人。'});
+        else errors.push({...position,code:'owner_unknown',message:'连续记录的登记人归属不确定，请核对日期和分组，并补齐来源登记人。'});
         continue;
       }
       if(platformSkc){group.platformSkc=platformSkc;group.skcRow=sourceRow;}
@@ -166,12 +179,13 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
     if (!includeAll && !(selectedSet ? selectedSet.has(owner) : kind==='deduction'&&matchMode==='contains'?owner.includes(marker):owner===marker)) { ignored.push({ ...position, reason:"owner_excluded" }); continue; }
     if(missingQuantity){ignored.push({...position,reason:'missing_quantity',ownerMarker:owner,inheritedFrom,inheritedIdentifiers,mergedFrom});continue;}
     const amount = decimalSource(get(kind === "dispatch" ? "quantity" : "amount"), null);
-    if (amount === null || (kind === "dispatch" && !/^\d+$/.test(exact(amount)))) { errors.push({ ...position, message:kind==='dispatch'?"数量须为非负整数，请核对源数量列。":"扣款金额须为有效数值，空金额不能按零计入。" }); continue; }
+    if (amount === null || (kind === "dispatch" && !/^\d+$/.test(exact(amount)))) { errors.push({ ...position, code:kind==='dispatch'?'quantity_invalid':'amount_invalid', message:kind==='dispatch'?"数量须为非负整数，请核对源数量列。":"扣款金额须为有效数值，空金额不能按零计入。" }); continue; }
     const identifiers = ["businessId", "order1688", "platformSkc", "supplierNumber"];
-    if (identifiers.some(field => typeof get(field) === "number" && (!Number.isSafeInteger(get(field)) || Math.abs(get(field)) >= 1e15))) { errors.push({ ...position, message:"源表数字标识符可能已丢失精度，请使用原始文本单号。" }); continue; }
+    if (identifiers.some(field => typeof get(field) === "number" && (!Number.isSafeInteger(get(field)) || Math.abs(get(field)) >= 1e15))) { errors.push({ ...position, code:'identifier_unsafe', message:"源表数字标识符可能已丢失精度，请使用原始文本单号。" }); continue; }
     const matchedStore = sourceStore && (kind === 'deduction' ? suggestDeductionStore(sourceStore, stores) : suggestSupplementStore(sourceStore, stores, storeAliases));
     const targetStore = matchedStore || sourceStore || fallbackStore;
     if (completedDispatch && matchedStore && !stores.includes(matchedStore)) position.sourceOnlyStore = true;
+    if (completedDispatch && sourceStore && !matchedStore) position.ambiguousStore = true;
     if (kind === "deduction" && !targetStore) { errors.push({ ...position, code:'missing_store', message:"请为此工作表选择实际店铺。" }); continue; }
     const mapped=new Set(Object.values(fields).map(Number).filter(value=>value>=0));
     const remarks=values.flatMap((value,col)=>!mapped.has(col)&&normalized(value)?[{column:col+1,header:normalized(headers[col]),value:normalized(value)}]:[]);
@@ -193,10 +207,12 @@ export function normalizeSupplementCandidate(input, { ledger, stores }) {
     if (row.kind !== input.kind) throw new Error("补充数据类型不一致。");
     if (input.kind === 'dispatch' && row.sourceOnlyStore) {
       const target = !row.manual && normalized(row.originalStore) && suggestSupplementStore(row.originalStore, stores, sourceAliases);
-      if (!target) throw new Error(`代发来源中的店铺「${row.originalStore}」无法唯一对应，请核对同号店铺。`);
+      if (!target) throw dispatchStoreError(row, true);
       row.store = target;
     } else if (input.kind === 'dispatch' && row.store && !stores.includes(row.store)) {
-      throw new Error(`代发店铺 ${row.store} 不在本月账本中，或同号店铺无法唯一对应。请核对来源店名。`);
+      const number = normalized(row.store).replace(/店$/, '');
+      const matches = stores.filter(store => normalized(store).replace(/店$/, '') === number);
+      throw dispatchStoreError(row, row.ambiguousStore || matches.length > 1);
     }
     if (input.kind === "deduction" && !stores.includes(row.store)) throw new Error(`扣款店铺 ${row.store || "未映射"} 不在账本基础中。`);
     if (!row.manual && (!row.fileHash || !row.sourceSheet || !(Number(row.sourceRow) >= 1))) throw new Error("源行缺少可追溯位置。");

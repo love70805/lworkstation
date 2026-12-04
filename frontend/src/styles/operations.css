@@ -44,6 +44,11 @@
 .restore-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .restore-summary span { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid var(--border); background: var(--surface-bg); color: var(--text-muted); font-size: 11px; }
 .restore-summary strong { color: var(--text); font-size: 13px; }
+.support-log-panel { display:flex; align-items:center; flex-wrap:wrap; gap:12px 20px; padding:16px 20px; }
+.support-log-panel > div { flex:1 1 420px; min-width:0; }
+.support-log-panel h2 { font-size:16px; }
+.support-log-panel p { margin-top:4px; line-height:1.55; overflow-wrap:anywhere; color:var(--text-muted); }
+.support-log-panel [role="status"] { color:var(--warning); }
 
 /* Diagnostics */
 .diagnostic-meta { display: flex; height: 30px; align-items: center; gap: 0; margin: -20px 0 16px; overflow-x: auto; border: 0; background: transparent; }

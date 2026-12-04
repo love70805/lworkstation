@@ -48,7 +48,7 @@ it.each([
   expect(result.rows.map(row => row.originalStore)).toEqual(labels.map(String));
   if (expected.some(store => !stores.includes(store))) {
     expect(() => normalizeSupplementCandidate({kind:'dispatch', ledgerId:'L', workspaceId:'W',
-      period:'2026-08', rows:result.rows}, {...context, stores})).toThrow('不在本月账本中');
+      period:'2026-08', rows:result.rows}, {...context, stores})).toThrow('无法唯一对应');
   }
 });
 const completedStoreRows = (labels, fileHash = 'A', stores = context.stores) => inspectSupplementSource({
