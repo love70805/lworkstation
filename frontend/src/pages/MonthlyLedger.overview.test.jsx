@@ -5,8 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import MonthlyLedger from './MonthlyLedger';
 import { ToastProvider } from '../components/UI';
-const mocks = vi.hoisted(() => ({ list: vi.fn(), calculate: vi.fn() }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), calculate: vi.fn(), navigate: vi.fn() }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ search: '?ledger=09' }) }));
 vi.mock('../components/AppShell', () => ({ default: ({ children }) => <main>{children}</main> }));
 vi.mock('../data/database', () => ({ deleteMonthlyLedger: vi.fn(), formatLedgerPeriod: value => value, listLedgerSummaries: mocks.list }));
 vi.mock('../data/repositories/ledgerOverviewRepository', () => ({ withCurrentLedgerResults: mocks.calculate }));
@@ -48,4 +48,17 @@ it('does not mark a complete month as pending and allows retry after summary fai
   await settleUntil(() => expect(host.textContent).toContain('摘要读取失败'));
   await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent==='重试').click());
   await settleUntil(() => expect(host.querySelector('.ledger-stat.pending')?.textContent).toContain('成本与扣款均已齐全'));
+});
+it('keeps the cards in calendar order across years and preserves the selected scope when starting an import', async () => {
+  const periods = ['2027-01','2026-11','2026-10'];
+  const rows = periods.map((period, i) => ({...ledger(String(i)), period, updatedAt: '2027-02-0' + (i + 1)}));
+  mocks.list.mockResolvedValue(rows);
+  mocks.calculate.mockResolvedValue(rows);
+  await mount();
+  await settleUntil(() => expect([...host.querySelectorAll('.ledger-card h2')].map(el => el.textContent)).toEqual([...periods].reverse()));
+  expect(rows.map(row => row.period)).toEqual(periods);
+  await act(async () => host.querySelector('.ledger-card-footer button').click());
+  expect(mocks.navigate).toHaveBeenCalledWith('/profit?ledger=2');
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '新建或导入账本').click());
+  expect(mocks.navigate).toHaveBeenCalledWith('/import-preview', {state: {importReturnTo: '/ledger?ledger=09'}});
 });

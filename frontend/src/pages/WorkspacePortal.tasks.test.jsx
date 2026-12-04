@@ -7,8 +7,8 @@ import WorkspacePortal from "./WorkspacePortal";
 import { ToastProvider } from "../components/UI";
 import { buildWorkspaceOperationalSummary } from "../domain/workspaceSummary";
 
-const mocks = vi.hoisted(() => ({ portal: null, scope: null }));
-vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => mocks.portal }));
+const mocks = vi.hoisted(() => ({ portal: null, scope: null, month: null }));
+vi.mock("dexie-react-hooks", () => ({ useLiveQuery: (_, deps) => deps.length === 2 ? mocks.month : mocks.portal }));
 vi.mock("../components/AppShell", () => ({ default: ({ children }) => <main>{children}</main> }));
 vi.mock("../components/WorkspaceLedgerControls", () => ({ default: ({ children }) => <section>{children}</section> }));
 vi.mock("./SalesAnalytics", () => ({ default: () => null }));
@@ -29,6 +29,7 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   mocks.portal = null;
   mocks.scope = null;
+  mocks.month = null;
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 
@@ -49,6 +50,31 @@ afterEach(async () => {
   await act(async () => root.unmount()); container.remove(); delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
+it('keeps the selected month even when an older one was recalculated last, without leaking stale profits', async () => {
+  const oct = {id:'O',period:'2026-10',status:'ready',updatedAt:'2026-12-03',summary:{revenue:20,quantity:3}};
+  const nov = {id:'N',period:'2026-11',status:'ready',updatedAt:'2026-12-01',summary:{revenue:50,quantity:4}};
+  const metrics = () => container.querySelector('.dashboard-metric-grid').textContent;
+  const select = async selected => {
+    mocks.scope = { ready: true, context: { selected, query: 'ledger=' + selected.id, store:'甲店' } };
+    await render([nov,oct]);
+  };
+  mocks.month = {source:nov,refresh:0,ledger:{...nov,currentResult:{profit:14.25,label:'未扣款利润'}}};
+  await select(nov);
+  expect(metrics()).toContain('2026-11 销售额');
+  expect(metrics()).toContain('50.00');
+  expect(metrics()).toContain('14.25');
+  expect(metrics()).toContain('全部店铺');
+  await select(oct);
+  expect(metrics()).toContain('2026-10 利润');
+  expect(metrics()).toContain('20.00');
+  expect(metrics()).not.toContain('14.25');
+  mocks.month = {source:oct,refresh:0,ledger:{...oct,currentResult:{profit:null,label:'待补成本'}}};
+  await select(oct);
+  expect(metrics()).toContain('待补成本');
+  mocks.month.ledger.currentResult={profit:0,label:'本月利润'};
+  await select(oct);
+  expect(container.querySelector('.dashboard-metric-card:last-child strong').textContent).toMatch(/0\.00$/);
+});
 it('collapses each ready month and reopens steps when costs become pending', async () => {
   const show = async (id, missingCount) => {
     const selected = { id, period: id, status: missingCount ? 'cost_pending' : 'ready', costSummary: { missingCount } };

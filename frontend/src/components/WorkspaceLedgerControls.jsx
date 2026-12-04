@@ -10,7 +10,7 @@ export default function WorkspaceLedgerControls({ scope, onError, children }) {
   const ledger = ready ? context.selected : null;
   const change = (field, value) => { void scope.change(field, value).catch(error => onError(error.message)); };
   return <Panel className="workspace-ledger-controls">
-    <div className="workspace-ledger-heading"><h2><CalendarDays size={18} />当前核算范围</h2><Link className="button button-secondary" to={`/ledger${context?.query ? `?${context.query}` : ''}`}>管理账本</Link></div>
+    <div className="workspace-ledger-heading"><h2><CalendarDays size={18} />当前核算范围</h2></div>
     {!scope.ready ? <p role="status">正在读取当前工作区账本…</p> : context.error ? <div><p role="alert">账本读取失败：{context.error}</p><Link to="/ledger" className="button button-secondary">选择账本</Link><Button onClick={scope.retry}>重试</Button></div> : !ledger ? <p>还没有月度账本，导入同月各店铺台账后开始核算。</p> : <>
       <div className="workspace-ledger-filters">
         <BoardSelect label="核算月份" ariaLabel="首页核算月份" value={ledger.id} onChange={value => change('ledger', value)} options={context.ledgers.map(item => ({id:item.id,label:item.period}))} />

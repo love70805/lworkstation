@@ -62,6 +62,8 @@ function createStyles(legacyLayout) {
 function column(index){let text="";for(let n=index+1;n>0;n=Math.floor((n-1)/26))text=String.fromCharCode(65+(n-1)%26)+text;return text;}
 const text = (value,format=0) => ({value,format});
 const identifier = (value,format=1) => ({...text(value,format),identifier:true});
+// Summary store labels retain their original heading and body styles.
+const storeLabel = value => ({...text(value),storeLabel:true});
 // Truncate the exported numeric value itself; formatting alone would round it.
 const number = (value,format=3) => ({value:format===2?value:displayMoney(value),format,number:true});
 const profitNumber = value => {
@@ -72,7 +74,32 @@ const profitNumber = value => {
 const deductionNumber = value => ({value,format:0,number:true,deduction:true});
 const byStore = (a,b) => String(a.store).localeCompare(String(b.store),'zh-CN',{numeric:true});
 const headers = values => values.map(value=>({value,header:true,format:0,align:'center'}));
-function sheetXml(rows,{widths,alignment=[],rowHeight=reportRowHeight,freezeFirstRow=false},registry){
+// Build vertical runs from the cell roles after grouping and merging. A store
+// heading spans A:J, but only its text anchor in A belongs to the rule.
+function identifierWarningsXml(rows) {
+  const spans = [], last = [];
+  rows.forEach((cells, i) => cells.forEach((cell, j) => {
+    if (!(cell?.identifier || cell?.storeLabel) || cell.number || cell.blank || cell.value == null || cell.value === '') return;
+    const end = i + (cell.mergeDown ?? 1);
+    if (last[j]?.end === i) {
+      last[j].end = end;
+    } else {
+      const span = { col: column(j), start: i + 1, end };
+      spans.push(span);
+      last[j] = span;
+    }
+  }));
+  if (!spans.length) return '';
+  // Keep each sqref below Excel's 8192-reference extension threshold.
+  const rules = [];
+  for (let i = 0; i < spans.length; i += 1024) {
+    const refs = spans.slice(i, i + 1024).map(({col, start, end}) =>
+      start === end ? col + start : col + start + ':' + col + end);
+    rules.push(`<ignoredError sqref="${refs.join(' ')}" numberStoredAsText="1"/>`);
+  }
+  return `<ignoredErrors>${rules.join('')}</ignoredErrors>`;
+}
+function sheetXml(rows,{widths,alignment=[],rowHeight=reportRowHeight,freezeFirstRow=false},registry,ignoreIdentifierWarnings){
   if(rows.length>1048576)throw new Error("报告明细超过 Excel 单页上限，请按账本范围核对来源。");
   const pane = freezeFirstRow
     ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/>' : '';
@@ -81,7 +108,7 @@ function sheetXml(rows,{widths,alignment=[],rowHeight=reportRowHeight,freezeFirs
     if(c.blank)return `<c r="${column(j)}${i+1}" s="${style}"/>`;
     const formula = c.formula ? "<f>" + xml(c.formula.replaceAll("{row}", String(i + 1))) + "</f>" : "";
     return c.number?`<c r="${column(j)}${i+1}" s="${style}" t="n">${formula}<v>${xml(c.value)}</v></c>`:`<c r="${column(j)}${i+1}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(c.value)}</t></is></c>`;
-  }).join("")}</row>`).join("")}</sheetData>${rows.some(cells=>cells.some(cell=>cell?.mergeAcross||cell?.mergeDown))?`<mergeCells>${rows.flatMap((cells,i)=>cells.flatMap((cell,j)=>cell?.mergeAcross||cell?.mergeDown?[`<mergeCell ref="${column(j)}${i+1}:${column(j+(cell.mergeAcross??1)-1)}${i+(cell.mergeDown??1)}"/>`]:[])).join('')}</mergeCells>`:''}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  }).join("")}</row>`).join("")}</sheetData>${rows.some(cells=>cells.some(cell=>cell?.mergeAcross||cell?.mergeDown))?`<mergeCells>${rows.flatMap((cells,i)=>cells.flatMap((cell,j)=>cell?.mergeAcross||cell?.mergeDown?[`<mergeCell ref="${column(j)}${i+1}:${column(j+(cell.mergeAcross??1)-1)}${i+(cell.mergeDown??1)}"/>`]:[])).join('')}</mergeCells>`:''}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${ignoreIdentifierWarnings ? identifierWarningsXml(rows) : ''}</worksheet>`;
 }
 const detailRow = cells => cells.map(cell=>cell?{...cell,detail:true}:null);
 const bandRow = cells => cells.map(cell=>({...cell,value:cell?.value??'',bold:true,band:true}));
@@ -119,7 +146,7 @@ function storeDeductionRows(store) {
 function groupedProductRows(products, stores, financial) {
   const rows=[headers(productHeaders)];
   for(const store of stores){
-    rows.push([{...text(store.store),bold:true,band:true,mergeAcross:10},...Array(9).fill(null)]);
+    rows.push([{...storeLabel(store.store),bold:true,band:true,mergeAcross:10},...Array(9).fill(null)]);
     const details=productRows(products.filter(row=>row.store===store.store)).slice(1);
     details.at(-1)[0].value=`${store.store} 小计`;
     rows.push(...details);
@@ -137,7 +164,7 @@ function deductionSheet(report,rows) {
 // Saved downloads reuse their original styles while replacing this sheet only.
 export function buildProfitDeductionSheet(report,rows,registry) {
   const sheet=deductionSheet(report,rows);
-  return sheetXml(sheet.rows,sheet,registry);
+  return sheetXml(sheet.rows,sheet,registry,report.templateVersion === REPORT_TEMPLATE_VERSION);
 }
 
 export function buildProfitReportWorkbook({report,products,dispatchRows=[],deductionRows=[],legacyLayout=false}) {
@@ -146,7 +173,7 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
   const dispatchSummary = hasDispatch
     ? [text("代发"), number(totals.dispatchQuantityExact,2), number(totals.dispatchAmountExact)]
     : [text("代发（未录入）")];
-  const right=[[],headers(["店铺","销量","利润"]),...totals.stores.map(store=>[text(store.store),number(store.quantityExact,2),profitNumber(store.profitExact)]),bandRow([text("商品合计"),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
+  const right=[[],headers(["店铺","销量","利润"]),...totals.stores.map(store=>[storeLabel(store.store),number(store.quantityExact,2),profitNumber(store.profitExact)]),bandRow([text("商品合计"),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
   const sheets=[{name:"汇总表",freezeFirstRow:!legacyLayout,rows:combine(groupedProductRows(products,totals.stores,financial && !legacyLayout),right,11),widths:[...productWidths,2,16,12,20],alignment:[null,null,null,"center","right",null,"right","right","right","right",null,null,"center","right"]}];
   // Reserve template names before sanitizing dynamic store tabs.
   const used=new Set(["汇总表","代发表","扣款","核算采购"]);
@@ -162,7 +189,7 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
   }
   if(financial)sheets.push(deductionSheet(report,deductionRows));
   const registry=createStyles(legacyLayout);
-  const sheetFiles=sheets.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(sheet.rows[0]?.[1]?.value==='SKU'?mergeProfitSkcRows(sheet.rows):sheet.rows,sheet,registry)]);
+  const sheetFiles=sheets.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(sheet.rows[0]?.[1]?.value==='SKU'?mergeProfitSkcRows(sheet.rows):sheet.rows,sheet,registry,!legacyLayout)]);
   const files=[['[Content_Types].xml',`${declaration}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],['_rels/.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],['xl/workbook.xml',`${declaration}<workbook xmlns="${ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sheet,i)=>`<sheet name="${xml(sheet.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],['xl/_rels/workbook.xml.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],['xl/styles.xml',registry.xml()],...sheetFiles];
   return {bytes:zip(files),fileName:profitReportFileName(report,{dispatchRows}),templateVersion:REPORT_TEMPLATE_VERSION};
 }

@@ -6,7 +6,7 @@ import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import MonthlyLedger from './MonthlyLedger';
 import { ToastProvider } from '../components/UI';
 const mocks=vi.hoisted(()=>({sources:vi.fn(),confirm:vi.fn(),ledgers:vi.fn()}));
-vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn()}));
+vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn(),useLocation:()=>({search:''})}));
 vi.mock('../components/AppShell',()=>({default:({children})=><div>{children}</div>}));
 vi.mock('../data/database',()=>({deleteMonthlyLedger:vi.fn(),formatLedgerPeriod:value=>value,listLedgerSummaries:mocks.ledgers}));
 vi.mock('../data/repositories/ledgerOverviewRepository',()=>({withCurrentLedgerResults:async items=>items}));
@@ -14,7 +14,10 @@ vi.mock('../data/repositories/salesSourceCoverageRepository',()=>({listSalesSour
 let host,root;
 const button=text=>[...host.querySelectorAll('button')].find(node=>node.textContent===text||node.getAttribute('aria-label')===text);
 async function settle(){await act(async()=>{await new Promise(resolve=>setTimeout(resolve,30));});}
-async function open(index=0){await act(async()=>[...host.querySelectorAll('button')].filter(node=>node.textContent==='台账来源')[index].click());await settle();}
+async function open(period='2026-09'){
+ const card=[...host.querySelectorAll('.ledger-card')].find(node=>node.querySelector('h2').textContent===period);
+ await act(async()=>[...card.querySelectorAll('button')].find(node=>node.textContent==='台账来源').click());await settle();
+}
 const source=id=>({id:'B-'+id,fileName:id+'-来源.csv',period:id,store:'甲店',rowCount:1,eligible:true});
 beforeEach(async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;vi.resetAllMocks();
@@ -41,7 +44,7 @@ it('contains a source read failure and retries in the selected month before expl
 });
 it('does not show a previous month while reading another month or after a stale response resolves',async()=>{
  let finish;mocks.sources.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));await open();
- await act(async()=>button('关闭对话框').click());await open(1);
+ await act(async()=>button('关闭对话框').click());await open('2026-08');
  expect(host.querySelector('[role=dialog]').textContent).toContain('2026-08-来源.csv');
  await act(async()=>finish([source('2026-09')]));await settle();
  expect(host.querySelector('[role=dialog]').textContent).not.toContain('2026-09-来源.csv');

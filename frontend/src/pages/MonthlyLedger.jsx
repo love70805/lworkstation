@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BarChart3, CalendarDays, Download, FileSpreadsheet, Plus, Trash2, TrendingUp } from "lucide-react";
 import AppShell from "../components/AppShell";
@@ -40,6 +40,8 @@ function ledgerProgress(ledger) {
 
 export default function MonthlyLedger() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const startImport = () => navigate('/import-preview', { state: { importReturnTo: '/ledger' + location.search } });
   const { notify } = useToast();
   const [refresh, setRefresh] = useState(0);
   const listResult = useLiveQuery(async () => {
@@ -78,7 +80,10 @@ export default function MonthlyLedger() {
     finally { setConfirmingSource(false); }
   };
 
-  const filteredItems = useMemo(() => filterMonthlyLedgers(items, query, ledgerStateLabels), [items, query]);
+  // The shared list is newest first for default selection and pending tasks.
+  // Only the visible cards follow calendar order.
+  const filteredItems = useMemo(() => filterMonthlyLedgers(items, query, ledgerStateLabels)
+    .toSorted((a, b) => a.period.localeCompare(b.period)), [items, query]);
 
   const currentYear = String(new Date().getFullYear());
   const yearLedgers = items.filter((item) => item.period.startsWith(currentYear));
@@ -131,7 +136,7 @@ export default function MonthlyLedger() {
       <PageHeader
         title="月度账本"
         description="每个自然月保存独立的销售数据、成本来源和利润结果，人工可以随时补充或修正。"
-        actions={<><Button icon={Download} loading={exporting} disabled={exporting || loadingResults || Boolean(result?.error) || items.length === 0} onClick={exportArchive}>导出归档</Button><Button variant={items.length > 0 ? "primary" : "secondary"} icon={Plus} onClick={() => navigate("/import-preview")}>新建或导入账本</Button></>}
+        actions={<><Button icon={Download} loading={exporting} disabled={exporting || loadingResults || Boolean(result?.error) || items.length === 0} onClick={exportArchive}>导出归档</Button><Button variant={items.length > 0 ? "primary" : "secondary"} icon={Plus} onClick={startImport}>新建或导入账本</Button></>}
       />
 
       <div className="ledger-filter-bar">
@@ -147,7 +152,7 @@ export default function MonthlyLedger() {
       </div> : null}
 
       {!result ? <Panel><p role="status">正在读取月度账本与报告结果…</p></Panel> : result.error ? <Panel><p role="alert">账本读取失败：{result.error}</p><Button onClick={() => setRefresh(value => value + 1)}>重试</Button></Panel> : items.length === 0 ? (
-        <Panel><EmptyState icon={FileSpreadsheet} title="还没有月度账本" description="导入第一个月度销售台账后，系统会保存来源批次并进入成本核对。" action={<Button variant="primary" icon={Plus} onClick={() => navigate("/import-preview")}>导入月度台账</Button>} /></Panel>
+        <Panel><EmptyState icon={FileSpreadsheet} title="还没有月度账本" description="导入第一个月度销售台账后，系统会保存来源批次并进入成本核对。" action={<Button variant="primary" icon={Plus} onClick={startImport}>导入月度台账</Button>} /></Panel>
       ) : filteredItems.length === 0 ? (
         <Panel><EmptyState icon={FileSpreadsheet} title="没有匹配的月度账本" description="可按月份，例如“2026-08”，或账本状态搜索。" /></Panel>
       ) : (
