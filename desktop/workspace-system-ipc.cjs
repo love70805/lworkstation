@@ -8,9 +8,14 @@ function isTrustedWorkspaceSender(event, contents, devUrl) {
     && isAllowedWorkspaceUrl(event.senderFrame?.url, devUrl));
 }
 
-function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecycle, dialog, devUrl, operations, backupDirectory, manualBackupDirectory, productName, getInboxService }) {
+function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecycle, dialog, devUrl, operations, backupDirectory, manualBackupDirectory, productName, getInboxService, diagnostics }) {
   let activeEvent;
   const trusted = event => isTrustedWorkspaceSender(event, getContents(), devUrl);
+  ipcMain.handle('workspace:read-runtime-diagnostics', event => {
+    if (!trusted(event) || !diagnostics) return { ok:false };
+    try { return { ok:true, report:diagnostics.snapshot() }; }
+    catch { return { ok:false }; }
+  });
   let safetyEvent;
   const safety=backupDirectory&&getInboxService?createWorkspaceSafety({directory:backupDirectory,getInboxService,operations,isTrusted:()=>trusted(safetyEvent||{}),saveBackup:input=>save(input)}):null;
   async function runSafety(event,method,input) {

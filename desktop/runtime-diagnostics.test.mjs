@@ -35,6 +35,19 @@ try {
   for (const event of ['startup', 'shutdown', 'sample', 'unresponsive']) assert(journal.record(event, { page: 'main', cpuPercent: 0, privateKiB: 0 }));
   assert(journal.record('child-process-gone', { page: 'gpu', reason: 'crashed', exitCode: 4294967295 }));
   assert.equal(readRows(journal.filePath).at(-1).exitCode, 4294967295);
+  fs.appendFileSync(journal.filePath, JSON.stringify({
+    timestamp:fixedTime().toISOString(), version:'secret', event:'unresponsive', page:'unknown',
+    message:'私有业务', path:'secret', url:'https://private.invalid'
+  })+'\nnot-json\n');
+  for(let i=0; i<30; i++)journal.record('sample',{privateKiB:i});
+  const snapshot = journal.snapshot();
+  assert.equal(snapshot.partial, true);
+  assert.equal(snapshot.samples.length,24);
+  assert.equal(snapshot.samples.at(-1).privateKiB,29);
+  assert.equal(snapshot.events[0].reason,'oom');
+  assert.equal(snapshot.events.at(-1).version,'unknown');
+  assert(!/secret|私有|private.invalid|message|path/.test(JSON.stringify(snapshot)));
+  assert.equal(createRuntimeDiagnostics().snapshot().partial,true);
 
   const rotating = createRuntimeDiagnostics({ userDataPath: path.join(root, 'rotation'), version: '1.0.1', maxBytes: 512, now: fixedTime });
   for (let index = 0; index < 30; index++) {
@@ -47,6 +60,7 @@ try {
   assert.equal(readRows(rotating.filePath).at(-1).privateKiB, 29);
   const previous = path.join(path.dirname(rotating.filePath), 'diagnostics.previous.jsonl');
   assert(readRows(previous).at(-1).privateKiB < readRows(rotating.filePath)[0].privateKiB);
+  assert.deepEqual(rotating.snapshot().samples, [...readRows(previous),...readRows(rotating.filePath)]);
   fs.writeFileSync(rotating.filePath, 'x'.repeat(1024));
   assert(rotating.record('startup'));
   for (const name of fs.readdirSync(path.dirname(rotating.filePath))) assert(fs.statSync(path.join(path.dirname(rotating.filePath), name)).size <= 512);

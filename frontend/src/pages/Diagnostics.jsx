@@ -14,6 +14,8 @@ import { DEFAULT_WORKSPACE_ID } from "../data/database";
 import { getRuntimeConfigSummary, runtimeConfig } from "../config/runtimeConfig";
 import { describeAuditEvent } from "../domain/auditEvents";
 import { getRuntimeEnvironmentCopy, isDesktopRuntime } from "../lib/desktopRuntime";
+import SupportLogButton from '../components/SupportLogButton';
+import { readSupportLog } from '../lib/supportLog';
 
 const DESKTOP_RUNTIME = isDesktopRuntime();
 const RUNTIME_COPY = getRuntimeEnvironmentCopy();
@@ -97,6 +99,8 @@ export default function Diagnostics() {
   const [syncHealth, setSyncHealth] = useState(null);
   const [checkingSyncHealth, setCheckingSyncHealth] = useState(false);
   const lastCheckedAt = check.checkedAt;
+  const support = readSupportLog();
+  const lastIssue = support.events.findLast(entry => !entry.code.startsWith('dispatch_'));
 
   useEffect(() => {
     if (!["#extensions", "#backup"].includes(location.hash)) return;
@@ -239,6 +243,15 @@ export default function Diagnostics() {
         <Panel className="diagnostic-card"><ShieldCheck size={22} /><div><h2>备份状态</h2><Badge tone={check.status !== 'ready' ? 'neutral' : lastBackup ? "success" : "warning"}>{check.status !== 'ready' ? check.status === 'error' ? '未读取' : '读取中' : lastBackup ? "有导出记录" : "尚未导出"}</Badge></div><strong className="mono">{lastBackup ? `${lastBackup.recordCount.toLocaleString("zh-CN")} 条` : "--"}</strong><p>{lastBackup ? `最近导出：${formatDateTime(lastBackup.generatedAt)}，文件是否仍在磁盘需另行确认` : check.status === 'ready' ? "请先保存本机完整备份" : '等待本机检查完成'}</p></Panel>
       </div>
 
+      <Panel className="support-log-panel">
+        <div>
+          <h2>排错日志</h2>
+          <p>遇到问题可在这台电脑导出日志，交给维护人员。日志包含最近 120 条页面事件和可用的桌面运行记录，不含原表、姓名、店名或订单号，不会自动上传。</p>
+          {lastIssue && <p>最近一次问题　{formatDateTime(lastIssue.time)}　{lastIssue.page} · {lastIssue.description}{lastIssue.caseId && `（${lastIssue.caseId}）`}</p>}
+          {!support.persisted && <p role="status">本机无法保存页面日志，请在关闭工作台前导出。</p>}
+        </div>
+        <SupportLogButton />
+      </Panel>
       <WorkspaceBackupTools check={check} />
 
       <section className="diagnostic-extension-section" id="extensions" aria-labelledby="diagnostic-extension-title">

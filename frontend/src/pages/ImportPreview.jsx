@@ -14,6 +14,7 @@ import { buildProfitHref } from "../lib/profitFilter";
 import { summarizeImportPeriod } from "../lib/importPeriod";
 import { clearImportStages, removeImportStage } from "../lib/salesImportStage";
 import { createImportWorkerClient } from "../lib/importWorkerClient";
+import { recordSupport } from '../lib/supportLog';
 import { LEDGER_REPORT_MOVEMENT_TYPES, salesFields, suggestMappings, validateSalesMapping } from "../lib/salesImport";
 import { createSalesSourceCoverage } from "../domain/selectionSalesLabels";
 
@@ -276,6 +277,7 @@ export default function ImportPreview() {
       }
     } catch (inspectionError) {
       if (currentRequest()) {
+        recordSupport('ledger_preview', {}, inspectionError);
         setFiles((current) => current.map((entry) => entry.itemId === item.itemId ? {
           ...entry, periodEvidence: { distribution: [], suggestedPeriod: null, errorCount: 1 }, periodInspectionError: inspectionError.message,
         } : entry));
@@ -370,6 +372,7 @@ export default function ImportPreview() {
           clientRef.current.terminate(); clientRef.current = makeClient(); activeJobsRef.current.clear();
         } catch (parseError) {
           if (generation !== generationRef.current) return;
+          recordSupport('ledger_read', {}, parseError);
           setFiles((current) => current.map((entry) => entry.itemId === item.itemId ? { ...entry, status: "error", error: parseError.message } : entry));
           await clientRef.current.release(item.itemId).catch(() => {});
         }
@@ -476,7 +479,12 @@ export default function ImportPreview() {
       const nextPreview = await previewSalesImports({ ...input, signal: abortRef.current.signal });
       if (generation !== generationRef.current) return;
       setPreview(nextPreview); setPayload(input);
-    } catch (validationError) { if (generation === generationRef.current) setError(validationError.message); }
+    } catch (validationError) {
+      if (generation === generationRef.current) {
+        recordSupport('ledger_preview', {}, validationError);
+        setError(validationError.message);
+      }
+    }
     finally { if (generation === generationRef.current) { progressTaskRef.current = null; abortRef.current = null; setBusy(false); operationRef.current = false; } }
   };
   const confirmImport = async () => {
@@ -504,7 +512,7 @@ export default function ImportPreview() {
       clientRef.current?.terminate();
       setFiles([]); setPayload(null); setPreview(null);
       void clearImportStages(stageOwnerRef.current).catch(() => {});
-    } catch (writeError) { invalidate(); setError(`整批未写入：${writeError.message}`); }
+    } catch (writeError) { recordSupport('ledger_save', {}, writeError); invalidate(); setError(`整批未写入：${writeError.message}`); }
     finally { abortRef.current = null; setBusy(false); setCommitting(false); operationRef.current = false; }
   };
   const ready = !contextBlocked && supplierMatched && !supplierDirty && filesToImport.length > 0 && files.every(item => item.status === 'parsed' && item.storeName.trim()) && /^\d{4}-\d{2}$/.test(period) && !periodEvidence.awaitingEvidence && filesToImport.every((item) => {

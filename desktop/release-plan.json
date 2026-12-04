@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.2.5",
+  "version": "2.2.6",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/profit-identifier-warnings-2-2-5",
+  "integrationBranch": "codex/dispatch-diagnostics-2-2-6",
   "requiredCommits": [
     {
-      "module": "release-2.2.4",
-      "commit": "571f4f09b4cffc0fcf2f8c09f1639a83b31ec1b8"
+      "module": "release-2.2.5",
+      "commit": "d9071557b6c2b37e2289828137708551d3d2a65d"
     }
   ]
 }

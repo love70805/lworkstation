@@ -1,6 +1,7 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, Info, LoaderCircle, Search, X } from "lucide-react";
 import { createToastKey, createToastState, dismissToast, enqueueToast } from "../lib/uiState";
+import { recordSupport } from "../lib/supportLog";
 
 import { BoardButton } from './BoardButton';
 import { BoardChip } from './BoardChip';
@@ -20,6 +21,7 @@ export function ToastProvider({ children }) {
 
   const notify = useCallback((message, tone = "success") => {
     const normalizedTone = ["success", "info", "warning", "error"].includes(tone) ? tone : "success";
+    if (normalizedTone === "error") recordSupport("operation_error", {}, {message, stack: new Error().stack});
     const key = createToastKey(message, normalizedTone);
     toastSequenceRef.current += 1;
     setToastState((current) => enqueueToast(current, {

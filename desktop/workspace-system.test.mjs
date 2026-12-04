@@ -52,6 +52,7 @@ try {
   let resetCalls = 0, resetFailure = false;
   const contents = { isDestroyed: () => false, mainFrame: { url: 'shopeers://workstation/data-security' } };
   registerWorkspaceSystemIpc({
+    diagnostics:{snapshot:()=>({events:[]})},
     ipcMain: { handle: (name, callback) => handlers.set(name, callback) },
     getContents: () => contents, getWindow: () => ({}),
     backupDirectory: root,
@@ -70,14 +71,17 @@ try {
   for (const untrusted of [{ sender: {}, senderFrame: contents.mainFrame }, { sender: contents, senderFrame: { url: contents.mainFrame.url } }]) {
     assert.equal((await handlers.get('workspace:save-backup')(untrusted, input)).status, 'failed');
     assert.equal(handlers.get('workspace:set-close-behavior')(untrusted, 'quit').ok, false);
+    assert.equal(handlers.get('workspace:read-runtime-diagnostics')(untrusted).ok, false);
     assert.equal((await handlers.get('workspace:clear-inbox-data')(untrusted)).ok, false);
   }
   contents.mainFrame.url = 'https://www.1688.com/';
+  assert.equal(handlers.get('workspace:read-runtime-diagnostics')(event).ok, false);
   assert.equal((await handlers.get('workspace:save-backup')(event, input)).status, 'failed');
   assert.equal(dialogCalls, 0, 'untrusted senders never open a native dialog');
   assert.equal((await handlers.get('workspace:clear-inbox-data')(event)).ok, false);
   assert.equal(resetCalls, 0, 'remote origins and child frames cannot clear business data');
   contents.mainFrame.url = 'shopeers://workstation/diagnostics';
+  assert.deepEqual(handlers.get('workspace:read-runtime-diagnostics')(event), {ok:true,report:{events:[]}});
   assert.equal((await handlers.get('workspace:save-backup')(event, input)).status, 'canceled');
   assert.equal(handlers.get('workspace:get-close-behavior')(event).closeBehavior, 'tray');
   assert.equal(handlers.get('workspace:set-close-behavior')(event, 'quit').closeBehavior, 'quit');

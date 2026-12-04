@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld("shopeersDesktopRuntime", Object.freeze({
   recoverInboxRestore: ({committedId}={}) => ipcRenderer.invoke('workspace:recover-inbox-restore',{committedId}),
   finishInboxRestore: ({id}={}) => ipcRenderer.invoke('workspace:finish-inbox-restore',{id}),
   getCloseBehavior: () => ipcRenderer.invoke('workspace:get-close-behavior'),
+  readRuntimeDiagnostics: () => ipcRenderer.invoke('workspace:read-runtime-diagnostics'),
   setCloseBehavior: behavior => ipcRenderer.invoke('workspace:set-close-behavior', behavior),
   onCloseBehavior: callback => {
     const listener = (_event, state) => callback(state);

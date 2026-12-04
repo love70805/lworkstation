@@ -1413,7 +1413,7 @@ async function createWindow() {
   await writeSmokeReport();
 }
 
-registerWorkspaceSystemIpc({ ipcMain, getContents: () => views.get('workspace')?.webContents,
+registerWorkspaceSystemIpc({ ipcMain, diagnostics, getContents: () => views.get('workspace')?.webContents,
   getWindow: () => mainWindow, getLifecycle: () => desktopLifecycle, dialog, devUrl: DEV_URL,
   backupDirectory: desktopEdition.backupDirectory, manualBackupDirectory: edition === 'beta' ? desktopEdition.backupDirectory : undefined,
   productName, getInboxService: () => inboxService });

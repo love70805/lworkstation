@@ -26,6 +26,8 @@ it('keeps failed checks visible without presenting missing data as healthy or em
   expect(container.querySelector('.system-local-cards').textContent).not.toContain('0 B');
   expect(container.querySelector('.system-navigation')).toBeNull();
   expect(container.querySelector('#backup')).not.toBeNull();
+  expect(container.querySelector('.support-log-panel button').textContent).toBe('导出排错日志');
+  expect(container.querySelector('.support-log-panel button').disabled).toBe(false);
   expect(container.querySelector('h1').textContent).toBe('系统与备份');
   expect([...container.querySelectorAll('button')].filter(node=>node.textContent==='导出本机备份')).toHaveLength(1);
   const retry = [...container.querySelectorAll('button')].find(item => item.textContent === '重试检查');
