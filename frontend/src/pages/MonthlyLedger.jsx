@@ -1,3 +1,4 @@
+import MetricAmount from '../components/MetricAmount';
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -147,7 +148,7 @@ export default function MonthlyLedger() {
 
       {result && !result.error && items.length > 0 ? <div className="ledger-stat-grid">
         <Panel className="ledger-stat"><CalendarDays size={18} /><span>已建立月份</span><strong>{items.length}</strong></Panel>
-        <Panel className="ledger-stat"><TrendingUp size={18} /><span>{currentYear} 年当前利润</span><strong>{loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : "--"}</strong><small>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}</small>{!loadingResults && yearResults.some(result => result.profit == null) ? <small>不含成本未齐月份</small> : null}</Panel>
+        <Panel className="ledger-stat"><TrendingUp size={18} /><span>{currentYear} 年当前利润</span><MetricAmount>{loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : "--"}</MetricAmount><small>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}</small>{!loadingResults && yearResults.some(result => result.profit == null) ? <small>不含成本未齐月份</small> : null}</Panel>
         <Panel className="ledger-stat"><BarChart3 size={18} /><span>{currentYear} 年导入销量</span><strong>{groupedAmount(yearQuantity)}</strong></Panel>
         <Panel className="ledger-stat pending"><CalendarDays size={18} /><span>当前待处理</span><strong>{loadingResults ? '正在核对…' : pending ? formatLedgerPeriod(pending.period) : "无"}</strong><small>{loadingResults ? '正在检查成本与扣款' : pending ? pendingLabel : "成本与扣款均已齐全"}</small></Panel>
       </div> : null}

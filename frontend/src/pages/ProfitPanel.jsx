@@ -1,3 +1,4 @@
+import MetricAmount from '../components/MetricAmount';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, Plus, Warehouse } from "lucide-react";
@@ -342,10 +343,10 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} onEdit={onEditSupplement} /> : null}
       <p className="profit-subtotal-label">商品小计 · 当前筛选范围</p>
       <div className="profit-summary-strip profit-summary-products">
-        <div className="profit-summary-item"><span>销售金额</span><strong>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</strong><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small></div>
-        <div className="profit-summary-item"><span>{missing ? "已确认采购成本" : "总采购成本"}</span><strong>{missing > 0 && missing === filtered.length ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</strong><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small></div>
-        <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span>仓储成本</span><strong>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</strong><small>每件 {displayMoney(warehouseRate)} 元 · 点击调整</small><Warehouse size={18} /></button>
-        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span>商品利润</span><strong>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</strong><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small></div>
+        <div className="profit-summary-item"><span>销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small></div>
+        <div className="profit-summary-item"><span>{missing ? "已确认采购成本" : "总采购成本"}</span><MetricAmount>{missing > 0 && missing === filtered.length ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</MetricAmount><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small></div>
+        <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span>仓储成本</span><MetricAmount>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</MetricAmount><small>每件 {displayMoney(warehouseRate)} 元 · 点击调整</small><Warehouse size={18} /></button>
+        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span>商品利润</span><MetricAmount>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</MetricAmount><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small></div>
       </div>
 
       <div className="profit-detail-area" ref={detailsPanel}>
