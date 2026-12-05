@@ -59,8 +59,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const [monthMode, setMonthMode] = useState(initial.monthMode ?? 'overview');
   const [rangeLength, setRangeLength] = useState(ranges.some(([n]) => n === initial.rangeLength) ? initial.rangeLength : 6);
   const [rangeEnd, setRangeEnd] = useState(initial.rangeEnd ?? null);
-  const [chartOffset, setChartOffset] = useState(initial.chartOffset ?? 0);
-  const [zoomed, setZoomed] = useState(initial.zoomed ?? false);
+  const [chartWindow, setChartWindow] = useState(initial.chartWindow ?? null);
   const [pinnedDate, setPinnedDate] = useState(initial.pinnedDate ?? null);
   if (!workspaceColors.has(workspaceId)) workspaceColors.set(workspaceId, new Map());
   const colorAssignments = useRef(workspaceColors.get(workspaceId));
@@ -181,6 +180,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       ...(narrowed && names.length ? { storeKeys: visible } : {}) });
   }
   function close() {
+    if (!daily && selection) setChartWindow(current => ({ ...current, reveal: selection.period }));
     remember(); setSelection(null); setListStore(null); restore('trend');
   }
   function chooseStore(next, mode = 'skc') {
@@ -226,7 +226,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     const row = [...(chartRef.current?.querySelectorAll('[data-skc]') ?? [])].find(el => el.dataset.skc === skc);
     const sort = chartRef.current?.querySelector('.sales-details-controls select[aria-label="排序"]')?.value;
     const restoredLists = sort ? { ...listStates, [listKey]:{ ...listStates[listKey], sort } } : listStates;
-    saveTrendCheckpoint(historyEntry,scope,{ showQuantity,view,selection,monthMode,rangeLength,rangeEnd,chartOffset,zoomed,pinnedDate,hiddenStores,listStore,listStates:restoredLists,productView,
+    saveTrendCheckpoint(historyEntry,scope,{ showQuantity,view,selection,monthMode,rangeLength,rangeEnd,chartWindow,pinnedDate,hiddenStores,listStore,listStates:restoredLists,productView,
       anchor:{ skc,action,top:row?.getBoundingClientRect().top,y:window.scrollY } });
     open(...args);
   }
@@ -268,11 +268,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const rangeLabel = rangeLength === 1 ? end : slots[0].period + ' 至 ' + end;
   const sameLedgers = rangeLength > 1 && salesMonthRange(choices, 12, end).slice(0, 6).every(item => item.missingLedger);
   const modeLabel = readyForProfit ? profitTitle : '销售额';
-  function changeZoom(next) {
-    setZoomed(next); setChartOffset(0);
-  }
   function resetWindow() {
-    setSelection(null); setListStore(null); changeZoom(false); setPinnedDate(null);
+    setSelection(null); setListStore(null); setChartWindow(null); setPinnedDate(null);
   }
   const metricPicker = <label>指标<select aria-label="趋势指标" value={showQuantity ? 'units' : 'amount'}
     onChange={event => setShowQuantity(event.target.value === 'units')}>
@@ -293,11 +290,11 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
         <label>截止月份<select aria-label="截止月份" value={end} onChange={event => { setRangeEnd(event.target.value); resetWindow(); }}>
           {choices.map(item => <option key={item.ledgerId} value={item.period}>{item.period}</option>)}
         </select></label>
-        <label>汇总方式<select aria-label="趋势周期" value={view} onChange={event => { setView(event.target.value); changeZoom(false); }}>
+        <label>汇总方式<select aria-label="趋势周期" value={view} onChange={event => { setView(event.target.value); setChartWindow(null); }}>
           <option value="daily">按日</option><option value="monthly">按月</option>
         </select></label>
         {metricPicker}
-        {!daily && <label>图表<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartOffset(0); }}>
+        {!daily && <label>图表<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartWindow(null); }}>
           <option value="overview">月度总览</option><option value="comparison">店铺对比</option>
         </select></label>}
       </>}
@@ -341,8 +338,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     <div ref={chartRef} className="sales-analysis-body">
       {!selection && noStores ? <p role="status">请选择至少一家店铺查看趋势。</p> : !selection ? <div className="sales-charts-area">
         {daily ? <SalesMonthChart months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
-          offset={chartOffset} onOffsetChange={setChartOffset} zoomed={zoomed} onZoom={changeZoom} onSelect={selectDay} />
-          : <SalesGroupedMonthChart mode={monthMode} offset={chartOffset} onOffsetChange={setChartOffset} months={plottedMonths} metric={metric} scale={scale} narrowed={narrowed}
+          chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />
+          : <SalesGroupedMonthChart mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={plottedMonths} metric={metric} scale={scale} narrowed={narrowed}
             onSelect={item => select({ ledgerId: item.ledgerId, period: item.period, ...(narrowed || monthMode === 'comparison' ? { storeKeys: visibleStoreKeys } : {}) })} />}
         {hasDispatch && <p className="sales-profit-caption">利润贡献包含商品利润和已采用的代发节省。月度扣款单独列在下方。</p>}
         {profitData && <SalesReconciliation workspaceId={workspaceId} months={knownMonths} />}

@@ -545,6 +545,95 @@ it('shows the entire rolling period, zooms only on request and resets zoom when 
   expect(totals()).toBe(six);
 });
 
+function wheelEvent(options = {}) {
+  const init = { deltaY:-100, ctrlKey:true, bubbles:true, cancelable:true, ...options };
+  const event = new WheelEvent('wheel', init);
+  // This version of happy-dom omits MouseEvent's fields from WheelEvent.
+  if (!('ctrlKey' in event)) Object.assign(event, { ctrlKey:init.ctrlKey, clientX:init.clientX });
+  return event;
+}
+const wheel = async (target, options) => {
+  const event = wheelEvent(options);
+  await act(async () => target.dispatchEvent(event));
+  return event.defaultPrevented;
+};
+
+it('changes only the day width around the pointer, keeping an off-screen pin and totals', async () => {
+  await withHistory();
+  const bars = () => [...container.querySelectorAll('.sales-daily-bar')];
+  const plot = container.querySelector('.sales-chart-plot');
+  plot.getBoundingClientRect = () => ({ left:100, width:600 });
+  const totals = container.querySelector('.sales-month-totals').textContent;
+  const ceiling = container.querySelector('.sales-chart-axis').textContent;
+  const calls = mocks.profit.mock.calls.length;
+  await click(bars()[0]);
+  expect(await wheel(plot, { ctrlKey:false })).toBe(false);
+  expect(await wheel(plot, { deltaY:0, deltaX:50 })).toBe(false);
+  expect(await wheel(container)).toBe(false);
+  expect(bars()).toHaveLength(62);
+  const atPointer = () => bars()[Math.floor(bars().length * 0.75)].dataset.date;
+  const date = atPointer();
+  expect(await wheel(plot, { clientX:550 })).toBe(true);
+  expect(bars().length).toBeLessThan(62);
+  expect(atPointer()).toBe(date);
+  expect(container.querySelector('.sales-pin-line').textContent).toContain('2026-07-01（已固定，图外）');
+  expect(container.querySelector('.sales-month-totals').textContent).toBe(totals);
+  expect(container.querySelector('.sales-chart-axis').textContent).toBe(ceiling);
+  expect(mocks.profit).toHaveBeenCalledTimes(calls);
+  await wheel(plot, { deltaY:100, clientX:550 });
+  expect(bars()).toHaveLength(62);
+  expect(bars()[0].getAttribute('aria-pressed')).toBe('true');
+});
+
+it('supports rapid steps, limits and keyboard reset, including a single month of days', async () => {
+  await change(byLabel('月份范围'), '1');
+  const plot = container.querySelector('.sales-chart-plot');
+  plot.getBoundingClientRect = () => ({ left:0, width:600 });
+  await act(async () => {
+    for (let i=0; i<20; i++) plot.dispatchEvent(wheelEvent({ clientX:600 }));
+  });
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(7);
+  expect(container.querySelector('.sales-daily-bar').dataset.date).toBe('2026-08-25');
+  const key = key => act(async () => plot.dispatchEvent(new KeyboardEvent('keydown', {
+    ctrlKey:true, bubbles:true, cancelable:true, key,
+  })));
+  await key('-');
+  expect(container.querySelectorAll('.sales-daily-bar').length).toBeGreaterThan(7);
+  await key('=');
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(7);
+  await key('0');
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
+  expect(byLabel('日期显示范围')).toBeNull();
+  // No stale listener on the old chart when switching the reporting interval.
+  await change(byLabel('趋势周期'), 'monthly');
+  expect(await wheel(plot)).toBe(false);
+});
+
+it('zooms monthly comparison without losing gaps, filters or the return location', async () => {
+  await withHistory();
+  await change(byLabel('趋势周期'), 'monthly');
+  await change(byLabel('月度模式'), 'comparison');
+  await click(container.querySelector('.sales-store-legend input'));
+  const totals = container.querySelector('.sales-month-totals').textContent;
+  const plot = container.querySelector('.sales-chart-plot');
+  plot.getBoundingClientRect = () => ({ left:0, width:600 });
+  await wheel(plot, { clientX:600 });
+  const columns = () => container.querySelectorAll('.sales-month-group').length;
+  const n = columns();
+  expect(n).toBeLessThan(6);
+  expect(byLabel('月份显示范围')).toBeTruthy();
+  expect(monthBar('2026-06').textContent).toContain('未导入');
+  await click(monthBar('2026-08'));
+  await change(byLabel('选择月份'), '2026-03');
+  await click(button('返回趋势'));
+  expect(columns()).toBe(n);
+  expect(monthBar('2026-03')).toBeTruthy();
+  expect(container.querySelector('.sales-month-totals').textContent).toBe(totals);
+  expect(container.querySelectorAll('.sales-store-legend input:checked')).toHaveLength(1);
+  await click(button('查看全段'));
+  expect(columns()).toBe(6);
+});
+
 it('ignores late period results after rapid month changes', async () => {
   await withHistory();
   await change(byLabel('趋势周期'), 'monthly'); await click(monthBar('2026-08'));
