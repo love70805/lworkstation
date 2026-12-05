@@ -81,12 +81,15 @@ export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, stor
 // Keep the displayed series together even when a long history exceeds the
 // shared cache's entry limit. This retains only one workspace/store view.
 let recentMonthlySeries;
-export async function readWorkspaceSalesMonths({ workspaceId, store = 'all' }) {
+export async function readWorkspaceSalesMonths({ workspaceId, store = 'all', ledgerIds }) {
   return retrySourceRead(async () => {
     const revision = sourceRevision();
     const current = await getActiveMemberContext();
     if (!workspaceId || current.workspaceId !== workspaceId) throw new Error('账本不属于当前工作区。');
-    const ledgers = await db.ledgers.where('workspaceId').equals(workspaceId).toArray();
+    const ledgers = ledgerIds
+      ? await db.ledgers.bulkGet([...new Set(ledgerIds)])
+      : await db.ledgers.where('workspaceId').equals(workspaceId).toArray();
+    if (ledgers.some(ledger => ledger?.workspaceId !== workspaceId)) throw new Error('账本不属于当前工作区。');
     if (!await observeSourceRevision()) await db.salesRows.count();
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
     const storeKey = store === 'all' ? null : canonicalStore(store);

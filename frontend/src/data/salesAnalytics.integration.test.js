@@ -22,6 +22,22 @@ it('reads day detail within workspace/month/store and rejects foreign or malform
  await expect(readLedgerDailySalesDetails(scope)).rejects.toThrow('工作区');
 });
 afterEach(async () => { await db.delete(); });
+it('only reads requested historical ledgers and rejects foreign or missing IDs', async () => {
+  await db.ledgers.add({id:'P', workspaceId:'W', period:'2026-07'});
+  await db.salesRows.add({ledgerId:'P', workspaceId:'W', sourceAddedDate:'2026-07-31', store:'甲', quantity:3, amount:10});
+  const owners = new Set();
+  const track = row => { owners.add(row.ledgerId); return row; };
+  const read = ledgerIds => readWorkspaceSalesMonths({workspaceId:'W',ledgerIds});
+  db.salesRows.hook('reading', track);
+  try {
+    const months = await read(['P','P']);
+    expect(months.map(m => m.ledgerId)).toEqual(['P']);
+    expect(months[0].daily.at(-1).revenueExact).toBe('10');
+    expect([...owners]).toEqual(['P']);
+    await expect(read(['P','F'])).rejects.toThrow('工作区');
+    await expect(read(['NOT_HERE'])).rejects.toThrow('工作区');
+  } finally { db.salesRows.hook('reading').unsubscribe(track); }
+});
 it('reads monthly series and SKC detail only within the active workspace and invalidates edits', async () => {
   await db.ledgers.add({ id: 'JUL', workspaceId: 'W', period: '2026-07' });
   await db.salesRows.add({ ledgerId: 'JUL', workspaceId: 'W', store: '甲', platformSkc: 'SKC', platformSku: '001', quantity: 3, amount: 6 });

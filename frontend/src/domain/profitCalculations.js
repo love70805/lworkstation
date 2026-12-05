@@ -3,7 +3,7 @@ import { Exact, purchaseAmounts } from "./profitAmounts";
 import { assertDomain } from "./errors";
 import { DEFAULT_CURRENCY } from "./erpCosts";
 
-export const PROFIT_FORMULA_VERSION = "monthly-profit@6-full-amounts";
+export const PROFIT_FORMULA_VERSION = "monthly-profit@7-applied-unit";
 export const DEFAULT_WAREHOUSE_RATE = 0.7;
 
 function finiteDecimal(value, label) {

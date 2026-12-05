@@ -204,7 +204,7 @@ export default function WorkspacePortal() {
         <div className="workspace-primary">
           <section className="workspace-daily-trend" aria-label="销售与利润趋势">
             {ledgerScope.ready && ledgerScope.context?.selected ? <SalesAnalytics key={`${ledgerScope.context.workspaceId}:${ledgerScope.context.selected.id}:${ledgerScope.context.store}`} workspaceId={ledgerScope.context.workspaceId} ledgerId={ledgerScope.context.selected.id} store={ledgerScope.context.store} stores={ledgerScope.context.stores}
-              historyEntry={historyEntry} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
+              ledgers={ledgerScope.context.ledgers} historyEntry={historyEntry} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
               onOpenProduct={(id, scope) => {
                 const params = new URLSearchParams({ product:id, ledger:scope.ledgerId, mode:scope.mode });
                 for (const name of scope.stores) params.append('store',name);
@@ -220,6 +220,8 @@ export default function WorkspacePortal() {
               </div>
             </Panel>}
           </section>
+
+          <WorkspaceCostObservation refresh={refresh} navigate={navigate} scope={ledgerScope.ready ? ledgerScope.context : null} />
 
           <details className="activity-panel dashboard-widget workspace-disclosure">
             <summary><span><History size={17} />最近活动</span><span className="widget-count">{recentActivities.length} 条</span></summary>
@@ -246,7 +248,6 @@ export default function WorkspacePortal() {
             </> : <div className="task-empty"><CircleDollarSign size={20} /><span>当前没有待办事项。</span></div>}
           </Panel>
 
-          <WorkspaceCostObservation refresh={refresh} navigate={navigate} />
 
           <Panel className="quick-panel dashboard-widget">
             <div className="panel-header">

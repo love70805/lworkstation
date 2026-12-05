@@ -1,6 +1,9 @@
 import "fake-indexeddb/auto";
 import { createCurrentProfitReport, readProfitReportFreshness } from './repositories/profitReportRepository';
 import { readWorkspaceScopeSummary } from './repositories/ledgerOverviewRepository';
+import { readTrendDeductions } from './repositories/trendDeductions';
+import { salesStoreKey } from '../domain/salesChartModel';
+import { reconciliationRow } from '../components/SalesReconciliation';
 
 import Dexie from "dexie";
 import { beforeEach,afterEach,expect,it,vi } from "vitest";
@@ -36,6 +39,24 @@ beforeEach(async()=>{
  await saveManualCostOverride({ledgerId:'L',store:'乙',platformSku:'SKU2',unitCost:0.0000001,reason:'微小成本'});
 });
 afterEach(async()=>{vi.restoreAllMocks();await db.delete();});
+it('reconciles adopted deductions with the financial report and handles refunds, missing and partial coverage',async()=>{
+ const month={monthlySegments:[{store:'甲'},{store:'乙'},{store:'未分配',dispatchOnly:true}],hasDispatch:true,
+   monthTotalsExact:{profitExact:'69.318',dispatchAmountExact:'70'}};
+ const read=async()=> (await readTrendDeductions('W',['L'])).get('L');
+ expect(reconciliationRow(month,await read()).net).toBeNull();
+ await adopt('dispatch'); await adopt('deduction');
+ const applied=await read();
+ const financial=await report('financial');
+ const result=reconciliationRow(month,applied);
+ expect(result.charge.decimal()).toBe(financial.totalsExact.deductionExact);
+ expect(result.net.decimal()).toBe(financial.totalsExact.profitExact);
+ const one={hasDispatch:false,monthTotalsExact:{profitExact:'2'},monthlySegments:[{store:'乙'}]};
+ expect(reconciliationRow(one,applied).net.decimal()).toBe('2.0001');
+ expect(reconciliationRow({...one,monthTotalsExact:{profitExact:null}},applied).status).toBe('待核成本');
+ applied.covered.delete(salesStoreKey('甲'));
+ expect(reconciliationRow(month,applied)).toMatchObject({partial:true,net:null});
+ await expect(readTrendDeductions('other',['L'])).rejects.toThrow('工作区');
+});
 it('reads only adopted batches and preserves the old ordering of interleaved legacy and numbered rows', async () => {
   const batch = (id, kind, status = 'adopted') => ({ ...scope, id, kind, status, revision: 1, createdAt: '2026-08-05' });
   await db.monthlySupplementBatches.bulkAdd([
@@ -231,8 +252,8 @@ it('directly exports a self-contained monthly report and keeps the ledger editab
  const saved=await report('financial'),state=await readMonthlyReportState('L');
  expect(saved).toMatchObject({kind:'financial',operationWorkflow:2,accountingMode:'weighted',baseReportId:null,registrantNames:['张三'],fileName:'张三2026年8月利润表.xlsx'});
  expect(state.ledger.status).toBe('ready');expect(await db.profitLines.count()).toBe(2);
- expect(saved.totalsExact.profitExact).toBe('69.31719995');
- expect((await withCurrentLedgerResults([state.ledger]))[0].currentResult).toMatchObject({state:'current',profit:69.31719995,profitExact:'69.31719995'});
+ expect(saved.totalsExact.profitExact).toBe('69.3172');
+ expect((await withCurrentLedgerResults([state.ledger]))[0].currentResult).toMatchObject({state:'current',profit:69.3172,profitExact:'69.3172'});
  expect(await db.auditEvents.filter(row=>row.action==='report_saved').count()).toBe(1);
  const before=JSON.stringify(await readSavedProfitReport(saved.id));
  await db.monthlySupplementRows.filter(row=>row.kind==='dispatch').modify({ownerMarker:'新姓名'});
@@ -262,7 +283,7 @@ it('blocks direct formal saves for missing sources, partial stores, missing cost
 });
 it('uses explicit zero dispatch and deductions for a direct formal report',async()=>{
  await adopt('dispatch',{adoptedQuantityExact:'0'});await adopt('deduction',{rows:['甲','乙'].map(store=>({kind:'deduction',manual:true,store,signedAmountExact:'0'}))});
- const saved=await report('financial');expect(saved.totalsExact).toMatchObject({dispatchAmountExact:'0',deductionExact:'0',profitExact:'-0.68200005'});
+ const saved=await report('financial');expect(saved.totalsExact).toMatchObject({dispatchAmountExact:'0',deductionExact:'0',profitExact:'-0.682'});
  expect(saved.fileName).toBe('2026年8月利润表.xlsx');
  const book=XLSX.read(await prepareReportDownload(saved),{type:'array'});
  expect(book.Sheets['代发表'].G2).toMatchObject({t:'n',v:0});
@@ -306,9 +327,9 @@ it('derives legacy download names from the verified frozen dispatch after live s
 it('updates the whole-month projection after adoption and matches exact report previews without rewriting a frozen file',async()=>{
  const project=async()=>{
    const data=await readMonthlyReportState('L');
-   return monthlyProfitSummary({ledger:data.ledger,reportState:{ledgerId:'L',workspaceId:'W',data},productProfitExact:'-0.68200005',missingCostCount:0});
+   return monthlyProfitSummary({ledger:data.ledger,reportState:{ledgerId:'L',workspaceId:'W',data},productProfitExact:'-0.682',missingCostCount:0});
  };
- expect(await project()).toMatchObject({dispatchRecorded:false,dispatchAmountExact:null,profitExact:'-0.68200005'});await adopt('dispatch');
+ expect(await project()).toMatchObject({dispatchRecorded:false,dispatchAmountExact:null,profitExact:'-0.682'});await adopt('dispatch');
  const before=await previewProfitReport({ledgerId:'L',kind:'pre_deduction'});
  expect((await project()).profitExact).toBe(before.report.totalsExact.preDeductionExact);
  const saved=await report(),savedJson=JSON.stringify(saved);await adopt('deduction');
@@ -416,10 +437,10 @@ it('persists skipped CSV record locations outside calculation rows across reopen
 it('overview follows current sources immediately while historical exports remain unchanged',async()=>{
  await adopt('dispatch');const base=await report();
  const current=async()=>(await withCurrentLedgerResults([await db.ledgers.get('L')]))[0].currentResult;
- expect(await current()).toMatchObject({state:'current',label:'未扣款利润',profit:69.31799995});
+ expect(await current()).toMatchObject({state:'current',label:'未扣款利润',profit:69.318});
  await adopt('deduction');const financial=await report('financial');
  await adopt('deduction',{rows:[{kind:'deduction',manual:true,store:'甲',signedAmountExact:'20',sourceRow:1},{kind:'deduction',manual:true,store:'乙',signedAmountExact:'0',sourceRow:1}]});
- expect(await current()).toMatchObject({state:'current',profit:49.31799995});
+ expect(await current()).toMatchObject({state:'current',profit:49.318});
  const updated=await report('financial');expect(updated.revision).toBe(2);
  expect((await readSavedProfitReport(base.id)).fileBase64).toBe(base.fileBase64);expect((await readSavedProfitReport(financial.id)).fileBase64).toBe(financial.fileBase64);
 });
@@ -508,7 +529,7 @@ it('preserves explicit empty-adoption validation and rejects stale adoption/repo
 });
 it('retains export revisions while costs, dispatch and deductions remain directly editable',async()=>{
  await adopt('dispatch');const base=await report();
- expect(base.totalsExact).toMatchObject({revenueExact:'0.018',dispatchAmountExact:'70',preDeductionExact:'69.31799995'});
+ expect(base.totalsExact).toMatchObject({revenueExact:'0.018',dispatchAmountExact:'70',preDeductionExact:'69.318'});
  expect((await db.ledgers.get('L')).status).toBe('ready');
  await adopt('dispatch',{adoptedQuantityExact:'101'});
  await saveManualCostOverride({ledgerId:'L',store:'甲',platformSku:'SKU1',unitCost:1,reason:'更新盘点成本'});
@@ -629,7 +650,7 @@ it('saves and restores an immutable report without dispatch, including the legac
 it('saves a direct financial report without dispatch while keeping shop dispatch rows traceable when entered', async()=>{
  const step=async(label,operation)=>{try{return await operation();}catch(error){throw new Error(label+': '+error.name+': '+error.message,{cause:error});}};
  await step('deduction',()=>adopt('deduction'));const formal=await step('financial',()=>report('financial'));
- expect(formal).toMatchObject({dispatchState:'not_recorded',totalsExact:{dispatchAmountExact:null,profitExact:'-0.68280005'}});
+ expect(formal).toMatchObject({dispatchState:'not_recorded',totalsExact:{dispatchAmountExact:null,profitExact:'-0.6828'}});
  const file=XLSX.read(await prepareReportDownload(formal,{dispatchRows:[],deductionRows:(await readProfitReportDownload(formal.id)).deductionRows}),{type:'array'});
  expect(file.SheetNames).toContain('扣款');expect(file.SheetNames).not.toContain('代发表');
  await step('backup',async()=>validateReportBackup((await createWorkspaceBackupPayload()).tables));
