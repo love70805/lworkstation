@@ -5,8 +5,9 @@ overrides:
   # CVE-2026-118764: use the maintained implementation for all glob consumers.
   # Older consumers need the callable CommonJS export, retained by a tiny adapter.
   'minimatch@>=3 <6': 'file:build-compat/minimatch-legacy'
-  'minimatch@>=6 <11': 11.0.8
-  'cross-spawn@>=7 <7.1.0': 7.1.0
+  'minimatch@>=6 <11.0.10': 11.0.10
+  'glob@7': 'file:build-compat/glob-legacy'
+  'cross-spawn@>=7 <7.1.1': 7.1.1
   'tar@7': 8.0.2
   # Security fixes within the existing parent ranges (^3.0.1 and ^0.8.8).
   'ajv@8.20.0>fast-uri': 3.1.9
