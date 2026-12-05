@@ -295,11 +295,18 @@ it('defaults to six months ending with the active ledger and plots from the firs
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
   await change(byLabel('趋势周期'), 'monthly');
   expect(mocks.months).toHaveBeenCalledWith({ workspaceId: 'W', store: 'all', ledgerIds:['P'] });
-  expect(container.querySelectorAll('.sales-month-group')).toHaveLength(2);
+  expect(container.querySelectorAll('.sales-month-group')).toHaveLength(6);
+  expect(container.querySelectorAll('.sales-month-group:not([data-missing])')).toHaveLength(2);
   expect(monthBar('2026-08').querySelectorAll('.sales-grouped-segment')).toHaveLength(1);
   expect(monthBar('2026-08').querySelector('.sales-month-columns').textContent).toBe('');
-  expect(monthBar('2026-06')).toBeUndefined();
+  expect(monthBar('2026-06').textContent).toContain('未导入');
+  expect(monthBar('2026-06').querySelector('.sales-month-column')).toBeNull();
   expect(container.querySelector('.sales-range-coverage').textContent).toContain('未导入 4 个月');
+  const totals = container.querySelector('.sales-month-totals').textContent;
+  await change(byLabel('月份范围'), '12');
+  expect(container.querySelectorAll('.sales-month-group[data-missing]')).toHaveLength(10);
+  expect(container.querySelector('.sales-month-totals').textContent).toBe(totals);
+  expect(container.querySelector('.sales-range-coverage').textContent).toContain('半年和一年合计相同');
   await click(monthBar('2026-08'));
   expect(mocks.detail).toHaveBeenLastCalledWith({ workspaceId: 'W', ledgerId: 'L', store: 'all' });
   expect(container.querySelector('.sales-details-heading h3').textContent).toBe('2026-08 店铺明细');
@@ -501,9 +508,41 @@ it('keeps an explicitly selected range end when a newer month arrives', async ()
   await change(byLabel('趋势周期'), 'daily');
   await withHistory([...history, {id:'N',period:'2026-09'}]);
   await change(byLabel('趋势周期'), 'monthly');
-  expect(container.querySelectorAll('.sales-month-group')).toHaveLength(2);
+  expect(container.querySelectorAll('.sales-month-group:not([data-missing])')).toHaveLength(2);
   expect(monthBar('2026-08')).toBeTruthy();
   expect(monthBar('2026-09')).toBeUndefined();
+});
+
+it('shows the entire rolling period, zooms only on request and resets zoom when the range changes', async () => {
+  const previous = Array.from({ length: 11 }, (_, index) => {
+    const period = new Date(Date.UTC(2025, 8 + index, 1)).toISOString().slice(0, 7);
+    return { id: period, period };
+  });
+  mocks.months.mockImplementation(async ({ ledgerIds }) => ledgerIds.map(period => ({
+    ...buildSalesMonth({ period, sourceRows: source(period) }, { today: '2026-09-18' }), ledgerId: period,
+  })));
+  await withHistory([...previous, history[1]]);
+  const bars = () => container.querySelectorAll('.sales-daily-bar');
+  const totals = () => container.querySelector('.sales-month-totals').textContent;
+  const six = totals();
+  expect(bars()).toHaveLength(184);
+  expect(bars()[0].dataset.date).toBe('2026-03-01');
+  await click(button('放大查看'));
+  expect(bars()).toHaveLength(62);
+  expect(totals()).toBe(six);
+  await change(byLabel('月份范围'), '12');
+  expect(byLabel('日期显示范围')).toBeNull();
+  expect(bars()).toHaveLength(365);
+  expect(bars()[0].dataset.date).toBe('2025-09-01');
+  expect(totals()).not.toBe(six);
+  expect(container.querySelector('.sales-range-coverage').textContent).not.toContain('合计相同');
+  await click(bars()[20]);
+  await click(button('放大查看'));
+  expect(container.querySelector('[data-date="2025-09-21"][aria-pressed=true]')).toBeTruthy();
+  await click(button('查看全段'));
+  expect(bars()).toHaveLength(365);
+  await change(byLabel('月份范围'), '6');
+  expect(totals()).toBe(six);
 });
 
 it('ignores late period results after rapid month changes', async () => {

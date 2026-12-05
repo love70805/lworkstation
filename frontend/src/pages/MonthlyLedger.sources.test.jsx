@@ -6,6 +6,7 @@ import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import MonthlyLedger from './MonthlyLedger';
 import { ToastProvider } from '../components/UI';
 const mocks=vi.hoisted(()=>({sources:vi.fn(),confirm:vi.fn(),ledgers:vi.fn()}));
+vi.mock('../lib/useWorkspaceLedgerScope', () => ({ useWorkspaceLedgerScope: () => ({ ready: false }) }));
 vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn(),useLocation:()=>({search:''})}));
 vi.mock('../components/AppShell',()=>({default:({children})=><div>{children}</div>}));
 vi.mock('../data/database',()=>({deleteMonthlyLedger:vi.fn(),formatLedgerPeriod:value=>value,listLedgerSummaries:mocks.ledgers}));

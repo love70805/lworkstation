@@ -6,6 +6,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import MonthlyLedger from './MonthlyLedger';
 import { ToastProvider } from '../components/UI';
 const mocks = vi.hoisted(() => ({ list: vi.fn(), calculate: vi.fn(), navigate: vi.fn() }));
+vi.mock('../lib/useWorkspaceLedgerScope', () => ({ useWorkspaceLedgerScope: items => {
+  const selected = items?.find(row => row.id === '09');
+  return { ready: !!selected, context: selected && {
+    selected, ledgers: items, store: '02', stores: ['02'], query: 'ledger=09&store=02&missing=0',
+  } };
+} }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ search: '?ledger=09' }) }));
 vi.mock('../components/AppShell', () => ({ default: ({ children }) => <main>{children}</main> }));
 vi.mock('../data/database', () => ({ deleteMonthlyLedger: vi.fn(), formatLedgerPeriod: value => value, listLedgerSummaries: mocks.list }));
@@ -39,6 +45,21 @@ it('shows months while results are pending, then labels current profit and deduc
   expect(host.textContent).not.toContain('已保存利润');
   expect(host.querySelector('.ledger-stat.pending').textContent).toContain(rows[1].period);
   expect(host.querySelector('.ledger-stat.pending').textContent).toContain('待补扣款');
+});
+it('carries the selected shop back home and into the matching profit ledger only', async () => {
+  const rows = ['09','08'].map(id => ledger(id));
+  mocks.list.mockResolvedValue(rows);
+  mocks.calculate.mockResolvedValue(rows);
+  await mount();
+  const overview = () => [...host.querySelectorAll('button')].find(b => b.textContent === '查看经营概览');
+  await settleUntil(() => expect(overview()).toBeTruthy());
+  await act(async () => overview().click());
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/workspace?ledger=09&store=02&missing=0');
+  const cards = host.querySelectorAll('.ledger-card');
+  await act(async () => cards[1].querySelector('.ledger-card-footer button').click());
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/profit?ledger=09&store=02&missing=0');
+  await act(async () => cards[0].querySelector('.ledger-card-footer button').click());
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/profit?ledger=08');
 });
 it('does not mark a complete month as pending and allows retry after summary failure', async () => {
   const row = ledger('09');

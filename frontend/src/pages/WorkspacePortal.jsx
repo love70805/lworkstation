@@ -20,13 +20,12 @@ import {
 } from "lucide-react";
 import { productProfitHref } from "../lib/trendNavigation";
 import AppShell from "../components/AppShell";
-import { Button, Panel, PageHeader, useToast } from "../components/UI";
+import { Button, Panel, PageHeader } from "../components/UI";
 import { db, getActiveMemberContext, getWorkspaceOperationalSummary } from "../data/database";
 import { describeAuditEvent } from "../domain/auditEvents";
 import { buildWorkspaceTaskItems } from "../lib/workspaceTasks";
 import WorkspaceCostObservation from '../components/WorkspaceCostObservation';
 import { useWorkspaceLedgerScope } from '../lib/useWorkspaceLedgerScope';
-import WorkspaceLedgerControls from '../components/WorkspaceLedgerControls';
 import SalesAnalytics from './SalesAnalytics';
 import { withCurrentLedgerResults } from "../data/repositories/ledgerOverviewRepository";
 import { currentLedgerResult, ledgerNextStep } from "../domain/ledgerWorkflow";
@@ -84,7 +83,6 @@ export default function WorkspacePortal() {
   const navigate = useNavigate();
   const location = useLocation();
   const historyEntry = location.state?.trendEntry ?? location.key;
-  const { notify } = useToast();
   const ledgerScope = useWorkspaceLedgerScope();
   const workflowLedger = ledgerScope.ready && !ledgerScope.context?.error ? ledgerScope.context?.selected : null;
   const [refresh, setRefresh] = useState(0);
@@ -127,6 +125,8 @@ export default function WorkspacePortal() {
   const profit = currentMonth?.ledger && (currentMonth.ledger.currentResult ?? currentLedgerResult(currentMonth.ledger));
   const monthLabel = workflowLedger?.period ?? '月度';
   const noMonthLabel = !ledgerScope.ready ? '正在读取账本…' : ledgerScope.context?.error ? '请选择有效账本' : '尚无账本';
+  const selectedStore = ledgerScope.context?.store;
+  const scopeLabel = !selectedStore || selectedStore === 'all' ? '全部店铺' : '趋势与商品成本显示店铺 ' + selectedStore;
   const recentActivities = (portalData?.auditEvents ?? []).map((event) => ({
     ...describeAuditEvent(event),
     id: event.id,
@@ -169,7 +169,7 @@ export default function WorkspacePortal() {
     <AppShell pageClass="workspace-page">
       <PageHeader
         title="经营概览"
-        description="查看经营数据，按当前月份完成台账、成本核对与利润报告。"
+        description={workflowLedger ? monthLabel + ' · ' + scopeLabel + '　可在月度账本切换月份和店铺。' : noMonthLabel}
         actions={<Button icon={healthChecked ? Check : RefreshCw} loading={checkingHealth} disabled={checkingHealth} onClick={runHealthCheck}>{healthChecked ? "总览已刷新" : "刷新总览"}</Button>}
       />
 
@@ -190,7 +190,8 @@ export default function WorkspacePortal() {
         </span></Panel>
       </div> : null}
 
-      <WorkspaceLedgerControls scope={ledgerScope} onError={message => notify(`切换账本失败：${message}`, 'error')}>
+      {ledgerScope.context?.error ? <div className="workspace-load-state" role="alert">{ledgerScope.context.error}<Button onClick={() => navigate('/ledger')}>前往月度账本</Button><Button onClick={ledgerScope.retry}>重试</Button></div> : null}
+      <div className="workspace-process">
       {resultsReady && !workflowDisabled ? <CompletedMonthFlow key={workflowLedger.id} period={workflowLedger.period} action={action}>{steps}</CompletedMonthFlow>
         : <section className="workspace-flow" aria-labelledby="workspace-flow-title">
         <div className="workspace-flow-heading">
@@ -199,7 +200,7 @@ export default function WorkspacePortal() {
         </div>
         {steps}
       </section>}
-      </WorkspaceLedgerControls>
+      </div>
       <div className="workspace-layout dashboard-layout">
         <div className="workspace-primary">
           <section className="workspace-daily-trend" aria-label="销售与利润趋势">

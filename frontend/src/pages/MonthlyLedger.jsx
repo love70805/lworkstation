@@ -4,6 +4,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BarChart3, CalendarDays, Download, FileSpreadsheet, Plus, Trash2, TrendingUp } from "lucide-react";
 import AppShell from "../components/AppShell";
+import WorkspaceLedgerControls from "../components/WorkspaceLedgerControls";
+import { useWorkspaceLedgerScope } from "../lib/useWorkspaceLedgerScope";
 import { Badge, Button, EmptyState, Modal, PageHeader, Panel, ProgressBar, SearchInput, useToast } from "../components/UI";
 import { deleteMonthlyLedger, formatLedgerPeriod, listLedgerSummaries } from "../data/database";
 import { filterMonthlyLedgers } from "../lib/ledgerFilter";
@@ -53,6 +55,11 @@ export default function MonthlyLedger() {
     }
     catch (error) { return { error: error.message }; }
   }, [refresh], null);
+  const scope = useWorkspaceLedgerScope(listResult?.items ?? null);
+  function openProfit(id) {
+    const query = scope.context?.selected?.id === id ? scope.context.query : 'ledger=' + encodeURIComponent(id);
+    navigate('/profit?' + query);
+  }
   const computedResult = useLiveQuery(async () => {
     if (!listResult || listResult.error) return null;
     try { return { source: listResult, items: await withCurrentLedgerResults(listResult.items) }; }
@@ -141,6 +148,10 @@ export default function MonthlyLedger() {
         actions={<><Button icon={Download} loading={exporting} disabled={exporting || loadingResults || Boolean(result?.error) || items.length === 0} onClick={exportArchive}>导出归档</Button><Button variant={items.length > 0 ? "primary" : "secondary"} icon={Plus} onClick={startImport}>新建或导入账本</Button></>}
       />
 
+      {listResult?.items?.length > 0 && <WorkspaceLedgerControls scope={scope}
+        onError={message => notify('切换失败 · ' + message, 'error')}
+        onOpenHome={search => navigate('/workspace?' + search)} />}
+
       <div className="ledger-filter-bar">
         <SearchInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索月份或账本状态..." />
         <span className="ledger-filter-count">{!result ? '正在读取账本…' : result.error ? '读取失败' : `显示 ${filteredItems.length} / ${items.length} 个账本`}</span>
@@ -176,7 +187,7 @@ export default function MonthlyLedger() {
                   <small>{current.label}{current.state === 'deduction_pending' ? ' · 当前金额为未扣款基础' : ''}</small>
                   <ProgressBar value={progress} tone={progress === 100 ? "success" : "warning"} label={`成本确认进度 ${progress}%`} />
                 </div>
-                <div className="ledger-card-footer"><Button icon={BarChart3} onClick={() => navigate(`/profit?ledger=${encodeURIComponent(ledger.id)}`)}>继续核算</Button><Button onClick={() => setSourceLedger(ledger)}>台账来源</Button></div>
+                <div className="ledger-card-footer"><Button icon={BarChart3} onClick={() => openProfit(ledger.id)}>继续核算</Button><Button onClick={() => setSourceLedger(ledger)}>台账来源</Button></div>
               </Panel>
             );
           })}

@@ -1,9 +1,9 @@
-import { useId, useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { memo, useId, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { salesSegments, salesGroupedSegments, salesStoreColor, salesStoreKey } from '../domain/salesChartModel';
 import SalesChartTooltip, { useChartHover } from './SalesChartTooltip';
 import Decimal from 'decimal.js';
 import { amountText } from '../domain/profitAmounts';
-import { X } from 'lucide-react';
+import { X, ZoomIn, ZoomOut } from 'lucide-react';
 const value = input => input == null ? '待查' : new Decimal(input).toFixed();
 const statusText = day => ({ future: '未发生', unobserved: '尚未统计', unknown: '数据待查', absent_store: '所选店铺无记录' }[day?.status] || '数据待查');
 const metricLabel = { revenueExact: '销售额', quantityExact: '销量', profitExact: '商品利润' };
@@ -50,8 +50,23 @@ function ChartWindow({ count, capacity, offset, onOffsetChange, first, last, uni
   </label>;
 }
 
-const dayCapacity = 62;
-export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, offset = 0, onOffsetChange }) {
+// Moving between dates changes the hover card, not the hundreds of store stacks.
+const DayStack = memo(function DayStack({ day, metric, zero }) {
+  if (day[metric] == null && !day.plotted.length) {
+    return <span className="sales-unknown-mark" style={{ top: Math.min(zero, 94) + '%' }}>·</span>;
+  }
+  return day.plotted.map(segment => {
+    const amount = Number(segment[metric]);
+    return <span key={segment.key}
+      className={'sales-stack-segment' + (amount < 0 ? ' is-negative' : amount === 0 ? ' is-zero' : '')}
+      style={{ top: segment.top + '%', height: segment.height + '%', background: salesStoreColor(segment.store) }}>
+      {amount === 0 && <span className="sales-zero-tick" />}
+    </span>;
+  });
+});
+
+const zoomDays = 62;
+export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, offset = 0, onOffsetChange, zoomed = false, onZoom }) {
   const id = useId();
   const { anchor, entryRatio, events } = useChartHover();
   const source = useMemo(() => months ?? [month], [months, month]);
@@ -62,6 +77,9 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
       status:'absent_store', revenueExact:null, quantityExact:null, profitExact:null, segments:[],
     } : {}),
   }))), [source]);
+  const canZoom = all.length > zoomDays;
+  const dense = canZoom && !zoomed;
+  const dayCapacity = zoomed ? zoomDays : all.length;
   const start = Math.max(0, all.length - dayCapacity - offset);
   // Returning from details can land on a date outside the old visible window.
   const pin = all.findIndex(item => item.date === pinnedDate);
@@ -69,12 +87,12 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
   const first = outside ? Math.min(Math.max(0, pin - Math.floor(dayCapacity / 2)), Math.max(0, all.length - dayCapacity)) : start;
   useLayoutEffect(() => {
     if (outside) onOffsetChange?.(all.length - dayCapacity - first);
-  }, [outside, first, all.length, onOffsetChange]);
+  }, [outside, first, all.length, dayCapacity, onOffsetChange]);
   const days = useMemo(() => all.slice(first, first + dayCapacity).map(day => {
     const plotted = day.status === 'data' ? salesSegments(day, metric, scale) : [];
     const stores = plotted.map(segment => `${segment.store} ${salesPair(segment, metric, hasDispatch)}${segment.percent != null ? `，占比 ${segment.percent}%` : ''}`);
     return { ...day, plotted, label: [day.date + '：' + salesPair(day, metric, hasDispatch), ...stores].join('；') };
-  }), [all, first, hasDispatch, metric, scale]);
+  }), [all, first, dayCapacity, hasDispatch, metric, scale]);
   const groups = [];
   days.forEach(day => {
     if (groups.at(-1)?.period !== day.period) groups.push({ period: day.period, size: 0, gap: day.gap });
@@ -86,13 +104,22 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
   const showBreakdown = hasDispatch && metric === 'profitExact' && active?.status === 'data' && active.revenueExact != null;
   const firstDay = days[0]?.date, lastDay = days.at(-1)?.date;
   const unit = metric === 'quantityExact' ? '件' : '元';
-  return <section className={'sales-chart-panel sales-stack-chart' + (multi ? ' is-multi-month' : '')}
+  function handleChartKey(event) {
+    if (event.key === 'Escape' && pinned) onPin(null);
+    const bar = event.target.closest('[data-date]');
+    if (!bar || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const next = { Home: bar.parentElement.firstElementChild, End: bar.parentElement.lastElementChild,
+      ArrowLeft: bar.previousElementSibling, ArrowRight: bar.nextElementSibling }[event.key];
+    next?.focus();
+  }
+  return <section className={'sales-chart-panel sales-stack-chart' + (multi ? ' is-multi-month' : '') + (dense ? ' is-full-period' : '')}
     data-period={groups[0]?.period} aria-label={firstDay + ' 至 ' + lastDay + ' 销售图'}
-    onKeyDown={event => { if (event.key === 'Escape' && pinned) onPin(null); }}>
+    onKeyDown={handleChartKey}>
     <div className="sales-month-labels" aria-hidden="true">
       <span>{unit}</span>
       <div>{groups.map(({period, size, gap}) => <span key={period} style={{flex:size}}>
-        {size >= 13 ? period : size >= 6 ? Number(period.slice(-2)) + '月' : ''}
+        {size >= 13 && !dense ? period : size >= 6 ? Number(period.slice(-2)) + '月' : ''}
         {gap && size >= 24 && <small> · 前有缺月</small>}
       </span>)}</div>
     </div>
@@ -104,23 +131,28 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
           const major = multi ? [1,6,11,16,21,26].includes(d) || (day.date === lastDay && d >= 30)
             : d % 5 === 1 || day.date === lastDay;
           return <button key={day.date} type="button" data-date={day.date}
+            tabIndex={dense && (pinned ?? days[0]) !== day ? -1 : 0}
             className={'sales-daily-bar' + (day.status === 'known_zero' ? ' is-empty' : '') + (active === day ? ' is-selected' : '') + (boundary ? ' is-month-start' : '')}
             aria-pressed={pinned === day} aria-label={day.label} aria-describedby={id}
             onClick={() => onPin && pinned !== day ? onPin(day.date) : onSelect?.(day.date)} {...events}>
-            {day[metric] == null && !day.plotted.length ? <span className="sales-unknown-mark" style={{ top: `${Math.min(scale.zero, 94)}%` }}>·</span> : day.plotted.map(segment => <span key={segment.key} className={`sales-stack-segment${Number(segment[metric]) < 0 ? ' is-negative' : Number(segment[metric]) === 0 ? ' is-zero' : ''}`} style={{ top: `${segment.top}%`, height: `${segment.height}%`, background: salesStoreColor(segment.store) }}>
-              {Number(segment[metric]) === 0 ? <span className="sales-zero-tick" /> : null}
-            </span>)}
-            <small className={major ? 'sales-date-major' : ''}>{day.date.slice(8)}</small>
+            <DayStack day={day} metric={metric} zero={scale.zero} />
+            {!dense && <small className={major ? 'sales-date-major' : ''}>{day.date.slice(8)}</small>}
           </button>;
         })}
       </div></div>
     </div>
-    <ChartWindow count={all.length} capacity={dayCapacity} offset={all.length - days.length - first}
-      first={firstDay} last={lastDay} unit="日期" onOffsetChange={next => { onPin(null); onOffsetChange(next); }} />
+    {canZoom && <div className="sales-day-window">
+      {zoomed ? <ChartWindow count={all.length} capacity={dayCapacity} offset={all.length - days.length - first}
+        first={firstDay} last={lastDay} unit="日期" onOffsetChange={next => { onPin(null); onOffsetChange(next); }} />
+        : <span>图中 {firstDay} 至 {lastDay} · {all.length} 天</span>}
+      {onZoom && <button type="button" onClick={() => onZoom(!zoomed)}>
+        {zoomed ? <><ZoomOut size={15}/>查看全段</> : <><ZoomIn size={15}/>放大查看</>}
+      </button>}
+    </div>}
     <div className="sales-pin-line">
       <p id={id} className="sales-chart-note" aria-live="polite">
         {pinned ? <><strong>{pinned.date}</strong><span>{salesPair(pinned, metric, hasDispatch)}</span></>
-          : '悬停查看各店数据，单击固定日期，双击查看明细。'}
+          : '悬停查看各店数据，单击固定日期，双击查看明细。' + (dense ? '可用左右方向键逐日查看。' : '')}
       </p>
       {pinned && <div className="sales-pin-actions">
         <button type="button" className="sales-open-pinned" onClick={() => onSelect(pinnedDate)}>查看明细</button>
@@ -158,7 +190,7 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
     observer.observe(root.current); return () => observer.disconnect();
   }, []);
   const names = [...new Set(months.flatMap(month => month.monthlySegments ?? []).map(item => item.store))].filter(name => !hiddenStores.includes(salesStoreKey(name))).sort((a,b) => salesStoreKey(a).localeCompare(salesStoreKey(b)));
-  const capacity = Math.max(1, Math.floor((width - 74) / (mode === 'overview' ? 46 : Math.max(82, names.length * 25 + 20))));
+  const capacity = Math.max(1, Math.floor((width - 74) / (mode === 'overview' ? 32 : Math.max(40, names.length * 8 + 12))));
   const end = Math.max(Math.min(capacity, months.length), months.length - offset), start = Math.max(0, end - capacity);
   const activeKey = anchor?.isConnected && anchor.closest('[data-period-key]')?.dataset.periodKey;
   const visible = months.slice(start, end), active = visible.find(month => month.ledgerId === activeKey);
@@ -167,7 +199,7 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
   const showBreakdown = knownMonth && active.hasDispatch && metric === 'profitExact';
   const single = visible.length === 1;
   const ticks = [...[0,25,50,75,100].filter(top => Math.abs(top - scale.zero) > 5), scale.zero].sort((a,b) => a-b);
-  return <section ref={root} className={'sales-chart-panel sales-grouped-chart' + (single ? ' is-single-month' : '') + (single && mode !== 'overview' && width / Math.max(names.length, 1) < 65 ? ' is-dense-month' : '')} aria-label="月度销售图">
+  return <section ref={root} className={'sales-chart-panel sales-grouped-chart' + (single ? ' is-single-month' : ' is-multi-month') + (single && mode !== 'overview' && width / Math.max(names.length, 1) < 65 ? ' is-dense-month' : '')} aria-label="月度销售图">
     <div className="sales-daily-chart" aria-label={'月度' + (metric === 'profitExact' && months.some(month => month.hasDispatch) ? '利润贡献' : metricLabel[metric])}>
       <div className="sales-chart-axis" aria-hidden="true">{ticks.map(top => <span key={top} style={{ top: top + '%' }}>{top === scale.zero ? '0' : value(new Decimal(scale.max).minus(new Decimal(scale.range).times(top / 100)).toSignificantDigits(3))}</span>)}</div>
       <div className="sales-chart-plot sales-month-plot"><div className="sales-month-track">{[0,25,50,75,100].map(top => <div key={top} className="sales-grid-line" style={{ top: top + '%' }} aria-hidden="true" />)}<div className="sales-zero-line" style={{ top: scale.zero + '%' }} aria-hidden="true" />
@@ -175,7 +207,8 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
           const unknown = month.missingStore || month.coverage === 'unknown';
           const actual = unknown ? [] : salesGroupedSegments({ ...month.monthTotalsExact, segments: month.monthlySegments ?? [] }, metric, scale);
           const segments = names.map(name => actual.find(item => item.store === name) ?? { key: salesStoreKey(name), store: name, [metric]: null });
-          return <button key={month.ledgerId} type="button" data-period-key={month.ledgerId} className={'sales-month-group' + (active === month ? ' is-selected' : '')} aria-label={month.period + '：' + (unknown ? '数据待查' : salesPair(month.monthTotalsExact, metric, month.hasDispatch))} onClick={() => onSelect(month)} {...events}>
+          return <button key={month.ledgerId} type="button" data-period-key={month.ledgerId} data-missing={month.missingLedger || undefined} className={'sales-month-group' + (active === month ? ' is-selected' : '')} aria-label={month.period + '：' + (month.missingLedger ? '未导入' : unknown ? '数据待查' : salesPair(month.monthTotalsExact, metric, month.hasDispatch))} onClick={() => onSelect(month)} {...events}>
+            {month.missingLedger ? <span className="sales-no-ledger">{(width - 74) / visible.length < 45 ? '缺' : '未导入'}</span> :
             <span className="sales-month-columns">{segments.map(segment => <span className="sales-month-column" key={segment.key}>
               {segment[metric] == null
                 ? <span className="sales-unknown-mark" style={{ top: Math.min(scale.zero, 94) + '%' }}>·</span>
@@ -184,8 +217,8 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
                   {Number(segment[metric]) === 0 && <span className="sales-zero-tick" style={{ top: scale.zero + '%' }} />}
                 </>}
               {single && mode !== 'overview' ? <span className="sales-column-name">{segment.store}</span> : null}
-            </span>)}</span>
-            {unknown && !segments.length ? <span className="sales-unknown-mark" style={{ top: Math.min(scale.zero, 94) + '%' }}>·</span> : null}
+            </span>)}</span>}
+            {unknown && !month.missingLedger && !segments.length ? <span className="sales-unknown-mark" style={{ top: Math.min(scale.zero, 94) + '%' }}>·</span> : null}
             {single && mode !== 'overview' ? null : <small>{width < 74 + visible.length * 72 ? Number(month.period.slice(-2)) + '月' : month.period}</small>}
           </button>;
         })}</div>
@@ -197,7 +230,7 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
     {active && <SalesChartTooltip anchor={anchor} entryRatio={entryRatio}><div className="sales-hover-summary" role="status">
       <strong>{active.period}</strong>
       {showBreakdown ? <DispatchProfitSummary totals={active.monthTotalsExact} stores={mode === 'overview' ? [] : storeRows} /> : <>
-        <span>{active.missingStore || active.coverage === 'unknown' ? '数据待查，未按零计算。' : salesPair(active.monthTotalsExact, metric)}</span>
+        <span>{active.missingLedger ? '未导入账本，不计入合计。' : active.missingStore || active.coverage === 'unknown' ? '数据待查，未按零计算。' : salesPair(active.monthTotalsExact, metric)}</span>
         {mode !== 'overview' && storeRows.map(segment => <small key={segment.key}><i style={{ background: salesStoreColor(segment.store) }} />{segment.store} · {salesPair(segment, metric)}</small>)}
       </>}
       {active.unlocated ? <span>{active.unlocated} 条记录未定位到日期，已计入本月。</span> : null}
