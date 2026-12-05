@@ -309,7 +309,7 @@
 .profit-summary-item { position: relative; display: flex; min-height: 104px; flex-direction: column; justify-content: center; gap: 5px; padding: 16px 18px; border-right: 1px solid var(--border); text-align: left; }
 .profit-summary-item:last-child { border-right: 0; }
 .profit-summary-item > span { color: var(--text-muted); font-size: 12px; font-weight: 650; }
-.profit-summary-item > strong { color: var(--text); font-family: var(--font-mono); font-size: 22px; line-height: 28px; font-weight: 600; }
+.profit-summary-item > strong { overflow-wrap: anywhere; color: var(--text); font-family: var(--font-mono); font-size: 22px; line-height: 28px; font-weight: 600; }
 .profit-summary-item > small { color: var(--text-subtle); font-size: 11px; }
 .profit-summary-action { width: 100%; border: 0; border-right: 1px solid var(--border); background: var(--surface); cursor: pointer; }
 .profit-summary-action:hover { background: var(--surface-hover); }
@@ -365,6 +365,7 @@
 .profit-table tbody tr.missing-profit-row td:first-child { background: var(--selection-bg); }
 .profit-table tbody tr.missing-profit-row:hover { background: var(--surface-hover); }
 .profit-table tbody tr.missing-profit-row:hover td:first-child { background: var(--surface-hover); }
+.profit-variant-row .table-number { display: inline-block; max-width: 100%; overflow-wrap: anywhere; white-space: normal; font-variant-numeric: tabular-nums; }
 .table-code { display: block; max-width: 100%; overflow-wrap: anywhere; }
 .profit-attribute { display: block; max-width: 195px; overflow-wrap: anywhere; color: var(--text-muted); }
 .profit-revenue, .profit-cost-formal, .profit-positive { color: var(--success); }

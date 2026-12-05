@@ -1,6 +1,6 @@
 import { selectedPurchaseBasis } from "../domain/erpPurchaseEvidence";
-import { CostFraction } from "../domain/profitAmounts";
-import { displayMoney, exactSum, FINAL_FILE_TEMPLATES, REPORT_DOWNLOAD_FORMAT, REPORT_TEMPLATE_VERSION, sha256 } from "../domain/profitReports";
+import { CostFraction, Exact } from "../domain/profitAmounts";
+import { exactSum, FINAL_FILE_TEMPLATES, REPORT_DOWNLOAD_FORMAT, REPORT_TEMPLATE_VERSION, sha256 } from "../domain/profitReports";
 import { profitOrderNumberForExport } from "./profitOrderDisplay";
 import { groupProfitExportProducts, mergeArchivedSkcSheet, mergeProfitSkcRows } from './profitSkcLayout';
 import { dispatchOrderNumberForExport } from '../domain/dispatchOrderNumber';
@@ -32,6 +32,12 @@ const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const formats=[0,49,3,168,165,166,164,167];
 function createStyles(legacyLayout) {
+  const amountFormats = new Map();
+  function formatId(format) {
+    if (typeof format === 'number') return formats[format];
+    if (!amountFormats.has(format)) amountFormats.set(format, 169 + amountFormats.size);
+    return amountFormats.get(format);
+  }
   const theme = legacyLayout ? reportThemeXml : profitThemeXml;
   // Style zero also applies to unspecified/blank cells throughout the worksheet.
   const definitions = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'], keys = new Map();
@@ -50,12 +56,12 @@ function createStyles(legacyLayout) {
       const key = JSON.stringify([font, fill, format, horizontal, border]);
       if (!keys.has(key)) {
         keys.set(key, definitions.length);
-        definitions.push(`<xf numFmtId="${formats[format]}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyAlignment="1" applyBorder="1"><alignment horizontal="${horizontal}" ${indent?'indent="1" ':''}vertical="center" wrapText="1"/></xf>`);
+        definitions.push(`<xf numFmtId="${formatId(format)}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyAlignment="1" applyBorder="1"><alignment horizontal="${horizontal}" ${indent?'indent="1" ':''}vertical="center" wrapText="1"/></xf>`);
       }
       return keys.get(key);
     },
     xml() {
-      return `${declaration}<styleSheet xmlns="${ns}"><numFmts count="5"><numFmt numFmtId="167" formatCode="0.00######"/><numFmt numFmtId="164" formatCode="#,##0.####################"/><numFmt numFmtId="168" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0.000000"/><numFmt numFmtId="166" formatCode="0.0000"/></numFmts>${theme.fonts}${theme.fills}${theme.borders}<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${definitions.length}">${definitions.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+      return `${declaration}<styleSheet xmlns="${ns}"><numFmts count="${5 + amountFormats.size}">${[...amountFormats].map(([code,id]) => `<numFmt numFmtId="${id}" formatCode="${code}"/>`).join("")}<numFmt numFmtId="167" formatCode="0.00######"/><numFmt numFmtId="164" formatCode="#,##0.####################"/><numFmt numFmtId="168" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0.000000"/><numFmt numFmtId="166" formatCode="0.0000"/></numFmts>${theme.fonts}${theme.fills}${theme.borders}<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${definitions.length}">${definitions.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
     }
   };
 }
@@ -64,8 +70,17 @@ const text = (value,format=0) => ({value,format});
 const identifier = (value,format=1) => ({...text(value,format),identifier:true});
 // Summary store labels retain their original heading and body styles.
 const storeLabel = value => ({...text(value),storeLabel:true});
-// Truncate the exported numeric value itself; formatting alone would round it.
-const number = (value,format=3) => ({value:format===2?value:displayMoney(value),format,number:true});
+// Store the calculated value, including sub-cent digits, independently of
+// how a spreadsheet application formats the cell.
+const number = (value,format=3) => {
+  if (format === 2) return { value, format, number:true };
+  const amount = new Exact(value);
+  // Do not expose floating point noise after Excel recalculates a quotient.
+  // Excel supports 15 significant digits. The cached value keeps the source precision.
+  const places = Math.min(amount.decimalPlaces(), 14 - amount.e);
+  const code = places <= 2 ? 3 : amount.e < -10 ? '0.00############E+00' : '0.00' + '#'.repeat(places - 2);
+  return { value:amount.toFixed(), format:code, number:true, amount:true };
+};
 const profitNumber = value => {
   const cell = number(value);
   return { ...cell, loss: Number(cell.value) < 0 };
@@ -121,21 +136,18 @@ export function profitReportSheetWidths(sheet,name){
   if(name==='扣款'&&sheet?.D1?.v==='扣款金额')return sheet.E1?.v==='实际店铺'?[26,27,25,21,12,2,12,21]:deductionWidths;
   return null;
 }
-// Preserve the chosen unit in the file. For ordinary Excel integers the
-// quotient in cents also avoids floating-point errors at the truncation boundary.
+// G keeps the actual applied price. The ERP quotient remains available for
+// repeating decimals. H uses that same price, without a second cent cutoff.
 function productCostCells(row) {
-  if (!row.accountingMode) return [number(row.unitCostExact), number(row.purchaseCostExact)];
-  const regular = row.accountingMode !== 'historical_lowest';
-  const unit = {value: row.unitCostExact, format: regular ? 7 : 3, number:true};
-  const basis = regular && row.costPurchaseRecords?.length && selectedPurchaseBasis(row.costPurchaseRecords);
-  if (basis && basis.amount.length + basis.quantity.length < 8000) unit.formula = basis.amount + '/' + basis.quantity;
-  const cost = number(row.purchaseCostExact);
-  const fraction = CostFraction.from(row.unitCostFraction ?? row.unitCostExact);
-  const quantity = CostFraction.from(row.quantityExact);
-  const product = fraction.n * quantity.n * 100n;
-  if (quantity.d === 1n && String(product < 0n ? -product : product).length <= 15 && String(fraction.d).length <= 15 && String(fraction.n).length <= 15) {
-    cost.formula = 'QUOTIENT(D{row}*' + fraction.n + '*100,' + fraction.d + ')/100';
+  const unit = number(row.unitCostExact);
+  const basis = row.accountingMode === 'weighted' && row.costPurchaseRecords?.length
+    && selectedPurchaseBasis(row.costPurchaseRecords);
+  if (basis && basis.amount.length + basis.quantity.length < 8000
+      && CostFraction.from(basis.amount).dividedBy(basis.quantity).decimal() === unit.value) {
+    unit.formula = basis.amount + '/' + basis.quantity;
   }
+  const cost = number(row.purchaseCostExact);
+  if (row.accountingMode) cost.formula = 'D{row}*G{row}';
   return [unit, cost];
 }
 function productRows(products) {return [headers(productHeaders),...groupProfitExportProducts(products).map(row=>detailRow([{...identifier(row.groupSkc??row.platformSkc),mergeSkc:String(row.platformSkc??row.groupSkc??'').trim()!==''},identifier(row.platformSku),text(row.attribute),number(row.quantityExact,2),number(row.revenueExact),identifier(row.exportOrderNumber??profitOrderNumberForExport(row),1),...productCostCells(row),number(row.warehouseCostExact),profitNumber(row.profitExact)])),bandRow([text("合计"),null,null,number(exactSum(products,"quantityExact"),2),number(exactSum(products,"revenueExact")),null,null,number(exactSum(products,"purchaseCostExact")),number(exactSum(products,"warehouseCostExact")),profitNumber(exactSum(products,"profitExact"))])];}
@@ -188,6 +200,21 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
     sheets.push({name:"代发表",rows:combine(dispatchTable,[headers(["汇总数量","总价"]),bandRow([number(totals.dispatchQuantityExact,2),number(totals.dispatchAmountExact)])],6),widths:dispatchWidths,rowHeight:reportRowHeight,alignment:['center','center','center','center','center',null,'center','right']});
   }
   if(financial)sheets.push(deductionSheet(report,deductionRows));
+  for (const sheet of sheets) {
+    sheet.widths = [...sheet.widths];
+    for (const cells of sheet.rows) cells.forEach((cell, column) => {
+      if (!cell?.number) return;
+      if (legacyLayout && cell.amount) {
+        // Only the reconstruction of an old download uses its original rules.
+        cell.value = new Exact(cell.value).toFixed(2, Exact.ROUND_DOWN);
+        cell.format = 3;
+        delete cell.formula;
+      } else if (!legacyLayout) {
+        const width = Math.min(28, String(cell.value).length + 5);
+        sheet.widths[column] = Math.max(sheet.widths[column], width);
+      }
+    });
+  }
   const registry=createStyles(legacyLayout);
   const sheetFiles=sheets.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(sheet.rows[0]?.[1]?.value==='SKU'?mergeProfitSkcRows(sheet.rows):sheet.rows,sheet,registry,!legacyLayout)]);
   const files=[['[Content_Types].xml',`${declaration}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],['_rels/.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],['xl/workbook.xml',`${declaration}<workbook xmlns="${ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sheet,i)=>`<sheet name="${xml(sheet.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],['xl/_rels/workbook.xml.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],['xl/styles.xml',registry.xml()],...sheetFiles];

@@ -2,11 +2,44 @@ import { expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { buildReportProducts, groupReportSales, legacyReportLine, reportTotals } from './profitReports';
 import { buildProfitReportWorkbook } from '../lib/profitReportWorkbook';
-import { summarizeProfitRows } from '../lib/profitPrecision';
+import { groupProfitRowsBySkc } from '../lib/profit';
+import { formatProfitAmount, summarizeProfitRows } from '../lib/profitPrecision';
 import { profitCostFields } from './profitPageProjection';
 import { costEvaluationPeriod } from './inventoryAccounting';
 import { buildSalesProfitAnalysis, combinedProfit, withDetailProfit } from './salesProfitAnalysis';
 import { aggregatePeriodSalesDetails } from './salesPeriodDetails';
+
+it.each([
+  ['weighted', '4.1375', '10.34375', '18.03047', '19.46557'],
+  ['historical_lowest', '4.13', '10.325', '18.04922', '19.48432'],
+])('keeps fractional quantities, fees, deductions and net profits reversible in %s', (accountingMode, unit, cost, profit, net) => {
+  const sale = { store: '甲', platformSku: 'SKU', platformSkc: 'SKC', quantity: 2.5, amountExact: '30.15897' };
+  const purchase = { recordId: 'P', quantity: 8, unitPrice: 4.1375, totalPrice: '33.1', amountBasis: 'purchase_total' };
+  const ledger = { accountingMode, warehouseRate: 0.7139 };
+  const products = buildReportProducts({ledger, salesRows: [sale], approvals: [], erpCosts: [{
+    ...sale, id: 'C', resolutionStatus: 'resolved', unitCost: 4.1375,
+    selectedRecordIds: ['P'], purchaseRecords: [purchase],
+  }]});
+  const deductionRows = [{ store: '甲', signedAmountExact: '-0.0073' }];
+  const totals = reportTotals(products, '2', '0.7139', deductionRows);
+  expect(products[0]).toMatchObject({unitCostExact:unit, purchaseCostExact:cost, warehouseCostExact:'1.78475', profitExact:profit});
+  expect(totals).toMatchObject({dispatchAmountExact:'1.4278', deductionExact:'-0.0073', profitExact:net});
+  expect(formatProfitAmount(totals.profitExact)).toBe('¥' + net);
+  const {bytes} = buildProfitReportWorkbook({report:{kind:'financial', period:'2030-08', totalsExact:totals}, products, deductionRows});
+  const book = XLSX.read(bytes, {type:'array'});
+  for (const [name,r] of [['甲',2], ['汇总表',3]]) {
+    const sheet = book.Sheets[name];
+    expect(sheet['G'+r].v).toBe(Number(unit));
+    expect(sheet['H'+r]).toMatchObject({v:Number(cost), f:'D'+r+'*G'+r});
+    expect(sheet['J'+r].v).toBe(Number(profit));
+    expect(sheet['J'+r].v).toBeCloseTo(sheet['E'+r].v - sheet['H'+r].v - sheet['I'+r].v,12);
+    expect(sheet['H'+(r+1)].v).toBe(Number(cost));
+    expect(sheet['J'+(r+1)].v).toBe(Number(profit));
+  }
+  expect(book.Sheets['汇总表'].N9.v).toBe(Number(net));
+  expect(book.Sheets['代发表'].H2.v).toBe(1.4278);
+  expect(book.Sheets['扣款'].D2.v).toBe(-0.0073);
+});
 
 it('reconciles thirds to the cent across SKUs, page projections and the Excel file in either mode', () => {
   const salesRows = [1, 2].map((_, i) => ({ store:'甲', platformSku:'SKU'+i, platformSkc:'SKC', quantity:1, amount:2 }));
@@ -23,7 +56,10 @@ it('reconciles thirds to the cent across SKUs, page projections and the Excel fi
     expect(summarizeProfitRows(preview.map(legacyReportLine)).exactTotals).toMatchObject({purchaseCost:cost,profit});
     const result = buildProfitReportWorkbook({report:{accountingMode, ledgerPeriod:'2026-10',kind:'pre_deduction',totalsExact:totals},products});
     const sheet = XLSX.read(result.bytes,{type:'array'}).Sheets['甲'];
-    expect(sheet.G2.w).toBe(accountingMode === 'weighted' ? '0.33333333' : '0.33');
+    expect(sheet.G2.v).toBe(accountingMode === 'weighted' ? 1 / 3 : 0.33);
+    expect(sheet.H2).toMatchObject({v:sheet.G2.v, f:'D2*G2'});
+    expect(sheet.J2.v).toBeCloseTo(2 - sheet.H2.v, 14);
+    expect(groupProfitRowsBySkc(preview.map(legacyReportLine))[0]).toMatchObject({ profitExact:profit, purchaseCostExact:cost });
     expect(sheet.H4.v).toBe(Number(cost));
     expect(sheet.J4.v).toBe(Number(profit));
     if (accountingMode === 'weighted') expect(sheet.G2.f).toBe('1/3');

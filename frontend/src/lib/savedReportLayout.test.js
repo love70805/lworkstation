@@ -32,7 +32,7 @@ it('keeps tables compact while separating counts, identifiers and amounts with p
  expect(alignment(book,'代发表','E2')).toContain('horizontal="center"');
  expect(alignment(book,'20店','E2')).toContain('horizontal="right" indent="1"');
  expect(book.Sheets['代发表']['!cols'].reduce((sum,col)=>sum+col.width,0)).toBeLessThanOrEqual(140);
- expect(book.Sheets['20店']['!cols'].reduce((sum,col)=>sum+col.width,0)).toBeLessThanOrEqual(205*0.85);
+ expect(book.Sheets['20店']['!cols'].reduce((sum,col)=>sum+col.width,0)).toBeLessThanOrEqual(180);
  expect(alignment(book,'代发表','D2')).toContain('borderId="1"');
  expect(alignment(book,'20店','E2')).toContain('borderId="1"');
  expect(alignment(book,'代发表','E2')).toContain('fontId="5"');
@@ -44,7 +44,7 @@ it('keeps tables compact while separating counts, identifiers and amounts with p
  expect(book.Sheets['扣款'].G3.z).toBe('General');
  expect(book.Sheets['20店'].J4.z).toBe('General');
  const summary=book.Sheets['汇总表'],row=Object.keys(summary).find(key=>/^L\d+$/.test(key)&&summary[key].v==='扣款').slice(1);
- expect(summary['N'+row].z).toBe('General');expect(book.Sheets['20店'].E2.z).toBe('0.00');
+ expect(summary['N'+row].z).toBe('General');expect(book.Sheets['20店'].E2.z).toBe('0.00##');
 });
 it.each(['profit-zebra@7-deductions-compact','profit-zebra@8-spaced-general-deductions','profit-zebra@13-summary-layout'])('formats frozen %s without rewriting text, numeric literals, row order, merges or non-style files',async templateVersion=>{
  const built=buildProfitReportWorkbook({report,products,dispatchRows,deductionRows,legacyLayout:true}),files=read(built.bytes);
@@ -100,7 +100,7 @@ it.each(['pre_deduction','financial'])('colors only numeric losses in new %s exp
     expect(source(book, 'xl/styles.xml')).toContain('rgb="FFC00000"');
     expect(book.Sheets['20店'].J2).toMatchObject({ t:'n', v:-10.12 });
     for (const [sheet, address, font] of [
-      ['20店','J2',6], ['20店','J3',0], ['20店','J4',0], ['20店','J5',0], ['20店','J6',7],
+      ['20店','J2',6], ['20店','J3',0], ['20店','J4',0], ['20店','J5',6], ['20店','J6',7],
       ['汇总表','J3',6], ['汇总表','J7',7], ['汇总表',kind === 'financial' ? 'J10' : 'J8',7], ['汇总表','N3',6], ['汇总表','N4',7],
       ...(kind === 'financial' ? [['汇总表','J8',4], ['汇总表','J9',7]] : []),
       ['汇总表',kind === 'financial' ? 'N9' : 'N8',7],

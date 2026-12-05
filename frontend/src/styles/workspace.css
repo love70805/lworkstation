@@ -18,7 +18,7 @@
 
 .dashboard-metric-card > span:last-child { display: flex; min-width: 0; flex-direction: column; }
 .dashboard-metric-card small { color: var(--text-muted); font-size: 12px; font-weight: 600; }
-.dashboard-metric-card strong { margin-top: 3px; overflow: hidden; font-size: 26px; line-height: 34px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-metric-card strong { margin-top: 3px; min-width: 0; font-size: 26px; line-height: 34px; font-weight: 600; overflow-wrap: anywhere; }
 .dashboard-metric-card em { margin-top: 3px; overflow: hidden; color: var(--text-muted); font-size: 12px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 
 .workspace-load-state,

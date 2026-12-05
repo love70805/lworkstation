@@ -232,7 +232,7 @@ it('directly exports a self-contained monthly report and keeps the ledger editab
  expect(saved).toMatchObject({kind:'financial',operationWorkflow:2,accountingMode:'weighted',baseReportId:null,registrantNames:['张三'],fileName:'张三2026年8月利润表.xlsx'});
  expect(state.ledger.status).toBe('ready');expect(await db.profitLines.count()).toBe(2);
  expect(saved.totalsExact.profitExact).toBe('69.31719995');
- expect((await withCurrentLedgerResults([state.ledger]))[0].currentResult).toMatchObject({state:'current',profit:69.31});
+ expect((await withCurrentLedgerResults([state.ledger]))[0].currentResult).toMatchObject({state:'current',profit:69.31719995,profitExact:'69.31719995'});
  expect(await db.auditEvents.filter(row=>row.action==='report_saved').count()).toBe(1);
  const before=JSON.stringify(await readSavedProfitReport(saved.id));
  await db.monthlySupplementRows.filter(row=>row.kind==='dispatch').modify({ownerMarker:'新姓名'});
@@ -416,10 +416,10 @@ it('persists skipped CSV record locations outside calculation rows across reopen
 it('overview follows current sources immediately while historical exports remain unchanged',async()=>{
  await adopt('dispatch');const base=await report();
  const current=async()=>(await withCurrentLedgerResults([await db.ledgers.get('L')]))[0].currentResult;
- expect(await current()).toMatchObject({state:'current',label:'未扣款利润',profit:69.31});
+ expect(await current()).toMatchObject({state:'current',label:'未扣款利润',profit:69.31799995});
  await adopt('deduction');const financial=await report('financial');
  await adopt('deduction',{rows:[{kind:'deduction',manual:true,store:'甲',signedAmountExact:'20',sourceRow:1},{kind:'deduction',manual:true,store:'乙',signedAmountExact:'0',sourceRow:1}]});
- expect(await current()).toMatchObject({state:'current',profit:49.31});
+ expect(await current()).toMatchObject({state:'current',profit:49.31799995});
  const updated=await report('financial');expect(updated.revision).toBe(2);
  expect((await readSavedProfitReport(base.id)).fileBase64).toBe(base.fileBase64);expect((await readSavedProfitReport(financial.id)).fileBase64).toBe(financial.fileBase64);
 });
@@ -731,7 +731,7 @@ it('treats older report state as unknown and rejects foreign workspace reads', a
 });
 it('summarizes only the selected home scope using the same precise product amounts, independently of monthly sources', async () => {
  const before=await readWorkspaceScopeSummary('W','L','甲');
- expect(before).toMatchObject({quantity:0.5,revenue:0,missing:0,profit:-0.34});
+ expect(before).toMatchObject({quantity:0.5,revenue:0.009,missing:0,profit:-0.341});
  expect((await readWorkspaceScopeSummary('W','L','all')).quantity).toBe(1);
  await adopt('dispatch');await adopt('deduction');
  expect(await readWorkspaceScopeSummary('W','L','甲')).toEqual(before);

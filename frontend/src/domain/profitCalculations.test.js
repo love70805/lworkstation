@@ -69,7 +69,7 @@ describe("exact and reference profit", () => {
     });
   });
 
-  it("keeps exact ERP line amounts and existing revenue warehouse penalty rules", () => {
+  it("keeps source precision in formal sales, warehouse and penalty amounts", () => {
     const result = calculateExactProfitLine({
       revenue: 20.999,
       quantity: 3,
@@ -87,13 +87,13 @@ describe("exact and reference profit", () => {
     });
 
     expect(result).toMatchObject({
-      revenue: 20.99,
+      revenue: 20.999,
       unitCost: 4.239,
       purchaseCost: 12.717,
-      warehouseCost: 2.34,
-      penalty: 0.23,
-      profit: 5.703,
-      profitRate: 27.17,
+      warehouseCost: 2.367,
+      penalty: 0.239,
+      profit: 5.676,
+      profitRate: expect.closeTo(5.676 / 20.999 * 100, 12),
     });
   });
 });

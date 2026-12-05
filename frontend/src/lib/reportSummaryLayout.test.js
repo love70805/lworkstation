@@ -98,7 +98,7 @@ it.each(['pre_deduction', 'financial'])('limits %s number-as-text exceptions to 
     const sheet = book.Sheets['汇总表'];
     expect(sheet.A2).toMatchObject({t:'s',v:'00027'});
     expect(sheet.F3).toMatchObject({t:'s',v:orderNumber});
-    expect(sheet.H3).toMatchObject({t:'n',v:7,f:'QUOTIENT(D3*1*100,5)/100'});
+    expect(sheet.H3).toMatchObject({t:'n',v:7,f:'D3*G3'});
     expect(sheet.J3).toMatchObject({t:'n',v:8.5});
   }
   if (process.env.REPORT_QA_DIR) writeFileSync(process.env.REPORT_QA_DIR + '/' + kind + '-identifiers.xlsx',bytes);

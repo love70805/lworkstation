@@ -31,11 +31,7 @@ import { withCurrentLedgerResults } from "../data/repositories/ledgerOverviewRep
 import { currentLedgerResult, ledgerNextStep } from "../domain/ledgerWorkflow";
 import { profitWorkspaceHref } from "../lib/workspaceNavigation";
 
-const money = (value) => Number(value ?? 0).toLocaleString("zh-CN", {
-  style: "currency",
-  currency: "CNY",
-  minimumFractionDigits: 2,
-});
+import { groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
 
 const ledgerStatusLabels = {
   draft: "草稿",
@@ -184,11 +180,11 @@ export default function WorkspacePortal() {
         <Panel className="dashboard-metric-card"><span className="overview-icon primary"><PackageCheck size={19} /></span><span><small>已登记商品</small><strong>{summary?.productCount ?? 0}</strong><em>{summary?.platformSkuCount ?? 0} 个平台 SKU（含草稿）</em></span></Panel>
         <Panel className="dashboard-metric-card"><span className="overview-icon warning"><Hourglass size={19} /></span><span><small>待核算账本</small><strong>{summary?.pendingLedgerTasks?.length ?? 0}</strong><em>{summary?.pendingLedgerTasks?.length ? "进入当前月份继续处理" : "当前账本均已处理"}</em></span></Panel>
         <Panel className="dashboard-metric-card"><span className="overview-icon info"><ShoppingCart size={19} /></span><span>
-          <small>{monthLabel} 销售额</small><strong>{sales?.revenue != null ? money(sales.revenue) : '--'}</strong>
-          <em>{workflowLedger ? sales?.quantity != null ? `全部店铺 · ${Number(sales.quantity).toLocaleString('zh-CN')} 件` : '暂无销量' : noMonthLabel}</em>
+          <small>{monthLabel} 销售额</small><strong>{sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}</strong>
+          <em>{workflowLedger ? sales?.quantity != null ? `全部店铺 · ${groupedAmount(sales.quantityExact ?? sales.quantity)} 件` : '暂无销量' : noMonthLabel}</em>
         </span></Panel>
         <Panel className="dashboard-metric-card"><span className="overview-icon success"><CircleDollarSign size={19} /></span><span>
-          <small>{monthLabel} 利润</small><strong>{profit?.profit != null ? money(profit.profit) : '--'}</strong>
+          <small>{monthLabel} 利润</small><strong>{profit?.profit != null ? money(profit.profitExact ?? profit.profit) : '--'}</strong>
           <em>{workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel}</em>
         </span></Panel>
       </div> : null}

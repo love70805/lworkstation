@@ -3,6 +3,28 @@ import Decimal from 'decimal.js';
 export const Exact = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_DOWN });
 export const accountingUnitCost = value => new Exact(value).toDecimalPlaces(2, Decimal.ROUND_DOWN);
 
+// Keep terminating decimals readable in full. Long quotients are rounded only
+// for the screen. Computation and summation continue with the integer ratio.
+export function amountText(value, minimumPlaces = 0) {
+  const amount = new Exact(value);
+  const shown = amount.precision() > 30
+    ? amount.toSignificantDigits(15, Decimal.ROUND_HALF_UP) : amount;
+  return shown.toFixed(Math.max(minimumPlaces, shown.decimalPlaces()));
+}
+
+export const displayMoney = value => amountText(value, 2);
+
+export function groupedAmount(value, minimumPlaces = 0) {
+  const [integer, tail] = amountText(value, minimumPlaces).split('.');
+  const whole = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return tail ? whole + '.' + tail : whole;
+}
+
+export function groupedCurrency(value) {
+  const number = groupedAmount(value, 2);
+  return number.startsWith('-') ? '-¥' + number.slice(1) : '¥' + number;
+}
+
 // Decimal amounts and quantities are finite. Keep their quotient as integers
 // until the final display so that, for example, three thirds always sum to one.
 export class CostFraction {
@@ -53,7 +75,8 @@ export class CostFraction {
 
 export function purchaseAmounts(decision, quantity, revenue, warehouse, penalty = 0) {
   const value = decision.unitCostFraction ?? decision.unitCostExact ?? decision.unitCost;
-  const unit = CostFraction.from(decision.accountingMode === 'historical_lowest' ? accountingUnitCost(decision.unitCost) : value);
+  // The cost policy has already selected and prepared the applied unit.
+  const unit = CostFraction.from(value);
   const cost = unit.times(quantity);
   const profit = CostFraction.from(revenue).minus(warehouse).minus(penalty).minus(cost);
   return {

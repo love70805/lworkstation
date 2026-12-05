@@ -48,7 +48,7 @@ export function formatSavedReportLayout(bytes, { preserveSummaryView = true } = 
     const lastRow=XLSX.utils.decode_range(sheet['!ref']).e.r+1;
     const lastLabel=(column,label)=>{let last=0;for(let row=2;row<=lastRow;row++)if(sheet[column+row]?.v===label)last=row;return last;};
     const deductionRow=product?lastLabel('A','扣款'):0,summaryRow=name==='汇总表'?lastLabel('L','扣款'):0;
-    const columns=`<cols>${widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols>`;
+    const columns=`<cols>${widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${preserveSummaryView ? Math.max(width, sheet['!cols']?.[i]?.width ?? width) : width}" customWidth="1"/>`).join('')}</cols>`;
     let xml=clearReportMergeValues(read(file),sheet);if(!/<cols\b[^>]*>[\s\S]*?<\/cols>/.test(xml))return fail();
     xml=xml.replace(/<cols\b[^>]*>[\s\S]*?<\/cols>/,columns).replace(/<row\b[^>]*>/g,tag=>tag.replace(/\sht="[^"]*"/,'').replace(/\scustomHeight="[^"]*"/,'').replace(/>$/,` ht="${attribute(tag,'r')==='1'?reportHeaderHeight:reportRowHeight}" customHeight="1">`)).replace(/<c\b[^>]*>/g,cell=>{
       const address=attribute(cell,'r'),matched=address?.match(/^([A-Z]+)(\d+)$/);if(!matched)return fail();

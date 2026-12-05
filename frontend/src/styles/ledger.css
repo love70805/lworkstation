@@ -3,7 +3,7 @@
 .ledger-stat { position: relative; min-height: 112px; padding: 18px 20px 16px; }
 .ledger-stat > svg { position: absolute; top: 18px; left: 20px; color: var(--primary); }
 .ledger-stat > span { display: block; margin-left: 28px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
-.ledger-stat > strong { display: block; margin: 8px 0 0; font-size: 26px; line-height: 34px; font-weight: 600; }
+.ledger-stat > strong { display: block; overflow-wrap: anywhere; margin: 8px 0 0; font-size: 26px; line-height: 34px; font-weight: 600; }
 .ledger-stat > small { display: block; margin-top: 6px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
 .ledger-stat:nth-child(2) > svg { color: var(--success); }
 .ledger-stat.pending { border-style: dashed; background: var(--surface-soft); }

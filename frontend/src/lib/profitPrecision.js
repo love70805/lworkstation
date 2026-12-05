@@ -1,15 +1,14 @@
 import Decimal from "decimal.js";
-import { CostFraction } from "../domain/profitAmounts";
+import { CostFraction, amountText, displayMoney, Exact as ExactSummary } from "../domain/profitAmounts";
 import { canonicalPlatformSku } from "../domain/identifiers";
 import { createLedgerGroupKey } from "../domain/ledgerImport";
 import { PROFIT_FORMULA_VERSION } from "../domain/profitCalculations";
 import { storeSkuKey } from "../domain/manualCostOverride";
 import { profitOrderNumberForExport } from "./profitOrderDisplay";
 
-const ExactSummary = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_DOWN });
-const money = (value) => value.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber() || 0;
+const money = value => value.toNumber() || 0;
 
-// Only presentation/ledger exits truncate. Never accumulate these summaries.
+// Numeric compatibility fields are not used when accumulating the next scope.
 export function summarizeProfitRows(rows, costBySku = new Map()) {
   let revenue = new ExactSummary(0), quantity = new ExactSummary(0), purchaseTotal = new CostFraction(0n);
   let warehouseCost = new ExactSummary(0), penalty = new ExactSummary(0), profitTotal = new CostFraction(0n);
@@ -23,8 +22,9 @@ export function summarizeProfitRows(rows, costBySku = new Map()) {
       purchaseTotal = purchaseTotal.plus(row.purchaseCostFraction ?? row.purchaseCostExact ?? row.purchaseCost ?? 0);
       profitTotal = profitTotal.plus(row.profitFraction ?? row.profitExact ?? row.profit ?? 0);
     } else {
-      missing.add(storeSkuKey(row.store, row.canonicalPlatformSku));
-      if (!costBySku.has(row.canonicalPlatformSku)) missingErp.add(row.canonicalPlatformSku);
+      const sku = row.canonicalPlatformSku ?? canonicalPlatformSku(row.platformSku);
+      missing.add(storeSkuKey(row.store, sku));
+      if (!costBySku.has(sku)) missingErp.add(sku);
     }
   }
   const purchaseCost = new ExactSummary(purchaseTotal.decimal()), profit = new ExactSummary(profitTotal.decimal());
@@ -68,19 +68,9 @@ export function savedProfitSummary(summary) {
   };
 }
 
-export function formatProfitAmount(value) {
-  const amount = new Decimal(value);
-  if (!amount.isZero() && amount.abs().lt(0.01)) return `${amount.isNegative() ? "-" : ""}<0.01元`;
-  return `¥${amount.toDecimalPlaces(2, Decimal.ROUND_DOWN).toFixed(2)}`;
-}
-
-export function formatAccountingUnitCost(value, mode = 'weighted') {
-  const unit = new ExactSummary(value);
-  if (mode === 'historical_lowest') return '¥' + unit.toFixed(2, Decimal.ROUND_DOWN);
-  const shown = unit.toDecimalPlaces(8, Decimal.ROUND_HALF_UP);
-  return '¥' + shown.toFixed(Math.max(2, shown.decimalPlaces()));
-}
-export const formatErpUnitCost = (value) => `¥${new Decimal(value).toDecimalPlaces(4, Decimal.ROUND_DOWN).toFixed(4)}`;
+export const formatProfitAmount = value => '¥' + displayMoney(value);
+export const formatAccountingUnitCost = formatProfitAmount;
+export const formatErpUnitCost = value => '¥' + amountText(value, 4);
 export const formatManualUnitCost = (value) => `¥${new Decimal(value).toFixed()}`;
 
 export function formatPurchaseAmountBasis(record) {
@@ -97,7 +87,7 @@ export function buildProfitExportRows(rows, ledger, summary) {
   const version = isProfitSnapshot(ledger) ? ledger.formulaVersion : PROFIT_FORMULA_VERSION;
   const displayVersion = /^monthly-profit@\d+/.exec(version)?.[0] ?? version ?? "未记录";
   const rule = version === PROFIT_FORMULA_VERSION
-    ? "按各项采购成本汇总，合计金额按分展示"
+    ? "按采用的单件成本乘以件数，逐项汇总完整金额"
     : "历史定稿快照：保留已存金额和公式版本，不重新计算";
   return [...rows.map((row) => ({
     SKC: row.groupSkc, SKU: row.platformSku, 属性: row.attribute,

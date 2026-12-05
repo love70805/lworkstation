@@ -27,7 +27,7 @@ it.each(['pre_deduction', 'financial'])('groups and merges SKC in summary/store 
   expect(detail(first).map(row => row[1])).toEqual(['A1', 'A2', 'A3', 'B1']);
   expect(first.A2).toMatchObject({ t: 's', v: 'SKC-A' }); expect(first.A3?.v).toBeUndefined();
   expect(first.F2).toMatchObject({ t: 's', v: '000123456789012345678901' });
-  expect(first.C3.v).toBe('白色 $1 & <细款>'); expect(first.J6.v).toBe(74.35);
+  expect(first.C3.v).toBe('白色 $1 & <细款>'); expect(first.J6.v).toBe(74.356008);
   expect(first.A2.s).toEqual(first.A3.s); expect(first.B2.s).not.toEqual(first.B3.s);
   expect(book.Sheets['代发表']['!merges']).toBeUndefined();
   if (kind === 'financial') expect(book.Sheets['扣款']['!merges']).toBeUndefined();

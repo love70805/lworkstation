@@ -1,15 +1,15 @@
 import Decimal from "decimal.js";
-import { purchaseAmounts } from "./profitAmounts";
+import { Exact, purchaseAmounts } from "./profitAmounts";
 import { assertDomain } from "./errors";
 import { DEFAULT_CURRENCY } from "./erpCosts";
 
-export const PROFIT_FORMULA_VERSION = "monthly-profit@5-mode-precision";
+export const PROFIT_FORMULA_VERSION = "monthly-profit@6-full-amounts";
 export const DEFAULT_WAREHOUSE_RATE = 0.7;
 
 function finiteDecimal(value, label) {
   let amount;
   try {
-    amount = new Decimal(value);
+    amount = new Exact(value);
   } catch {
     amount = null;
   }
@@ -18,20 +18,24 @@ function finiteDecimal(value, label) {
 }
 
 function calculateValues({ revenue, quantity, unitCost, warehouseRate, penalty, erpPrecision = false, decision = null }) {
-  const revenueValue = finiteDecimal(revenue, "销售金额").toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  const inputAmount = (value, label) => {
+    const amount = finiteDecimal(value, label);
+    return decision ? amount : amount.toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  };
+  const revenueValue = inputAmount(revenue, "销售金额");
   const quantityValue = finiteDecimal(quantity, "销量");
   const rawCost = finiteDecimal(unitCost, "单件成本");
   const costValue = decision ? rawCost : rawCost.toDecimalPlaces(erpPrecision ? 4 : 2, Decimal.ROUND_DOWN);
-  const warehouseRateValue = finiteDecimal(warehouseRate, "仓储费率").toDecimalPlaces(2, Decimal.ROUND_DOWN);
-  const penaltyValue = finiteDecimal(penalty, "扣款").toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  const warehouseRateValue = inputAmount(warehouseRate, "仓储费率");
+  const penaltyValue = inputAmount(penalty, "扣款");
 
   assertDomain(warehouseRateValue.gte(0), "negative_warehouse_rate", "仓储费率不能为负数");
 
   const rawPurchaseCost = quantityValue.times(costValue);
   const purchaseCost = erpPrecision ? rawPurchaseCost : rawPurchaseCost.toDecimalPlaces(2, Decimal.ROUND_DOWN);
-  const warehouseCost = quantityValue.times(warehouseRateValue).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  const warehouseCost = inputAmount(quantityValue.times(warehouseRateValue), "仓储成本");
   const amounts = decision && purchaseAmounts(decision, quantityValue, revenueValue, warehouseCost, penaltyValue);
-  const rawProfit = amounts ? new Decimal(amounts.profitExact) : revenueValue.minus(purchaseCost).minus(warehouseCost).minus(penaltyValue);
+  const rawProfit = amounts ? new Exact(amounts.profitExact) : revenueValue.minus(purchaseCost).minus(warehouseCost).minus(penaltyValue);
   const profit = erpPrecision ? rawProfit : rawProfit.toDecimalPlaces(2, Decimal.ROUND_DOWN);
   const profitRate = revenueValue.eq(0) ? null : profit.div(revenueValue).times(100);
 
@@ -44,7 +48,7 @@ function calculateValues({ revenue, quantity, unitCost, warehouseRate, penalty, 
     warehouseCost: warehouseCost.toNumber(),
     penalty: penaltyValue.toNumber(),
     profit: profit.toNumber(),
-    profitRate: profitRate?.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber() ?? null,
+    profitRate: profitRate == null ? null : inputAmount(profitRate, "利润率").toNumber(),
   };
 }
 
@@ -56,8 +60,7 @@ export function calculateExactProfitLine({
   penalty = 0,
 }) {
   const warehouseCost = finiteDecimal(quantity, "销量")
-    .times(finiteDecimal(warehouseRate, "仓储费率").toDecimalPlaces(2, Decimal.ROUND_DOWN))
-    .toDecimalPlaces(2, Decimal.ROUND_DOWN)
+    .times(finiteDecimal(warehouseRate, "仓储费率"))
     .toNumber();
 
   if (costDecision?.status !== "final" || costDecision?.calculationMode !== "exact" || !costDecision.eligibleForExactProfit) {

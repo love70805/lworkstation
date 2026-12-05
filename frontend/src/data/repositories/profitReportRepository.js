@@ -263,7 +263,7 @@ async function savePreparedReport(input,draft,{onProgress,currentExport=false}={
       await db.profitLines.bulkAdd(draft.products.map(row=>({...legacyReportLine(row),workspaceId:report.workspaceId,ledgerId:report.ledgerId,period:report.period,calculatedAt:createdAt,formulaVersion:REPORT_FORMULA_VERSION})));
       const totals=report.totalsExact;
       await db.ledgers.put({...currentContext.ledger,status:'ready',latestInventoryReportId:report.id,
-        profitSummary:{revenue:Number(displayMoney(totals.revenueExact)),quantity:Number(totals.quantityExact),purchaseCost:Number(displayMoney(totals.purchaseCostExact)),warehouseCost:Number(displayMoney(totals.warehouseCostExact)),penalty:0,profit:Number(displayMoney(totals.productProfitExact)),missingSkuCount:0},updatedAt:createdAt});
+        profitSummary:{revenue:Number(totals.revenueExact),quantity:Number(totals.quantityExact),purchaseCost:Number(totals.purchaseCostExact),warehouseCost:Number(totals.warehouseCostExact),penalty:0,profit:Number(totals.productProfitExact),missingSkuCount:0},updatedAt:createdAt});
     }
     return currentExport ? {...report,bytes:saved.bytes} : report;
   });

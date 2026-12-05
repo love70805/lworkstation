@@ -8,14 +8,14 @@ import { REPORT_FORMULA_VERSION, REPORT_TEMPLATE_VERSION, displayMoney, reportTo
 const products=Array.from({length:6},(_,i)=>({lineKind:'product',store:i<3?'合成甲店':'合成乙店',platformSkc:`SKC-${i}`,groupSkc:`SKC-${i}`,platformSku:`000000000000000000${i}`,attribute:'合成属性',quantityExact:'2',revenueExact:'20.009',orderNumber:'12345678901234567890',unitCostExact:'0.009999',purchaseCostExact:'0.019998',warehouseCostExact:'1.4',profitExact:'18.589002'}));
 const dispatchRows=[{lineKind:'dispatch',platformSkc:'SKC-0',businessId:'00001234567890123456',quantityExact:'200',order1688:'12345678901234567890'}];
 const deductionRows=[{lineKind:'deduction',store:'合成甲店',businessId:'0000000000000001',platformSkc:'SKC-0',supplierNumber:'TEST',signedAmountExact:'0.0099'},{lineKind:'deduction',store:'合成乙店',businessId:'0000000000000002',platformSkc:'SKC-1',supplierNumber:'TEST',signedAmountExact:'-0.002'}];
-it('keeps product truncation while displaying deductions as general numeric values with source precision',()=>{
+it('writes full numeric product and signed deduction amounts',()=>{
  const rows=[{...products[0],unitCostExact:'13.4567',purchaseCostExact:'26.9134',revenueExact:'123.4567',warehouseCostExact:'0.6789',profitExact:'-2.3456'},{...products[1],profitExact:'-2.3456'}];
  const report={kind:'financial',period:'2026-08',revision:1,totalsExact:reportTotals(rows,'1234','0.7',[{...deductionRows[0],signedAmountExact:'-2.3456'}])};
  const book=XLSX.read(buildProfitReportWorkbook({report,products:rows,dispatchRows,deductionRows:[{...deductionRows[0],signedAmountExact:'-2.3456'}]}).bytes,{type:'array',cellStyles:true});
  const sheet=book.Sheets['合成甲店'];
  expect(XLSX.utils.sheet_to_json(sheet,{header:1})[0]).toEqual(['SKC','SKU','属性','件数','销售额','1688单号','单件平均成本','总件数成本','仓储成本','利润']);
- for(const [address,value] of Object.entries({E2:123.45,G2:13.45,H2:26.91,I2:0.67,J2:-2.34,J4:-4.69}))expect(sheet[address]).toMatchObject({t:'n',v:value,z:'0.00'});
- expect(sheet.G2.w).toBe('13.45');expect(sheet.H2.w).toBe('26.91');
+ for(const [address,value] of Object.entries({E2:123.4567,G2:13.4567,H2:26.9134,I2:0.6789,J2:-2.3456,J4:-4.6912}))expect(sheet[address]).toMatchObject({t:'n',v:value,z:'0.00##'});
+ expect(sheet.G2.w).toBe('13.4567');expect(sheet.H2.w).toBe('26.9134');
  expect(book.Sheets['代发表'].G1.v).toBe('汇总数量');expect(book.Sheets['代发表'].H1.v).toBe('总价');expect(book.Sheets['代发表'].H2).toMatchObject({t:'n',v:863.8,w:'863.80'});
  expect(book.Sheets['扣款'].D2).toMatchObject({t:'n',v:-2.3456,w:'-2.3456',z:'General'});
  expect(book.Sheets['汇总表']['!merges'][0].e.c).toBe(9);
@@ -91,7 +91,7 @@ it.each(['pre_deduction','financial'])("exports one text order per SKU without a
  expect(book.SheetNames).toEqual(['汇总表','合成甲店','合成乙店','代发表',...(kind==='financial'?['扣款']:[])]);
  expect(new TextDecoder().decode(result.bytes)).not.toContain('name="核算采购"');
  expect(result.templateVersion).toBe(REPORT_TEMPLATE_VERSION);
- expect(result.templateVersion).toBe("profit-zebra@19-text-identifiers");
+ expect(result.templateVersion).toBe("profit-zebra@20-full-amounts");
  const summaryRows=XLSX.utils.sheet_to_json(book.Sheets["汇总表"],{header:1});
  rows.forEach((row,index)=>{
   const summary=summaryRows.find(cells=>cells[1]===row.platformSku);

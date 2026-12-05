@@ -1,5 +1,6 @@
 // Frozen v3 writer, used only to exercise historical archive downloads.
-import { displayMoney, exactSum } from "../domain/profitReports";
+import { Exact, exactSum } from "../domain/profitReports";
+const displayMoney = value => new Exact(value).toFixed(2, Exact.ROUND_DOWN);
 import { profitOrderNumberForExport } from "../lib/profitOrderDisplay";
 const REPORT_TEMPLATE_VERSION = 'profit-zebra@3-single-order';
 
