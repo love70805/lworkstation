@@ -1,13 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
-import { Exact } from '../domain/profitAmounts';
+import { amountText as amount } from '../domain/profitAmounts';
 import { profitableSkcs } from '../domain/salesProfitAnalysis';
 
 const PAGE_SIZE = 3;
-function amount(value, places = 2) {
-  const exact = new Exact(value), display = exact.toDecimalPlaces(places);
-  return !exact.isZero() && display.isZero() ? exact.toSignificantDigits(2).toFixed() : display.toFixed();
-}
 function SkcEntry({ item, productId, onOpenProduct, onOpenProfit, hasDispatch, expanded, onToggle }) {
   const [feedback, setFeedback] = useState(null);
   const timeout = useRef(null);
@@ -33,7 +29,7 @@ function SkcEntry({ item, productId, onOpenProduct, onOpenProfit, hasDispatch, e
     </button>
     {expanded && <div className="sales-skc-expanded"><dl>
       {hasDispatch && <><div><dt>销售商品利润</dt><dd>¥{amount(item.salesProfit)}</dd></div><div><dt>代发节省</dt><dd>{item.dispatchQuantity} 件 · ¥{amount(item.dispatch)}</dd></div></>}
-      {item.minUnit != null && <div><dt>单件成本</dt><dd title={item.minUnit === item.maxUnit ? item.minUnit : item.minUnit + '–' + item.maxUnit}>¥{amount(item.minUnit,4)}{item.minUnit !== item.maxUnit && '–' + amount(item.maxUnit,4)}</dd></div>}
+      {item.minUnit != null && <div><dt>单件成本</dt><dd title={item.minUnit === item.maxUnit ? item.minUnit : item.minUnit + '–' + item.maxUnit}>¥{amount(item.minUnit)}{item.minUnit !== item.maxUnit && '–' + amount(item.maxUnit)}</dd></div>}
       <div><dt>采购成本</dt><dd title={item.purchase}>¥{amount(item.purchase)}</dd></div>
     </dl>
       {onOpenProfit && <button className="inline-link" type="button" data-trend-action="profit" aria-label={'查看 ' + item.skc + ' 的月度利润明细'} onClick={() => onOpenProfit(item.skc,item.stores)}>查看月度利润明细 ›</button>}

@@ -1,14 +1,14 @@
 import { Exact, purchaseAmounts, sumCostAmounts } from "./profitAmounts";
-export { Exact } from "./profitAmounts";
+export { Exact, displayMoney } from "./profitAmounts";
 import { canonicalPlatformSku } from "./identifiers";
 import { createLedgerGroupKey, createLedgerSkuKey } from "./ledgerImport";
 import { buildLedgerSkuIdentityIndex, resolveLedgerCostDecision, describeLedgerCostIdentityIssue } from './ledgerCostIdentity';
 import { selectManualOverride, manualSnapshot, storeSkuKey } from "./manualCostOverride";
 import { costEvaluationPeriod } from './inventoryAccounting';
 
-export const REPORT_FORMULA_VERSION = "monthly-report@4-mode-precision";
-export const REPORT_TEMPLATE_VERSION = "profit-zebra@19-text-identifiers";
-export const FINAL_FILE_TEMPLATES = [REPORT_TEMPLATE_VERSION, "profit-zebra@18-frozen-summary-header", "profit-zebra@17-mode-precision", "profit-zebra@16-store-deductions", "profit-zebra@15-optional-dispatch", "profit-zebra@14-profit-colors"];
+export const REPORT_FORMULA_VERSION = "monthly-report@5-full-amounts";
+export const REPORT_TEMPLATE_VERSION = "profit-zebra@20-full-amounts";
+export const FINAL_FILE_TEMPLATES = [REPORT_TEMPLATE_VERSION, "profit-zebra@19-text-identifiers", "profit-zebra@18-frozen-summary-header", "profit-zebra@17-mode-precision", "profit-zebra@16-store-deductions", "profit-zebra@15-optional-dispatch", "profit-zebra@14-profit-colors"];
 // Only newly generated, complete files carry this marker. Existing snapshots
 // retain the archived-layout conversion path without migration.
 export const REPORT_DOWNLOAD_FORMAT = 'profit-final-file@1';
@@ -20,7 +20,6 @@ export function exact(value, { nonnegative = false } = {}) {
   if (!number.isFinite() || (nonnegative && number.isNegative())) throw new Error("金额或数量必须为有效的非负十进制数。");
   return number.toFixed();
 }
-export const displayMoney = value => new Exact(value).toDecimalPlaces(2, Exact.ROUND_DOWN).toFixed(2);
 export const exactSum = (rows, key) => key === 'purchaseCostExact' || key === 'profitExact'
   ? sumCostAmounts(rows, key).decimal()
   : rows.reduce((sum, row) => sum.plus(row[key] ?? 0), new Exact(0)).toFixed();

@@ -28,7 +28,8 @@ async function sha256File(file) {
 function sampleFile() {
   return new File(["供方货号,SKC,平台SKU,数量,金额\nSUP-001,SKC-001,000123,23,1245.50"], "示例店铺.csv", { type: "text/csv" });
 }
-const money = (value) => Number(value ?? 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+import { groupedAmount } from '../domain/profitAmounts';
+const money = value => groupedAmount(value ?? 0, 2);
 const sourceMonthText = (months = [], period) => months.length === 1 && months[0].month === period
   ? `月份与账本一致 · ${months[0].count.toLocaleString('zh-CN')} 行`
   : `来源月份：${months.length ? months.map(({ month, count }) => `${month}（${count.toLocaleString('zh-CN')} 行）`).join('、') : '未识别到有效日期'}`;

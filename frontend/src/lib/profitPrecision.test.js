@@ -11,9 +11,9 @@ it("keeps UI, SKC summary and reloaded snapshot exact across a Number rounding b
   const exactLine={lineKind:"product",store:"甲",platformSku:"SKU",groupSkc:"SKC",quantityExact:"1",revenueExact:"0.0099999999999999999",unitCostExact:"0",purchaseCostExact:"0",warehouseCostExact:"0",profitExact:"0.0099999999999999999"};
   const ui=legacyReportLine(exactLine);
   expect(ui.profit).toBe(0.01); // demonstrates why the numeric compatibility field is not authoritative
-  expect(summarizeProfitRows([ui]).matchedProfit).toBe(0);
+  expect(summarizeProfitRows([ui]).exactTotals.profit).toBe(exactLine.profitExact);
   const group=groupProfitRowsBySkc([ui])[0];
-  expect(displayMoney(group.profitExact)).toBe("0.00");
+  expect(displayMoney(group.profitExact)).toBe(exactLine.profitExact);
   const restored=savedProfitRows([{...ui,quantity:1}]);
   expect(displayMoney(summarizeProfitRows(restored).exactTotals.profit)).toBe(displayMoney(reportTotals([exactLine],"0","0").profitExact));
 });
@@ -43,7 +43,7 @@ describe("ERP precision from evidence to ledger exits", () => {
     expect(resolveFormalCostDecision({ platformSku: "SKU", erpCost: { unitCost: unitPrice, resolutionStatus: "resolved" } }).eligibleForExactProfit).toBe(unitPrice >= 0.0001);
   });
 
-  it.each([[0.003, 2, 0.006, 0.01], [0.009, 1, 0.009, 0.01], [0.0001, 1, 0.0001, 0]])("accumulates untruncated %s × %s", (cost, qty, raw, total) => {
+  it.each([[0.003, 2, 0.006, 0.012], [0.009, 1, 0.009, 0.018], [0.0001, 1, 0.0001, 0.0002]])("accumulates untruncated %s × %s", (cost, qty, raw, total) => {
     const rows = [line(cost, qty), line(cost, qty)];
     expect(rows[0]).toMatchObject({ unitCost: cost, purchaseCost: raw, profit: -raw });
     expect(summarizeProfitRows(rows)).toMatchObject({ purchaseCosts: total, matchedProfit: total ? -total : 0 });
@@ -53,7 +53,7 @@ describe("ERP precision from evidence to ledger exits", () => {
     const row = line(1.2345, 1.234567);
     expect(row.purchaseCost).toBe(1.5240729615);
     expect(row.profit).toBe(-1.5240729615);
-    expect(summarizeProfitRows(Array.from({ length: 10000 }, () => row))).toMatchObject({ purchaseCosts: 15240.72, matchedProfit: -15240.72 });
+    expect(summarizeProfitRows(Array.from({ length: 10000 }, () => row))).toMatchObject({ purchaseCosts: 15240.729615, matchedProfit: -15240.729615 });
   });
 
   it("does not accumulate group or filtered summaries into ledger totals", () => {
@@ -62,15 +62,15 @@ describe("ERP precision from evidence to ledger exits", () => {
     groupProfitRowsBySkc(rows);
     const filtered = filterProfitRows(rows, { query: "A", storeFilter: "all", supplierSelection: null, missingOnly: false });
     expect(filtered).toHaveLength(1);
-    expect(summarizeProfitRows(filtered).purchaseCosts).toBe(0);
+    expect(summarizeProfitRows(filtered).purchaseCosts).toBe(0.006);
     expect(summarizeProfitRows(rows.toReversed())).toEqual(before);
-    expect(before).toMatchObject({ purchaseCosts: 0.01, matchedProfit: 1.98, profitRate: 99.4 });
+    expect(before).toMatchObject({ purchaseCosts: 0.012, matchedProfit: 1.988, profitRate: 99.4 });
   });
 
-  it("sums 1.2301-cost line profits before truncation", () => {
+  it("preserves sub-cent profits when adding 1.2301-cost lines", () => {
     const rows = [line(1.2301, 1, 2), line(1.2301, 1, 2)];
     expect(rows[0].profit).toBe(0.7699);
-    expect(summarizeProfitRows(rows).matchedProfit).toBe(1.53);
+    expect(summarizeProfitRows(rows).matchedProfit).toBe(1.5398);
   });
 
   it("preserves raw subprecision confirmation values while blocking formal publication", () => {
@@ -95,15 +95,15 @@ describe("ERP precision from evidence to ledger exits", () => {
 
   it("distinguishes real zero and signed tiny amounts and exports numbers", () => {
     expect(formatProfitAmount(0)).toBe("¥0.00");
-    expect(formatProfitAmount(0.006)).toBe("<0.01元");
-    expect(formatProfitAmount(-0.006)).toBe("-<0.01元");
-    expect(formatProfitAmount(-1.239)).toBe("¥-1.23");
+    expect(formatProfitAmount(0.006)).toBe("¥0.006");
+    expect(formatProfitAmount(-0.006)).toBe("¥-0.006");
+    expect(formatProfitAmount(-1.239)).toBe("¥-1.239");
     expect(formatErpUnitCost(0.0097)).toBe("¥0.0097");
     const rows = [line(0.003, 2), line(0.003, 2)];
     const exported = buildProfitExportRows(rows, { status: "ready" }, summarizeProfitRows(rows));
     expect(exported[0]["总件数*成本"]).toBe(0.006);
     expect(exported[0].利润).toBe(-0.006);
-    expect(exported[2]["总件数*成本"]).toBe(0.01);
+    expect(exported[2]["总件数*成本"]).toBe(0.012);
     expect(exported[0].公式版本).toMatch(/^monthly-profit@\d+$/);
     expect(buildProfitExportRows(rows, { status: "ready", accountingMode: "historical_lowest" }, summarizeProfitRows(rows))).toEqual(exported);
   });

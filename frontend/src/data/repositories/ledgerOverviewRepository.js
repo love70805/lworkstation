@@ -44,10 +44,17 @@ export async function withCurrentLedgerResults(ledgers) {
       const stores=[...new Set(lines.map(line=>line.store))];
       const complete=deduction&&stores.every(store=>deduction.coveredStores.includes(store));
       const productProfit=sumCostAmounts(lines,'profitExact');
-      const profit=missing?null:new Exact(productProfit.plus(new Exact(dispatch?.adoptedQuantityExact??0).times(ledger.warehouseRate??'0.7')).minus(deduction?.signedAmountExact??0).decimal()).toDecimalPlaces(2,Exact.ROUND_DOWN).toNumber();
-      const currentResult={state:missing?'pending':'current',label:missing?'待补成本':complete?'本月利润':deduction?'暂计利润':'未扣款利润',profit,report:null,
+      const net = missing ? null : productProfit
+        .plus(new Exact(dispatch?.adoptedQuantityExact ?? 0).times(ledger.warehouseRate ?? '0.7'))
+        .minus(deduction?.signedAmountExact ?? 0);
+      const profitExact = net?.decimal() ?? null;
+      const profit = net ? Number(profitExact) : null;
+      const revenueExact = exactSum(lines, 'revenueExact');
+      const quantityExact = exactSum(lines, 'quantityExact');
+      const summary = { ...ledger.summary, revenueExact, revenue:Number(revenueExact), quantityExact, quantity:Number(quantityExact) };
+      const currentResult={state:missing?'pending':'current',label:missing?'待补成本':complete?'本月利润':deduction?'暂计利润':'未扣款利润',profit,profitExact,profitFraction:net?.pair() ?? null,report:null,
         deductionStatus: complete ? 'complete' : deduction ? 'partial' : 'missing', needsAttention: missing || !complete};
-      results.push({...ledger,liveResult:currentResult,currentResult});
+      results.push({...ledger,summary,liveResult:currentResult,currentResult});
     }
     assertSourceRevision(revision);
     return results;
@@ -66,6 +73,6 @@ export async function readWorkspaceScopeSummary(workspaceId, ledgerId, store = '
     const sum = key => new Exact(exactSum(selected, key));
     const missing = new Set(selected.filter(line => line.unitCostExact == null).map(line => JSON.stringify([line.store,line.platformSku]))).size;
     assertSourceRevision(revision);
-    return { revenue: sum('revenueExact').toDecimalPlaces(2, Exact.ROUND_DOWN).toNumber(), quantity: sum('quantityExact').toNumber(), profit: missing ? null : sum('profitExact').toDecimalPlaces(2, Exact.ROUND_DOWN).toNumber(), missing };
+    return { revenue: sum('revenueExact').toNumber(), quantity: sum('quantityExact').toNumber(), profit: missing ? null : sum('profitExact').toNumber(), missing };
   });
 }

@@ -1,3 +1,4 @@
+import MetricAmount from '../components/MetricAmount';
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -12,7 +13,7 @@ import { currentLedgerResult } from "../domain/ledgerWorkflow";
 import { readAccountingMode } from "../data/repositories/inventoryAccountingRepository";
 import { confirmSalesSourceCoverage, listSalesSourceConfirmations } from '../data/repositories/salesSourceCoverageRepository';
 
-const money = (value) => value.toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2 });
+import { CostFraction, Exact, groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
 
 const ledgerStateLabels = {
   draft: "草稿",
@@ -87,10 +88,11 @@ export default function MonthlyLedger() {
 
   const currentYear = String(new Date().getFullYear());
   const yearLedgers = items.filter((item) => item.period.startsWith(currentYear));
-  const yearQuantity = yearLedgers.reduce((total, item) => total + (item.summary?.quantity ?? 0), 0);
+  const yearQuantity = yearLedgers.reduce((total, item) => total.plus(item.summary?.quantityExact ?? item.summary?.quantity ?? 0), new Exact(0));
   const yearResults = yearLedgers.map(item => item.currentResult ?? currentLedgerResult(item));
-  const currentProfits = yearResults.map(result => result.profit).filter(value => value != null);
-  const yearProfit = currentProfits.reduce((total, value) => total + value, 0);
+  const currentProfits = yearResults.filter(result => result.profit != null);
+  const yearProfit = currentProfits.reduce((total, result) =>
+    total.plus(result.profitFraction ?? result.profitExact ?? result.profit), new CostFraction(0n)).decimal();
   const deductionCounts = ['complete', 'partial', 'missing'].map(status => yearResults.filter(result => result.deductionStatus === status).length);
   const pending = items.find(item => item.currentResult?.needsAttention);
   const pendingLabel = pending?.currentResult?.state === 'pending' ? '待补成本' : '待补扣款';
@@ -146,8 +148,8 @@ export default function MonthlyLedger() {
 
       {result && !result.error && items.length > 0 ? <div className="ledger-stat-grid">
         <Panel className="ledger-stat"><CalendarDays size={18} /><span>已建立月份</span><strong>{items.length}</strong></Panel>
-        <Panel className="ledger-stat"><TrendingUp size={18} /><span>{currentYear} 年当前利润</span><strong>{loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : "--"}</strong><small>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}</small>{!loadingResults && yearResults.some(result => result.profit == null) ? <small>不含成本未齐月份</small> : null}</Panel>
-        <Panel className="ledger-stat"><BarChart3 size={18} /><span>{currentYear} 年导入销量</span><strong>{yearQuantity.toLocaleString("zh-CN")}</strong></Panel>
+        <Panel className="ledger-stat"><TrendingUp size={18} /><span>{currentYear} 年当前利润</span><MetricAmount>{loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : "--"}</MetricAmount><small>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}</small>{!loadingResults && yearResults.some(result => result.profit == null) ? <small>不含成本未齐月份</small> : null}</Panel>
+        <Panel className="ledger-stat"><BarChart3 size={18} /><span>{currentYear} 年导入销量</span><strong>{groupedAmount(yearQuantity)}</strong></Panel>
         <Panel className="ledger-stat pending"><CalendarDays size={18} /><span>当前待处理</span><strong>{loadingResults ? '正在核对…' : pending ? formatLedgerPeriod(pending.period) : "无"}</strong><small>{loadingResults ? '正在检查成本与扣款' : pending ? pendingLabel : "成本与扣款均已齐全"}</small></Panel>
       </div> : null}
 
@@ -168,9 +170,9 @@ export default function MonthlyLedger() {
                   <span className="ledger-card-head-actions"><button aria-label={`删除 ${formatLedgerPeriod(ledger.period)} 账本`} title="删除账本" onClick={() => setDeleteTarget(ledger)}><Trash2 size={18} /></button></span>
                 </div>
                 <div className="ledger-metrics">
-                  <span>销售金额 <strong className="mono">{money(ledger.summary?.revenue ?? 0)}</strong></span>
-                  <span>总销量 <strong className="mono">{(ledger.summary?.quantity ?? 0).toLocaleString("zh-CN")}</strong></span>
-                  <span>月度利润 <strong className="mono">{current.profit != null ? money(current.profit) : "待核算"}</strong></span>
+                  <span>销售金额 <strong className="mono">{money(ledger.summary?.revenueExact ?? ledger.summary?.revenue ?? 0)}</strong></span>
+                  <span>总销量 <strong className="mono">{groupedAmount(ledger.summary?.quantityExact ?? ledger.summary?.quantity ?? 0)}</strong></span>
+                  <span>月度利润 <strong className="mono">{current.profit != null ? money(current.profitExact ?? current.profit) : "待核算"}</strong></span>
                   <small>{current.label}{current.state === 'deduction_pending' ? ' · 当前金额为未扣款基础' : ''}</small>
                   <ProgressBar value={progress} tone={progress === 100 ? "success" : "warning"} label={`成本确认进度 ${progress}%`} />
                 </div>

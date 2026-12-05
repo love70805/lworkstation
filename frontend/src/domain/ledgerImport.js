@@ -1,4 +1,4 @@
-import Decimal from "decimal.js";
+import { Exact as Decimal } from './profitAmounts';
 import { assertDomain } from "./errors";
 import { canonicalPlatformSku, normalizePlatformSku } from "./identifiers";
 
@@ -78,8 +78,8 @@ export function aggregateLedgerRows(rows) {
     if (row.isDeduction) {
       sku.penalty = sku.penalty.plus(money(row.deductionAmount ?? row.penalty).abs());
     } else {
-      sku.quantity = sku.quantity.plus(money(row.quantity));
-      sku.revenue = sku.revenue.plus(money(row.amount));
+      sku.quantity = sku.quantity.plus(money(row.quantity ?? row.quantityExact));
+      sku.revenue = sku.revenue.plus(money(row.amount ?? row.amountExact));
       sku.sourceRowCount += 1;
       const orderId = normalizedText(row.orderId);
       if (orderId) sku.orderIds.add(orderId);
@@ -98,8 +98,8 @@ export function aggregateLedgerRows(rows) {
     skus: [...group.skus.values()].map((sku) => ({
       ...sku,
       quantity: sku.quantity.toNumber(),
-      revenue: sku.revenue.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber(),
-      penalty: sku.penalty.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber(),
+      revenue: sku.revenue.toNumber(),
+      penalty: sku.penalty.toNumber(),
       realOrderCount: sku.orderIds.size,
       orderIds: [...sku.orderIds],
     })),
@@ -154,8 +154,8 @@ export function summarizeLedgerRows(rows) {
     groupCount: new Set(flattened.map((row) => row.groupKey)).size,
     skuLineCount: flattened.length,
     quantity: summary.quantity.toNumber(),
-    revenue: summary.revenue.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber(),
-    penalty: summary.penalty.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber(),
+    revenue: summary.revenue.toNumber(),
+    penalty: summary.penalty.toNumber(),
     sourceRowCount: summary.sourceRowCount,
     realOrderCount: summary.realOrderIds.size,
   };

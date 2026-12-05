@@ -1,3 +1,4 @@
+import MetricAmount from '../components/MetricAmount';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, Plus, Warehouse } from "lucide-react";
@@ -6,7 +7,7 @@ import { CostMatchingContent } from "./CostMatching";
 import MonthlyReportManager from "./MonthlyReportManager";
 import MonthlyProfitSummary from "./MonthlyProfitSummary";
 import { monthlyProfitSummary } from "../domain/monthlyProfitSummary";
-import { displayMoney } from "../domain/profitReports";
+import { displayMoney, groupedAmount } from "../domain/profitAmounts";
 import { formatAccountingUnitCost } from "../lib/profitPrecision";
 import ProfitGroups from "./ProfitGroups";
 import { Badge, Button, EmptyState, Modal, PageHeader, Panel, useToast } from "../components/UI";
@@ -30,6 +31,11 @@ import ManualCostDialog from "./ManualCostDialog";
 import { ledgerNextStep } from "../domain/ledgerWorkflow";
 import { readProfitViewState, saveProfitViewState } from "../lib/profitViewState";
 
+const amountHint = (row, key) => {
+  const value = row[key + 'Exact'];
+  const ratio = row[key + 'Fraction'];
+  return ratio && String(value).length > 30 ? ratio.join(' ÷ ') : value;
+};
 const currency = (value) => `¥${displayMoney(value)}`;
 const filterIdentity = value => JSON.stringify([value.query, value.storeFilter, value.supplierSelection ?? null, value.supplierStoreSelection ?? null, value.missingOnly, value.supplierScopeError ?? '']);
 
@@ -217,7 +223,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 55,
       meta: { headerStyle: { width: "55px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ getValue }) => <span className="mono table-number">{Number(getValue() ?? 0).toLocaleString("zh-CN")}</span>,
+      cell: ({ getValue }) => <span className="mono table-number">{groupedAmount(getValue() ?? 0)}</span>,
     },
     {
       id: "revenue", accessorFn: row => row.revenueExact ?? row.revenue,
@@ -233,7 +239,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 100,
       meta: { headerStyle: { width: "100px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ row }) => row.original.unitCost != null ? <span className={`mono table-number ${row.original.costSource === "erp" ? "profit-cost-formal" : "profit-cost-reference"}`}>{formatAccountingUnitCost(row.original.unitCostExact ?? row.original.unitCost, row.original.accountingMode ?? snapshot?.ledger?.accountingMode)}{row.original.costSource === "approved_1688" ? <small>人工参考</small> : null}</span> : row.original.reference1688Cost?.unitCost != null ? <span className="mono table-number profit-cost-reference" title="1688 参考成本">{currency(row.original.reference1688Cost.unitCost)}<small>参考</small></span> : <span className="pending-text" aria-label="缺少单件成本">—</span>,
+      cell: ({ row }) => row.original.unitCost != null ? <span title={amountHint(row.original, "unitCost")} className={`mono table-number ${row.original.costSource === "erp" ? "profit-cost-formal" : "profit-cost-reference"}`}>{formatAccountingUnitCost(row.original.unitCostExact ?? row.original.unitCost, row.original.accountingMode ?? snapshot?.ledger?.accountingMode)}{row.original.costSource === "approved_1688" ? <small>人工参考</small> : null}</span> : row.original.reference1688Cost?.unitCost != null ? <span className="mono table-number profit-cost-reference" title="1688 参考成本">{currency(row.original.reference1688Cost.unitCost)}<small>参考</small></span> : <span className="pending-text" aria-label="缺少单件成本">—</span>,
     },
     {
       id: "purchaseCost", accessorFn: row => row.purchaseCostExact ?? row.purchaseCost,
@@ -241,7 +247,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 94,
       meta: { headerStyle: { width: "94px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ getValue }) => getValue() != null ? <span className="mono table-number">{formatProfitAmount(getValue())}</span> : <span className="pending-text">待成本</span>,
+      cell: ({ row, getValue }) => getValue() != null ? <span title={amountHint(row.original, "purchaseCost")} className="mono table-number">{formatProfitAmount(getValue())}</span> : <span className="pending-text">待成本</span>,
     },
     {
       id: "warehouseCost", accessorFn: row => row.warehouseCostExact ?? row.warehouseCost,
@@ -257,7 +263,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 95,
       meta: { headerStyle: { width: "95px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ getValue }) => getValue() == null ? <span className="pending-text" aria-label="待补成本后计算利润">—</span> : <strong className={`mono table-number ${Number(getValue()) < 0 ? "profit-negative" : "profit-positive"}`}>{formatProfitAmount(getValue())}</strong>,
+      cell: ({ row, getValue }) => getValue() == null ? <span className="pending-text" aria-label="待补成本后计算利润">—</span> : <strong title={amountHint(row.original, "profit")} className={`mono table-number ${Number(getValue()) < 0 ? "profit-negative" : "profit-positive"}`}>{formatProfitAmount(getValue())}</strong>,
     },
     {
       id: "costStatus",
@@ -294,7 +300,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       else await updateLedgerWarehouseRate(snapshot.ledger.id, next);
       setWarehouseRate(next);
       setRateDialog(false);
-      notify(`仓储费率已更新为每件 ${next.toFixed(2)} 元，利润已重新计算。`);
+      notify(`仓储费率已更新为每件 ${displayMoney(next)} 元，利润已重新计算。`);
     } catch (error) {
       notify(error.message, "error");
     }
@@ -337,10 +343,10 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} onEdit={onEditSupplement} /> : null}
       <p className="profit-subtotal-label">商品小计 · 当前筛选范围</p>
       <div className="profit-summary-strip profit-summary-products">
-        <div className="profit-summary-item"><span>销售金额</span><strong>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</strong><small>{totalUnits.toLocaleString("zh-CN")} 件</small></div>
-        <div className="profit-summary-item"><span>{missing ? "已确认采购成本" : "总采购成本"}</span><strong>{missing > 0 && missing === filtered.length ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</strong><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small></div>
-        <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span>仓储成本</span><strong>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</strong><small>每件 {warehouseRate.toFixed(2)} 元 · 点击调整</small><Warehouse size={18} /></button>
-        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span>商品利润</span><strong>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</strong><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small></div>
+        <div className="profit-summary-item"><span>销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small></div>
+        <div className="profit-summary-item"><span>{missing ? "已确认采购成本" : "总采购成本"}</span><MetricAmount>{missing > 0 && missing === filtered.length ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</MetricAmount><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small></div>
+        <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span>仓储成本</span><MetricAmount>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</MetricAmount><small>每件 {displayMoney(warehouseRate)} 元 · 点击调整</small><Warehouse size={18} /></button>
+        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span>商品利润</span><MetricAmount>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</MetricAmount><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small></div>
       </div>
 
       <div className="profit-detail-area" ref={detailsPanel}>
@@ -359,7 +365,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       </details>
       </div>
 
-      <Modal open={rateDialog} title="修改仓储费率" description="费率按每件售出商品计入当前月度账本，可随时调整。" onClose={() => setRateDialog(false)} footer={<><Button onClick={() => setRateDialog(false)}>取消</Button><Button variant="primary" disabled={!rateDraft || Number(rateDraft) < 0} onClick={applyRate}>应用费率</Button></>}><div className="form-field"><label htmlFor="warehouse-rate" className="required">每件仓储费率（CNY）</label><input id="warehouse-rate" className="text-input mono" type="number" inputMode="decimal" min="0" step="0.01" value={rateDraft} onChange={(event) => setRateDraft(event.target.value)} /></div></Modal>
+      <Modal open={rateDialog} title="修改仓储费率" description="费率按每件售出商品计入当前月度账本，可随时调整。" onClose={() => setRateDialog(false)} footer={<><Button onClick={() => setRateDialog(false)}>取消</Button><Button variant="primary" disabled={!rateDraft || Number(rateDraft) < 0} onClick={applyRate}>应用费率</Button></>}><div className="form-field"><label htmlFor="warehouse-rate" className="required">每件仓储费率（CNY）</label><input id="warehouse-rate" className="text-input mono" type="number" inputMode="decimal" min="0" step="any" value={rateDraft} onChange={(event) => setRateDraft(event.target.value)} /></div></Modal>
       {manualTarget ? <ManualCostDialog ledger={snapshot.ledger} row={calculated.find(row => row.id === manualTarget.id) ?? manualTarget} viewFirst={manualTarget.mode === 'details'} onClose={() => setManualTarget(null)} /> : null}
 
     </>

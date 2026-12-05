@@ -1,5 +1,6 @@
 // Frozen v4 writer for immutable historical download tests only.
-import { displayMoney, exactSum } from "../domain/profitReports";
+import { Exact, exactSum } from "../domain/profitReports";
+const displayMoney = value => new Exact(value).toFixed(2, Exact.ROUND_DOWN);
 const REPORT_TEMPLATE_VERSION = "profit-zebra@4-two-decimal-columns";
 import { profitOrderNumberForExport } from "../lib/profitOrderDisplay";
 

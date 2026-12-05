@@ -161,7 +161,7 @@ describe("同月多店铺原子台账导入", () => {
     const result = await commit([input]);
     const stored = await db.salesRows.toArray();
     expect(stored[0]).toMatchObject(item.rows[0]);
-    expect(result.finalSummary.revenue).toBe(10.12);
+    expect(result.finalSummary.revenue).toBe(10.129);
     expect((await db.auditEvents.toArray()).find(e => e.action === 'imported').after.snapshot.salesRows).toEqual(stored);
     expect((await commit([input])).items[0].status).toBe('skipped_duplicate');
     await clearImportStages('stage-test');
@@ -182,7 +182,7 @@ describe("同月多店铺原子台账导入", () => {
   it("keeps a global SKU distinct across stores and records each source with final monthly totals", async () => {
     const result = await commit([file("甲店", 10.129), file("乙店", 20.129)]);
     expect(result.items.map((item) => item.status)).toEqual(["imported", "imported"]);
-    expect(result.finalSummary).toMatchObject({ groupCount: 2, skuLineCount: 2, quantity: 4, revenue: 30.24, penalty: 2.46 });
+    expect(result.finalSummary).toMatchObject({ groupCount: 2, skuLineCount: 2, quantity: 4, revenue: 30.258, penalty: 2.478 });
     const state = await facts();
     expect(state.rows.map((row) => row.platformSku)).toEqual(["000123", "000123"]);
     expect(new Set(state.rows.map((row) => row.groupKey)).size).toBe(2);

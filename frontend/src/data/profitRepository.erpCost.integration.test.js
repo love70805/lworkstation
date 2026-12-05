@@ -214,7 +214,7 @@ it("publishes true low cost without correction, finalizes exact values and reloa
   const decision = resolveFormalCostDecision({ platformSku: "SKU-AUDIT", erpCost: cost });
   const exact = calculateExactProfitLine({ quantity: 1.234567, revenue: 1, warehouseRate: 0, costDecision: decision });
   expect(exact.purchaseCost).toBe(0.012025597074074074);
-  const summary = { quantity: 1.234567, revenue: 1, purchaseCost: 0.01, warehouseCost: 0, penalty: 0, profit: 0.98 };
+  const summary = { quantity: 1.234567, revenue: 1, purchaseCost: 0.012025597074074074, warehouseCost: 0, penalty: 0, profit: 0.987974402925926 };
   const args = { ledgerId: ledger.id, formulaVersion: PROFIT_FORMULA_VERSION, profitSummary: summary,
     profitLines: [{ ...exact, platformSku: "SKU-AUDIT", store: "合成测试", costSourceRecordId: decision.sourceRecordId, costApprovalId: null }] };
   await adoptZeroDispatch(ledger.id);

@@ -112,7 +112,10 @@ function latestValidCost(items, kind) {
 }
 
 function selectedPrice(raw, mode, erpCost) {
-  if (mode === 'historical_lowest') return { unitCost: accountingUnitCost(raw).toNumber(), accountingMode: mode };
+  if (mode === 'historical_lowest') {
+    const unit = accountingUnitCost(raw);
+    return { unitCost: unit.toNumber(), unitCostExact: unit.toFixed(), accountingMode: mode };
+  }
   const basis = erpCost && weightedCostFraction(erpCost);
   const unit = CostFraction.from(basis || raw).decimal();
   return { unitCost: Number(unit), unitCostExact: unit, accountingMode: mode, ...(basis ? {unitCostFraction:basis} : {}) };

@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.2.7 稳定版
+
+利润核算和新导出的报表保留分以下的成本与利润。Excel 的总件数成本使用件数乘以采用单价，明细和合计可按原值核对。[2.2.7 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.7)
+
 ## 2.2.6 稳定版
 
 代发导入按钮旁显示无法继续的原因、处理建议和可定位的来源行。发生问题时可从弹窗或「系统与备份」手动导出本机排错日志。[2.2.6 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.6)

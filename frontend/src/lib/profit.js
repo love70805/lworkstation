@@ -1,9 +1,7 @@
 import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifiers";
 import { aggregateLedgerRows, flattenLedgerGroups } from "../domain/ledgerImport";
 import { storeIdentity, storeSkuKey } from "../domain/manualCostOverride";
-import { sumMoney } from "./money";
-import Decimal from "decimal.js";
-const GroupExact = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_DOWN });
+import { summarizeProfitRows } from "./profitPrecision";
 
 export function groupImportedSales(rows, knownCosts = []) {
   const costs = new Map(knownCosts
@@ -67,23 +65,23 @@ export function groupProfitRowsBySkc(rows = [], cache) {
     ));
     const allFinalizable = variants.every((row) => row.finalizable);
 
+    const summary = summarizeProfitRows(variants);
     const result = {
       ...group,
       variants,
       skuCount: countProfitIdentities(variants).storeSkuCount,
-      qty: variants.reduce((sum, row) => sum + Number(row.qty ?? 0), 0),
-      revenue: sumMoney(variants.map((row) => row.revenue)),
-      purchaseCost: allFinalizable ? sumMoney(variants.map((row) => row.purchaseCost)) : null,
-      warehouseCost: sumMoney(variants.map((row) => row.warehouseCost)),
-      penalty: sumMoney(variants.map((row) => row.penalty)),
-      profit: allFinalizable ? sumMoney(variants.map((row) => row.profit)) : null,
+      qty: summary.totalUnits,
+      revenue: summary.revenue,
+      purchaseCost: allFinalizable ? summary.purchaseCosts : null,
+      warehouseCost: summary.warehouseFees,
+      penalty: summary.penalties,
+      profit: allFinalizable ? summary.matchedProfit : null,
       finalizable: allFinalizable,
       missingCount: variants.filter((row) => !row.finalizable).length,
-      ...(variants.some(row => row.revenueExact != null) ? {
-        quantityExact: variants.reduce((sum,row)=>sum.plus(row.quantityExact??row.qty),new GroupExact(0)).toFixed(),
-        revenueExact: variants.reduce((sum,row)=>sum.plus(row.revenueExact??row.revenue),new GroupExact(0)).toFixed(),
-        profitExact: allFinalizable ? variants.reduce((sum,row)=>sum.plus(row.profitExact??row.profit),new GroupExact(0)).toFixed() : null,
-      } : {}),
+      quantityExact: summary.exactTotals.quantity,
+      revenueExact: summary.exactTotals.revenue,
+      purchaseCostExact: allFinalizable ? summary.exactTotals.purchaseCost : null,
+      profitExact: allFinalizable ? summary.exactTotals.profit : null,
     };
     cache?.set(group.variants[0], { key: group.groupKey, rows: group.variants, result });
     return result;

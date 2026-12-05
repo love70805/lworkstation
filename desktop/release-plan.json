@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/dispatch-diagnostics-2-2-6",
+  "integrationBranch": "codex/profit-precision-2-2-7",
   "requiredCommits": [
     {
-      "module": "release-2.2.5",
-      "commit": "d9071557b6c2b37e2289828137708551d3d2a65d"
+      "module": "release-2.2.6",
+      "commit": "b6daef9b52cb1bbdf4de049d6a8ea4c2cf1a20dc"
     }
   ]
 }
