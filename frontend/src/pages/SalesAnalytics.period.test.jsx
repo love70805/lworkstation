@@ -527,8 +527,10 @@ it('shows the entire rolling period, zooms only on request and resets zoom when 
   const six = totals();
   expect(bars()).toHaveLength(184);
   expect(bars()[0].dataset.date).toBe('2026-03-01');
-  await click(button('放大查看'));
-  expect(bars()).toHaveLength(62);
+  expect(button('放大查看')).toBeUndefined();
+  await wheel(container.querySelector('.sales-chart-plot'));
+  expect(bars().length).toBeLessThan(184);
+  expect(button('查看全段')).toBeUndefined();
   expect(totals()).toBe(six);
   await change(byLabel('月份范围'), '12');
   expect(byLabel('日期显示范围')).toBeNull();
@@ -537,9 +539,11 @@ it('shows the entire rolling period, zooms only on request and resets zoom when 
   expect(totals()).not.toBe(six);
   expect(container.querySelector('.sales-range-coverage').textContent).not.toContain('合计相同');
   await click(bars()[20]);
-  await click(button('放大查看'));
+  const plot = container.querySelector('.sales-chart-plot');
+  plot.getBoundingClientRect = () => ({ left:0, width:720 });
+  await wheel(plot, {clientX:40});
   expect(container.querySelector('[data-date="2025-09-21"][aria-pressed=true]')).toBeTruthy();
-  await click(button('查看全段'));
+  await pressReset();
   expect(bars()).toHaveLength(365);
   await change(byLabel('月份范围'), '6');
   expect(totals()).toBe(six);
@@ -552,6 +556,9 @@ function wheelEvent(options = {}) {
   if (!('ctrlKey' in event)) Object.assign(event, { ctrlKey:init.ctrlKey, clientX:init.clientX });
   return event;
 }
+const pressReset = () => act(async () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+  key:'0', ctrlKey:true, bubbles:true, cancelable:true,
+})));
 const wheel = async (target, options) => {
   const event = wheelEvent(options);
   await act(async () => target.dispatchEvent(event));
@@ -630,8 +637,58 @@ it('zooms monthly comparison without losing gaps, filters or the return location
   expect(monthBar('2026-03')).toBeTruthy();
   expect(container.querySelector('.sales-month-totals').textContent).toBe(totals);
   expect(container.querySelectorAll('.sales-store-legend input:checked')).toHaveLength(1);
-  await click(button('查看全段'));
+  expect(button('查看全段')).toBeUndefined();
+  container.querySelector('.sales-chart-panel').focus();
+  await pressReset();
   expect(columns()).toBe(6);
+});
+
+const nextFrame = () => act(async () => new Promise(resolve => requestAnimationFrame(resolve)));
+
+it('accumulates small pinch deltas, pans sideways and leaves vertical gestures alone', async () => {
+  await withHistory();
+  const plot = container.querySelector('.sales-chart-plot');
+  plot.getBoundingClientRect = () => ({ left:0, width:600 });
+  const bars = () => [...container.querySelectorAll('.sales-daily-bar')];
+  const totals = () => container.querySelector('.sales-month-totals').textContent;
+  const amount = totals(), initial = bars().length;
+  await click(bars()[0]);
+  for(let i=0; i<10; i++) await wheel(plot, { clientX:300, deltaY:-0.9 });
+  await nextFrame();
+  const reduced = bars().length;
+  expect(reduced).toBe(Math.round(initial * Math.exp(-0.09)));
+  expect(button('查看全段')).toBeUndefined();
+  const first = bars()[0].dataset.date;
+  expect(await wheel(plot, { ctrlKey:false, deltaX:1, deltaY:15 })).toBe(false);
+  expect(await wheel(plot, { ctrlKey:false, deltaX:25, deltaY:1 })).toBe(true);
+  await nextFrame();
+  expect(bars()[0].dataset.date > first).toBe(true);
+  expect(bars()).toHaveLength(reduced);
+  await wheel(plot, { ctrlKey:false, deltaX:-3000, deltaY:0 });
+  await nextFrame();
+  expect(bars()[0].getAttribute('aria-pressed')).toBe('true');
+  expect(totals()).toBe(amount);
+  await pressReset();
+  expect(bars()).toHaveLength(initial);
+  expect(await wheel(plot, { ctrlKey:false, deltaX:30, deltaY:0 })).toBe(false);
+});
+
+it('cancels pending pinch events on reset and on switching a range with the same available dates', async () => {
+  await withHistory();
+  const plot = container.querySelector('.sales-chart-plot');
+  await act(async () => {
+    plot.dispatchEvent(wheelEvent({deltaY:-16}));
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey:true, key:'0', bubbles:true }));
+  });
+  await nextFrame();
+  expect(byLabel('日期显示范围')).toBeNull();
+  await act(async () => {
+    plot.dispatchEvent(wheelEvent({deltaY:-16}));
+    Simulate.change(byLabel('月份范围'), {target:{value:'12'}});
+  });
+  await nextFrame();
+  expect(byLabel('日期显示范围')).toBeNull();
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
 });
 
 it('ignores late period results after rapid month changes', async () => {

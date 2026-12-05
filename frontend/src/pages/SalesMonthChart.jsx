@@ -55,6 +55,16 @@ const DayStack = memo(function DayStack({ day, metric, zero }) {
   });
 });
 
+function useChartWidth(root) {
+  const [width, setWidth] = useState(900);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
+    observer.observe(root.current); return () => observer.disconnect();
+  }, [root]);
+  return width;
+}
+
 export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, chartWindow, onWindowChange }) {
   const root = useRef(null);
   const id = useId();
@@ -70,7 +80,8 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
   const pin = all.findIndex(item => item.date === pinnedDate);
   const view = useTrendWindow({ root, count: all.length, pin, chartWindow, onWindowChange });
   const { size: dayCapacity, start: first } = view;
-  const dense = dayCapacity > 62;
+  const pitch = (useChartWidth(root) - 60) / Math.max(dayCapacity, 1);
+  const dense = pitch < 9;
   const series = useMemo(() => all.map(day => {
     const plotted = day.status === 'data' ? salesSegments(day, metric, scale) : [];
     const stores = plotted.map(segment => `${segment.store} ${salesPair(segment, metric, hasDispatch)}${segment.percent != null ? `，占比 ${segment.percent}%` : ''}`);
@@ -98,19 +109,22 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
       ArrowLeft: bar.previousElementSibling, ArrowRight: bar.nextElementSibling }[event.key];
     next?.focus();
   }
-  return <section ref={root} className={'sales-chart-panel sales-stack-chart' + (multi ? ' is-multi-month' : '') + (dense ? ' is-dense-daily' : '') + (dayCapacity <= 31 ? ' is-closeup' : '')}
+  return <section ref={root} tabIndex={-1} className={'sales-chart-panel sales-stack-chart' + (multi ? ' is-multi-month' : '') + (dense ? ' is-dense-daily' : '') + (pitch >= 16 ? ' is-closeup' : '')}
     data-period={groups[0]?.period} aria-label={firstDay + ' 至 ' + lastDay + ' 销售图'}
     onKeyDown={handleChartKey}>
     <div className="sales-month-labels" aria-hidden="true">
       <span>{unit}</span>
       <div>{groups.map(({period, size, gap}) => <span key={period} style={{flex:size}}>
-        {!dense && size / days.length >= 0.22 ? period : size / days.length >= 0.072 ? Number(period.slice(-2)) + '月' : ''}
+        {!dense && size * pitch >= 75 ? period : size * pitch >= 31 ? Number(period.slice(-2)) + '月' : ''}
         {gap && size >= 24 && <small> · 前有缺月</small>}
       </span>)}</div>
     </div>
     <div className="sales-daily-chart" aria-label={'每日' + (hasDispatch && metric === 'profitExact' ? '利润贡献' : metricLabel[metric])}>
       <div className="sales-chart-axis" aria-hidden="true">{scale.max > 0 ? <span>{value(scale.max)}</span> : null}<span style={{ top: `${scale.zero}%` }}>0</span>{scale.min < 0 ? <span className="sales-axis-min">{value(scale.min)}</span> : null}</div>
-      <div className="sales-chart-plot"><div className="sales-zero-line" style={{ top: `${scale.zero}%` }} aria-hidden="true" /><div className="sales-chart-bars">
+      <div className="sales-chart-plot">
+        {[0, 25, 50, 75, 100].filter(top => Math.abs(top - scale.zero) > 5).map(top =>
+          <div key={top} className="sales-grid-line" style={{ top: top + '%' }} aria-hidden="true" />)}
+        <div className="sales-zero-line" style={{ top: `${scale.zero}%` }} aria-hidden="true" /><div className="sales-chart-bars">
         {days.map((day,index) => {
           const d = Number(day.date.slice(-2)), boundary = index && d === 1;
           const major = multi ? [1,6,11,16,21,26].includes(d) || (day.date === lastDay && d >= 30)
@@ -130,7 +144,7 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
     <div className="sales-pin-line">
       <p id={id} className="sales-chart-note" aria-live="polite">
         {pinnedSummary ? <><strong>{pinnedSummary.date}{!pinned && '（已固定，图外）'}</strong><span>{salesPair(pinnedSummary, metric, hasDispatch)}</span></>
-          : '悬停查看各店数据，单击固定日期，双击查看明细。' + (dense ? '可用左右方向键逐日查看。' : '')}
+          : '悬停看各店数据 · 单击固定日期 · 双击查看明细'}
       </p>
       {pinnedSummary && <div className="sales-pin-actions">
         <button type="button" className="sales-open-pinned" onClick={() => onSelect(pinnedDate)}>查看明细</button>
@@ -160,13 +174,8 @@ function hoveredMonthColumn(event) {
 }
 
 export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [], narrowed, onSelect, mode = 'comparison', chartWindow, onWindowChange }) {
-  const root = useRef(null), [width, setWidth] = useState(900);
+  const root = useRef(null), width = useChartWidth(root);
   const { anchor, entryRatio, events } = useChartHover(hoveredMonthColumn);
-  useLayoutEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
-    observer.observe(root.current); return () => observer.disconnect();
-  }, []);
   const names = [...new Set(months.flatMap(month => month.monthlySegments ?? []).map(item => item.store))].filter(name => !hiddenStores.includes(salesStoreKey(name))).sort((a,b) => salesStoreKey(a).localeCompare(salesStoreKey(b)));
   const capacity = Math.max(1, Math.floor((width - 74) / (mode === 'overview' ? 32 : Math.max(40, names.length * 8 + 12))));
   const pin = months.findIndex(item => item.period === chartWindow?.reveal);
@@ -178,7 +187,7 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
   const showBreakdown = knownMonth && active.hasDispatch && metric === 'profitExact';
   const single = visible.length === 1;
   const ticks = [...[0,25,50,75,100].filter(top => Math.abs(top - scale.zero) > 5), scale.zero].sort((a,b) => a-b);
-  return <section ref={root} className={'sales-chart-panel sales-grouped-chart' + (single ? ' is-single-month' : ' is-multi-month') + (single && mode !== 'overview' && width / Math.max(names.length, 1) < 65 ? ' is-dense-month' : '')} aria-label="月度销售图">
+  return <section ref={root} tabIndex={-1} className={'sales-chart-panel sales-grouped-chart' + (single ? ' is-single-month' : ' is-multi-month') + (single && mode !== 'overview' && width / Math.max(names.length, 1) < 65 ? ' is-dense-month' : '')} aria-label="月度销售图">
     <div className="sales-daily-chart" aria-label={'月度' + (metric === 'profitExact' && months.some(month => month.hasDispatch) ? '利润贡献' : metricLabel[metric])}>
       <div className="sales-chart-axis" aria-hidden="true">{ticks.map(top => <span key={top} style={{ top: top + '%' }}>{top === scale.zero ? '0' : value(new Decimal(scale.max).minus(new Decimal(scale.range).times(top / 100)).toSignificantDigits(3))}</span>)}</div>
       <div className="sales-chart-plot sales-month-plot"><div className="sales-month-track">{[0,25,50,75,100].map(top => <div key={top} className="sales-grid-line" style={{ top: top + '%' }} aria-hidden="true" />)}<div className="sales-zero-line" style={{ top: scale.zero + '%' }} aria-hidden="true" />

@@ -310,9 +310,10 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       {profitData && Object.keys(profitData.errors).length > 0 && <p className="sales-profit-caption" role="status">利润读取提示 · {Object.values(profitData.errors)[0]}</p>}
       {!selection && !noStores && <>
         <div className="sales-month-totals">
-          <p>{!knownMonths.length ? '销售原额待查 · 销量待查' : <>
-            {narrowed && '所选店铺合计 · '}{readyForProfit && <strong>{profitTitle} ¥{groupedSalesValue(totals.profitExact)} · </strong>}
-            销售原额 ¥{groupedSalesValue(totals.revenueExact)} · 销量 {groupedSalesValue(totals.quantityExact)} 件
+          <p className="sales-totals-line">{!knownMonths.length ? '销售原额待查 · 销量待查' : <>
+            {readyForProfit && <strong>{narrowed && <span>所选店铺合计 · </span>}{profitTitle} <b>¥{groupedSalesValue(totals.profitExact)}</b></strong>}
+            <span>{!readyForProfit && narrowed && '所选店铺合计 · '}销售原额 <b>¥{groupedSalesValue(totals.revenueExact)}</b></span>
+            <span>销量 <b>{groupedSalesValue(totals.quantityExact)} 件</b></span>
           </>}</p>
           {hasDispatch && knownMonths.length > 0 && <DispatchSummary totals={totals} undated={undated} multiple={actualMonths.length > 1} grouped />}
         </div>
@@ -337,9 +338,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       </div>}
     <div ref={chartRef} className="sales-analysis-body">
       {!selection && noStores ? <p role="status">请选择至少一家店铺查看趋势。</p> : !selection ? <div className="sales-charts-area">
-        {daily ? <SalesMonthChart months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
+        {daily ? <SalesMonthChart key={rangeLabel} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
           chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />
-          : <SalesGroupedMonthChart mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={plottedMonths} metric={metric} scale={scale} narrowed={narrowed}
+          : <SalesGroupedMonthChart key={rangeLabel + monthMode} mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={plottedMonths} metric={metric} scale={scale} narrowed={narrowed}
             onSelect={item => select({ ledgerId: item.ledgerId, period: item.period, ...(narrowed || monthMode === 'comparison' ? { storeKeys: visibleStoreKeys } : {}) })} />}
         {hasDispatch && <p className="sales-profit-caption">利润贡献包含商品利润和已采用的代发节省。月度扣款单独列在下方。</p>}
         {profitData && <SalesReconciliation workspaceId={workspaceId} months={knownMonths} />}

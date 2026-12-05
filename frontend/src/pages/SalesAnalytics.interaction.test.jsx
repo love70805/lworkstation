@@ -93,7 +93,8 @@ it('opens the only visible store from the daily chart and restores the legend on
   await act(async () => legend.click());
   expect(legend.getAttribute('aria-pressed')).toBe('false');
   expect(container.querySelectorAll('.sales-stack-segment')).toHaveLength(1);
-  expect(container.querySelector('.sales-month-totals').textContent).toContain('所选店铺合计 · 销售原额 ¥130 · 销量 13 件');
+  const summary = container.querySelector('.sales-month-totals');
+  expect([...summary.querySelectorAll('.sales-totals-line > span')].map(item => item.textContent)).toEqual(['所选店铺合计 · 销售原额 ¥130', '销量 13 件']);
   const visibleStore = container.querySelector('.sales-store-legend [aria-pressed="true"]').textContent;
   expect(visibleStore).toBe('乙');
   await act(async () => container.querySelector('.sales-daily-bar').click());
