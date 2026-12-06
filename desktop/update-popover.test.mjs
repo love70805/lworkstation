@@ -19,13 +19,26 @@ const context = vm.createContext({
   },
   window: { addEventListener() {}, updatePopover: {
     resize() {}, onState: callback => { onState = callback; }, getState: async () => state({ status: 'available' }),
+    check: async () => {
+      onState(state({ status: 'checking' }));
+      base.availableVersion = '0.3.0-beta.8';
+      onState(state({ status: 'available' }));
+      return { ok: true, available: true };
+    },
     download: () => { downloads++; onState(state({ status: 'downloading' })); return new Promise(resolve => { resolveDownload = resolve; }); },
     cancel: async () => { cancels++; onState(state({ status: 'canceled', retryAction: 'download' })); resolveDownload({ ok: false, canceled: true }); return { ok: true }; },
   } },
 });
 vm.runInContext(fs.readFileSync(new URL('./update-popover.js', import.meta.url), 'utf8'), context);
 await Promise.resolve();
+const check = actions.find(action => action.dataset.updateAction === 'check');
+assert.equal(check.hidden, false);
+assert.equal(check.textContent, '重新检查');
+await vm.runInContext("runAction('check')", context);
+assert.equal(elements.get('#latest-version').textContent, 'v0.3.0-beta.8');
+assert.equal(downloads, 0);
 const pending = vm.runInContext("runAction('download')", context);
+assert.equal(check.hidden, true);
 const cancel = actions.find(action => action.dataset.updateAction === 'cancel');
 assert.equal(cancel.hidden, false);
 assert.equal(cancel.disabled, false, 'cancel stays interactive while the download Promise is pending');
@@ -34,11 +47,13 @@ assert.equal(downloads, 1, 'download cannot be started twice');
 await vm.runInContext("runAction('cancel')", context);
 await pending;
 assert.equal(cancels, 1);
+assert.equal(check.hidden, false);
 assert.equal(actions.find(action => action.dataset.updateAction === 'retry').disabled, false);
 const retry = vm.runInContext("runAction('retry')", context);
 assert.equal(downloads, 2);
 assert.equal(cancel.disabled, false);
 onState(state({ status: 'downloaded' }));
+assert.equal(check.hidden, true, 'do not replace the staged installer');
 resolveDownload({ ok: true });
 await retry;
 assert.equal(actions.find(action => action.dataset.updateAction === 'install').disabled, false);

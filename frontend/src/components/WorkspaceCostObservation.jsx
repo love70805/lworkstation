@@ -39,13 +39,13 @@ function SourceDetails({snapshot, row, navigate}) {
     </div>
     {missing ? <p>{row.costIdentityIssue ? describeLedgerCostIdentityIssue(row.costIdentityIssue) : '尚未取得可用单价。核齐前不计商品利润。'}</p> : <>
       {result?.row !== row ? <p role="status">正在读取来源…</p> : result.error ? <p role="alert">{result.error}</p> : <>
-        {evidence.basis && <p>采购金额 {money(evidence.basis.amount)} · 采购件数 {groupedAmount(evidence.basis.quantity)}</p>}
-        <p>原始单价 {money(evidence.raw)}{Number(evidence.raw) > 0 && Number(row.unitCostExact) === 0 && '（不足 0.01 元）'} · 采用单价 {money(row.unitCostExact)}</p>
+        {evidence.basis && <p>采购凭证金额 {money(evidence.basis.amount)} · 采购件数 {groupedAmount(evidence.basis.quantity)}</p>}
+        <p>原始单价 {money(evidence.raw)}{Number(evidence.raw) > 0 && Number(row.unitCostExact) === 0 && '（不足 0.01 元）'} · 采用单价 {money(row.unitCostExact)}（截取到分）</p>
         {evidence.reason && <p>{evidence.date} · {evidence.reason}</p>}
         {evidence.warehouseSku && <p>仓库 SKU {evidence.warehouseSku}</p>}
         {evidence.orders && <p>采购单号 {evidence.orders}</p>}
       </>}
-      <p>采购成本 {money(row.unitCostExact)} × {groupedAmount(row.quantityExact)} 件 = <b>{money(row.purchaseCostExact)}</b></p>
+      <p>计入利润的采购成本 {money(row.unitCostExact)} × {groupedAmount(row.quantityExact)} 件 = <b>{money(row.purchaseCostExact)}</b></p>
       <p>销售额 {money(row.revenueExact)} − 采购成本 {money(row.purchaseCostExact)} − 仓储费 {money(row.warehouseCostExact)} = <b>商品利润 {money(row.profitExact)}</b></p>
     </>}
   </div>;
@@ -68,7 +68,7 @@ function ObservationRows({scope, refresh, navigate}) {
   function move(index = 0) { setPage(index); setExpanded(null); }
   if (!snapshot) return <p role="status">正在核对本月商品…</p>;
   if (snapshot.error) return <div role="alert">{snapshot.error}<Button onClick={() => retry(n => n+1)}>重试读取</Button></div>;
-  if (!snapshot.rows.length) return <p>所选店铺本月没有销售明细，请切换首页核算范围。</p>;
+  if (!snapshot.rows.length) return <p>所选店铺本月没有销售明细，请在月度账本切换月份或店铺。</p>;
   const last = Math.max(0,Math.ceil(rows.length/pageSize)-1), current = Math.min(page,last);
   return <>
     <div className="cost-check-tools">
@@ -82,7 +82,7 @@ function ObservationRows({scope, refresh, navigate}) {
     {!rows.length ? <p>没有匹配的商品。<Button onClick={() => {setKind('');setQuery('');move();}}>清除筛选</Button></p> :
     <div className="ledger-check-scroll" tabIndex={0} role="region" aria-label="商品成本明细">
       <table className="ledger-check-table observation-table">
-        <thead><tr>{['平台 SKU','店铺','采用单价','件数','总采购成本','商品利润'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
+        <thead><tr>{['平台 SKU','店铺','采用单价','销售件数','总采购成本','商品利润'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.slice(current*pageSize,(current+1)*pageSize).map(row => {
           const id = rowId(row), show = expanded === id;
           const toggle = () => setExpanded(show ? null : id);
@@ -117,6 +117,6 @@ export default function WorkspaceCostObservation({refresh, scope, navigate}) {
     </summary>
     {open && (scope?.selected
       ? <ObservationRows key={JSON.stringify([scope.workspaceId,scope.selected.id,scope.store])} scope={scope} refresh={refresh} navigate={navigate} />
-      : <p>请先选择首页核算月份。</p>)}
+      : <p>请先在月度账本选择核算月份。</p>)}
   </details>;
 }

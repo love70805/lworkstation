@@ -43,6 +43,8 @@ it('reads the selected month lazily, distinguishes missing from zero and opens t
   readObservationEvidence.mockResolvedValue({raw:'0.00123',reason:'实价'});
   await act(async () => host.querySelector('.cost-check-row').click());
   await vi.waitFor(() => expect(host.textContent).toContain('不足 0.01 元'));
+  expect(host.textContent).toContain('截取到分');
+  expect(host.textContent).toContain('计入利润的采购成本');
   await act(async () => host.querySelector('.cost-source-detail button').click());
   const params = new URLSearchParams(navigate.mock.calls[0][0].split('?')[1]);
   expect(params.get('ledger')).toBe('L/1');
