@@ -26,13 +26,16 @@ export function assignSalesStoreColors(names, assignments = new Map()) {
 }
 
 // Calendar slots retain absent months as unknown instead of inventing zero sales.
-export function salesMonthRange(months, length = 12, endPeriod = months.at(-1)?.period) {
-  if (!endPeriod) return [];
-  const [year, month] = endPeriod.split('-').map(Number);
-  return Array.from({ length }, (_, index) => {
-    const date = new Date(Date.UTC(year, month - length + index, 1));
-    const period = date.toISOString().slice(0, 7);
-    return months.find(item => item.period === period) ?? { period, ledgerId: `missing:${period}`, missingLedger: true, coverage: 'unknown', daily: [], monthlySegments: [], monthTotalsExact: { revenueExact: null, quantityExact: null } };
+export function salesMonthRange(months) {
+  const byPeriod = new Map(months.map(item => [item.period, item]));
+  const periods = [...byPeriod.keys()].filter(period => /^\d{4}-(0[1-9]|1[0-2])$/.test(period)).sort();
+  if (!periods.length) return [];
+  const index = period => Number(period.slice(0, 4)) * 12 + Number(period.slice(-2)) - 1;
+  const first = index(periods[0]), last = index(periods.at(-1));
+  return Array.from({ length: last - first + 1 }, (_, offset) => {
+    const n = first + offset;
+    const period = String(Math.floor(n / 12)).padStart(4, '0') + '-' + String(n % 12 + 1).padStart(2, '0');
+    return byPeriod.get(period) ?? { period, ledgerId: `missing:${period}`, missingLedger: true, coverage: 'unknown', daily: [], monthlySegments: [], monthTotalsExact: { revenueExact: null, quantityExact: null } };
   });
 }
 

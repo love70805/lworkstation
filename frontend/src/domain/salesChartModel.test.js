@@ -106,10 +106,10 @@ it('keeps ten distinct soft colors stable across scope changes and new identitie
   expect(salesStoreColor('店1')).toBe(salesStoreColor(' 店1 '));
 });
 
-it('fills calendar gaps as unknown while retaining the selected end month and exact overview sums', () => {
+it('fills only internal calendar gaps as unknown and retains exact overview sums', () => {
   const a = { ...model([row('甲', '2026-06-01', '10'), row('乙', '2026-06-01', '-3')], '2026-06'), ledgerId: 'J' };
   const b = { ...model([row('甲', '2026-08-01', '0.009')]), ledgerId: 'A' };
-  const range = salesMonthRange([a, b], 3, '2026-08');
+  const range = salesMonthRange([b, a]);
   expect(range.map(item => item.period)).toEqual(['2026-06', '2026-07', '2026-08']);
   expect(range[1]).toMatchObject({ missingLedger: true, coverage: 'unknown', monthTotalsExact: { revenueExact: null } });
   const overview = salesOverviewMonths(range);
