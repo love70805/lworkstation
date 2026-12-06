@@ -86,8 +86,8 @@ function listenToGestures(panel, { zoom, slide, reset, canSlide }) {
   };
 }
 
-export function useTrendWindow({ root, count, capacity = count, monthly = false, pin = -1, chartWindow, onWindowChange }) {
-  const max = Math.min(count, capacity);
+export function useTrendWindow({ root, count, monthly = false, pin = -1, chartWindow, onWindowChange }) {
+  const max = count;
   const min = Math.min(max, monthly ? 1 : 7);
   const { size, start } = visible(chartWindow, count, min, max);
   const currentSize = useRef(size);
@@ -168,7 +168,7 @@ export default function TrendChartWindow({ view, first, last }) {
     {partial && <input type="range" aria-label={unit + '显示范围'} aria-valuetext={range}
       style={{ '--visible-share': (size / count * 100) + '%' }}
       min={0} max={count - size} value={start} step={1} onChange={event => pan(Number(event.target.value))} />}
-    <span>图中 {range} · {size} {monthly ? '个月' : '天'}</span>
+    <span>图中 {range} · {size} {monthly ? '个月' : '天'}{partial && ' · 合计不变'}</span>
     <span className="sales-gesture-hint" title="双指张开放大、捏合缩小。也可按住 Ctrl 上下滑动或滚动滚轮。图表获得焦点时，可用 Ctrl 和加减键缩放，Ctrl + 0 复位。">
       <Touchpad size={15} aria-hidden="true" />
       {partial ? <>双指横移 · <kbd>Ctrl + 0</kbd> 复位</> : <>双指缩放或 <kbd>Ctrl</kbd> + 滚轮</>}

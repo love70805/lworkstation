@@ -15,7 +15,6 @@ import { combinedProfit, withChartProfit, withDetailProfit } from '../domain/sal
 const Exact = Decimal.clone({ precision: 80 });
 const workspaceColors = new Map();
 const empty = [];
-const ranges = [[1, '一个月'], [6, '半年'], [12, '一年']];
 const detailKey = (period, storeKey, productView = 'skc') => JSON.stringify([period.ledgerId, period.date, storeKey, period.storeKeys, storeKey ? productView : null]);
 
 function storeTotals(rows) {
@@ -57,8 +56,6 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const [showQuantity, setShowQuantity] = useState(initial.showQuantity ?? false), [view, setView] = useState(initial.view ?? 'daily');
   const [selection, setSelection] = useState(initial.selection ?? null);
   const [monthMode, setMonthMode] = useState(initial.monthMode ?? 'overview');
-  const [rangeLength, setRangeLength] = useState(ranges.some(([n]) => n === initial.rangeLength) ? initial.rangeLength : 6);
-  const [rangeEnd, setRangeEnd] = useState(initial.rangeEnd ?? null);
   const [chartWindow, setChartWindow] = useState(initial.chartWindow ?? null);
   const [pinnedDate, setPinnedDate] = useState(initial.pinnedDate ?? null);
   if (!workspaceColors.has(workspaceId)) workspaceColors.set(workspaceId, new Map());
@@ -79,13 +76,10 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const data = result?.scope === scope ? result.data : null;
   const salesMonth = useMemo(() => data ? { ...(data.chartMonth ?? buildSalesMonth(data, { store })), ledgerId } : null, [data, store, ledgerId]);
   const daily = view === 'daily';
-  const choices = useMemo(() => {
-    const byPeriod = new Map(ledgers.map(item => [item.period, { ledgerId: item.id, period: item.period }]));
-    if (salesMonth) byPeriod.set(salesMonth.period, { ledgerId, period:salesMonth.period });
-    return [...byPeriod.values()].sort((a,b) => a.period.localeCompare(b.period));
-  }, [ledgers, ledgerId, salesMonth]);
-  const end = choices.some(item => item.period === rangeEnd) ? rangeEnd : salesMonth?.period;
-  const slots = useMemo(() => end ? salesMonthRange(choices, rangeLength, end) : [], [choices, rangeLength, end]);
+  const slots = useMemo(() => salesMonth ? salesMonthRange([
+    ...ledgers.map(item => ({ ledgerId: item.id, period: item.period })),
+    { ledgerId, period: salesMonth.period },
+  ]) : empty, [ledgers, ledgerId, salesMonth?.period]);
   const requestedIds = JSON.stringify(slots.filter(item => !item.missingLedger).map(item => item.ledgerId));
   const monthsScope = JSON.stringify([scope, requestedIds]);
   const monthsResult = useLiveQuery(async () => {
@@ -95,8 +89,14 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     catch (error) { return { scope: monthsScope, error: error.message }; }
   }, [monthsScope]);
   const history = monthsResult?.scope === monthsScope && Array.isArray(monthsResult.data) ? monthsResult.data : empty;
-  const salesRange = useMemo(() => slots.map(slot => slot.missingLedger ? slot : slot.ledgerId === ledgerId ? salesMonth
-    : history.find(item => item.ledgerId === slot.ledgerId && item.period === slot.period)).filter(Boolean), [slots, ledgerId, salesMonth, history]);
+  const salesRange = useMemo(() => {
+    const byId = new Map(history.map(item => [item.ledgerId, item]));
+    byId.set(ledgerId, salesMonth);
+    return slots.map(slot => {
+      const month = slot.missingLedger ? slot : byId.get(slot.ledgerId);
+      return month?.period === slot.period ? month : null;
+    }).filter(Boolean);
+  }, [slots, ledgerId, salesMonth, history]);
   const historyPending = salesRange.length !== slots.length;
   const historyError = historyPending && monthsResult?.scope === monthsScope
     ? monthsResult.error ?? '部分月份的账本已变更，请刷新总览。' : null;
@@ -115,17 +115,14 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   }, [profitScope, Boolean(data)]);
   const profitData = profitResult?.scope === profitScope ? profitResult : null;
   const rangeMonths = useMemo(() => salesRange.map(item => withChartProfit(item, profitData?.byLedger[item.ledgerId])), [salesRange, profitData]);
-  const actualMonths = rangeMonths.filter(item => !item.missingLedger);
+  const actualMonths = useMemo(() => rangeMonths.filter(item => !item.missingLedger), [rangeMonths]);
   const storeNames = [...new Map(actualMonths.flatMap(item => item.monthlySegments ?? []).map(segment => [salesStoreKey(segment.store), segment.store])).values()];
   const visibleStoreKeys = storeNames.map(salesStoreKey).filter(key => !hiddenStores.includes(key));
   const noStores = storeNames.length > 0 && !visibleStoreKeys.length;
   const narrowed = visibleStoreKeys.length < storeNames.length;
   const visibleMonths = useMemo(() => rangeMonths.map(item => filterChartMonth(item, hiddenStores, daily)), [rangeMonths, hiddenStores, daily]);
-  const plottedMonths = useMemo(() => {
-    if (daily) return visibleMonths.slice(Math.max(0, visibleMonths.findIndex(item => !item.missingLedger)));
-    // Keep even leading gaps at their calendar positions in both monthly views.
-    return monthMode === 'overview' ? salesOverviewMonths(visibleMonths) : visibleMonths;
-  }, [visibleMonths, daily, monthMode]);
+  const plottedMonths = useMemo(() => !daily && monthMode === 'overview'
+    ? salesOverviewMonths(visibleMonths) : visibleMonths, [visibleMonths, daily, monthMode]);
   const selectedMonth = salesRange.find(item => item.ledgerId === selection?.ledgerId);
   const detailScope = JSON.stringify([scope, selection]);
   const needCatalog = Boolean(selection && onOpenProduct);
@@ -226,7 +223,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     const row = [...(chartRef.current?.querySelectorAll('[data-skc]') ?? [])].find(el => el.dataset.skc === skc);
     const sort = chartRef.current?.querySelector('.sales-details-controls select[aria-label="排序"]')?.value;
     const restoredLists = sort ? { ...listStates, [listKey]:{ ...listStates[listKey], sort } } : listStates;
-    saveTrendCheckpoint(historyEntry,scope,{ showQuantity,view,selection,monthMode,rangeLength,rangeEnd,chartWindow,pinnedDate,hiddenStores,listStore,listStates:restoredLists,productView,
+    saveTrendCheckpoint(historyEntry,scope,{ showQuantity,view,selection,monthMode,chartWindow,pinnedDate,hiddenStores,listStore,listStates:restoredLists,productView,
       anchor:{ skc,action,top:row?.getBoundingClientRect().top,y:window.scrollY } });
     open(...args);
   }
@@ -242,8 +239,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     });
     return () => cancelAnimationFrame(frame);
   }, [scopedDetail,profitData,catalog,needCatalog]);
-  const knownMonths = visibleMonths.filter(item => !item.missingStore && item.coverage !== 'unknown');
-  const chartAmounts = narrowed ? knownMonths.flatMap(item => item.monthlySegments) : knownMonths.map(item => item.monthTotalsExact);
+  const knownMonths = useMemo(() => visibleMonths.filter(item => !item.missingStore && item.coverage !== 'unknown'), [visibleMonths]);
+  const chartAmounts = useMemo(() => narrowed ? knownMonths.flatMap(item => item.monthlySegments) : knownMonths.map(item => item.monthTotalsExact), [knownMonths, narrowed]);
   const detailAmount = chosenStore ? scopedDetail?.stores.find(item => salesStoreKey(item.store) === chosenStore) : scopedDetail?.totalsExact;
   const selectedBreakdown = chosenStore && detailAmount?.breakdown;
   const verifiedSubset = (productView === 'earning' && selectedBreakdown?.earned > 0) || (productView === 'loss' && selectedBreakdown?.lost > 0);
@@ -254,7 +251,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const metric = showQuantity ? 'quantityExact' : readyForProfit ? 'profitExact' : 'revenueExact';
   const scale = useMemo(() => daily ? salesScale(plottedMonths, metric)
     : salesGroupedScale(plottedMonths, metric, { monthly: true }), [daily, plottedMonths, metric]);
-  const totals = storeTotals(chartAmounts);
+  const totals = useMemo(() => storeTotals(chartAmounts), [chartAmounts]);
   const undated = knownMonths.reduce((sum, item) => sum.plus(item.undatedDispatchQuantity ?? 0), new Exact(0)).toFixed();
   const hasDispatch = selection ? (scopedDetail?.hasDispatch ?? rangeMonths.find(item => item.ledgerId === selection.ledgerId)?.hasDispatch)
     : actualMonths.some(item => item.hasDispatch);
@@ -265,12 +262,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   if (result.error) return <Panel><p role="alert">{result.error}</p></Panel>;
   const missingMonths = slots.filter(item => item.missingLedger).map(item => item.period);
   const unavailable = actualMonths.length - knownMonths.length;
-  const rangeLabel = rangeLength === 1 ? end : slots[0].period + ' 至 ' + end;
-  const sameLedgers = rangeLength > 1 && salesMonthRange(choices, 12, end).slice(0, 6).every(item => item.missingLedger);
+  const rangeLabel = slots.length > 1 ? slots[0].period + ' 至 ' + slots.at(-1).period : slots[0]?.period;
   const modeLabel = readyForProfit ? profitTitle : '销售额';
-  function resetWindow() {
-    setSelection(null); setListStore(null); setChartWindow(null); setPinnedDate(null);
-  }
   const metricPicker = <label>指标<select aria-label="趋势指标" value={showQuantity ? 'units' : 'amount'}
     onChange={event => setShowQuantity(event.target.value === 'units')}>
     <option value="amount">{modeLabel}</option><option value="units">销量</option>
@@ -280,33 +273,30 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       <h2>销售与利润趋势</h2>
       {selection ? <div className="sales-range-fields is-detail">{metricPicker}</div> : <span>{scopeLabel}</span>}
     </header>
-    <div className="sales-range-fields">
-      {onStoreChange && <label htmlFor={storeId}>店铺<select id={storeId} aria-label="每日销售店铺" value={store} disabled={changing}
-        onChange={event => void changeStore(event.target.value)}><option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}</select></label>}
-      {!selection && <>
-        <label>时间范围<select aria-label="月份范围" value={rangeLength} onChange={event => { setRangeLength(Number(event.target.value)); resetWindow(); }}>
-          {ranges.map(([count, label]) => <option key={count} value={count}>{label}</option>)}
-        </select></label>
-        <label>截止月份<select aria-label="截止月份" value={end} onChange={event => { setRangeEnd(event.target.value); resetWindow(); }}>
-          {choices.map(item => <option key={item.ledgerId} value={item.period}>{item.period}</option>)}
-        </select></label>
-        <label>汇总方式<select aria-label="趋势周期" value={view} onChange={event => { setView(event.target.value); setChartWindow(null); }}>
-          <option value="daily">按日</option><option value="monthly">按月</option>
-        </select></label>
-        {metricPicker}
-        {!daily && <label>图表<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartWindow(null); }}>
-          <option value="overview">月度总览</option><option value="comparison">店铺对比</option>
-        </select></label>}
-      </>}
-    </div>
-    {changing && <p role="status">正在切换店铺…</p>}{storeError && <p role="alert">{storeError}</p>}
-    {!selection && <p className="sales-range-coverage" aria-live="polite">
-      <span>{rangeLabel}</span>
-      {!historyPending && <span title={missingMonths.join('、')}>已导入 {actualMonths.length} 个月{missingMonths.length > 0 && ' · 未导入 ' + missingMonths.length + ' 个月'}</span>}
-      {!historyPending && sameLedgers && <span>更早的半年没有账本，半年和一年合计相同。</span>}
-      {!historyPending && daily && plottedMonths.some(item => item.missingLedger) && <span>日图跳过未导入的月份。</span>}
+    {(!selection || onStoreChange) && <div className="sales-trend-controls">
+      {!selection && <p className="sales-range-coverage" aria-live="polite">
+        <span>全部已导入月份 · {slots.length - missingMonths.length} 个月</span>
+        <strong>{rangeLabel}</strong>
+      </p>}
+      <div className="sales-range-fields">
+        {onStoreChange && <label htmlFor={storeId}>店铺<select id={storeId} aria-label="每日销售店铺" value={store} disabled={changing}
+          onChange={event => void changeStore(event.target.value)}><option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}</select></label>}
+        {!selection && <>
+          <label>汇总方式<select aria-label="趋势周期" value={view} onChange={event => { setView(event.target.value); setChartWindow(null); }}>
+            <option value="daily">按日</option><option value="monthly">按月</option>
+          </select></label>
+          {metricPicker}
+          {!daily && <label>图表<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartWindow(null); }}>
+            <option value="overview">月度总览</option><option value="comparison">店铺对比</option>
+          </select></label>}
+        </>}
+      </div>
+    </div>}
+    {!selection && missingMonths.length > 0 && <p className="sales-profit-caption" title={missingMonths.join('、')}>
+      期间有 {missingMonths.length} 个月未导入，{daily ? '日图已跳过' : '月图保留空位'}，不计入合计。
     </p>}
-    {historyPending ? (historyError ? <p role="alert">{historyError}</p> : <p role="status">正在读取所选月份…</p>) : <>
+    {changing && <p role="status">正在切换店铺…</p>}{storeError && <p role="alert">{storeError}</p>}
+    {historyPending ? (historyError ? <p role="alert">{historyError}</p> : <p role="status">正在读取已导入月份…</p>) : <>
       {profitData && Object.keys(profitData.errors).length > 0 && <p className="sales-profit-caption" role="status">利润读取提示 · {Object.values(profitData.errors)[0]}</p>}
       {!selection && !noStores && <>
         <div className="sales-month-totals">

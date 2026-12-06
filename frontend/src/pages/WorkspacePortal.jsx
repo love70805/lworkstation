@@ -24,6 +24,7 @@ import { Button, Panel, PageHeader } from "../components/UI";
 import { db, getActiveMemberContext, getWorkspaceOperationalSummary } from "../data/database";
 import { describeAuditEvent } from "../domain/auditEvents";
 import { buildWorkspaceTaskItems } from "../lib/workspaceTasks";
+import MonthlyCostDetails from '../components/MonthlyCostDetails';
 import WorkspaceCostObservation from '../components/WorkspaceCostObservation';
 import { useWorkspaceLedgerScope } from '../lib/useWorkspaceLedgerScope';
 import SalesAnalytics from './SalesAnalytics';
@@ -222,7 +223,7 @@ export default function WorkspacePortal() {
             </Panel>}
           </section>
 
-          <WorkspaceCostObservation refresh={refresh} navigate={navigate} scope={ledgerScope.ready ? ledgerScope.context : null} />
+          <MonthlyCostDetails refresh={refresh} navigate={navigate} scope={ledgerScope.ready ? ledgerScope.context : null} />
 
           <details className="activity-panel dashboard-widget workspace-disclosure">
             <summary><span><History size={17} />最近活动</span><span className="widget-count">{recentActivities.length} 条</span></summary>
@@ -249,6 +250,7 @@ export default function WorkspacePortal() {
             </> : <div className="task-empty"><CircleDollarSign size={20} /><span>当前没有待办事项。</span></div>}
           </Panel>
 
+          <WorkspaceCostObservation refresh={refresh} navigate={navigate} />
 
           <Panel className="quick-panel dashboard-widget">
             <div className="panel-header">
