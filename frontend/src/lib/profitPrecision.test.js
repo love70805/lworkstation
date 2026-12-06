@@ -43,21 +43,21 @@ describe("ERP precision from evidence to ledger exits", () => {
     expect(resolveFormalCostDecision({ platformSku: "SKU", erpCost: { unitCost: unitPrice, resolutionStatus: "resolved" } }).eligibleForExactProfit).toBe(unitPrice >= 0.0001);
   });
 
-  it.each([[0.003, 2, 0.006, 0.012], [0.009, 1, 0.009, 0.018], [0.0001, 1, 0.0001, 0.0002]])("accumulates untruncated %s × %s", (cost, qty, raw, total) => {
+  it.each([[0.003, 2], [0.009, 1], [0.0001, 1]])("keeps a valid sub-cent unit %s applicable at zero for %s items", (cost, qty) => {
     const rows = [line(cost, qty), line(cost, qty)];
-    expect(rows[0]).toMatchObject({ unitCost: cost, purchaseCost: raw, profit: -raw });
-    expect(summarizeProfitRows(rows)).toMatchObject({ purchaseCosts: total, matchedProfit: total ? -total : 0 });
+    expect(rows[0]).toMatchObject({ unitCost: 0, purchaseCost: 0, profit: 0, finalizable: true });
+    expect(summarizeProfitRows(rows)).toMatchObject({ purchaseCosts: 0, matchedProfit: 0 });
   });
 
-  it("preserves ten decimal places and large repeated sums", () => {
+  it("preserves fractional quantities and large repeated sums", () => {
     const row = line(1.2345, 1.234567);
-    expect(row.purchaseCost).toBe(1.5240729615);
-    expect(row.profit).toBe(-1.5240729615);
-    expect(summarizeProfitRows(Array.from({ length: 10000 }, () => row))).toMatchObject({ purchaseCosts: 15240.729615, matchedProfit: -15240.729615 });
+    expect(row.purchaseCost).toBe(1.51851741);
+    expect(row.profit).toBe(-1.51851741);
+    expect(summarizeProfitRows(Array.from({ length: 10000 }, () => row))).toMatchObject({ purchaseCosts: 15185.1741, matchedProfit: -15185.1741 });
   });
 
   it("does not accumulate group or filtered summaries into ledger totals", () => {
-    const rows = [line(0.003, 2, 1, "A"), { ...line(0.003, 2, 1, "B"), groupSkc: "OTHER" }];
+    const rows = [line(0.0149, 0.6, 1, "A"), { ...line(0.0149, 0.6, 1, "B"), groupSkc: "OTHER" }];
     const before = summarizeProfitRows(rows);
     groupProfitRowsBySkc(rows);
     const filtered = filterProfitRows(rows, { query: "A", storeFilter: "all", supplierSelection: null, missingOnly: false });
@@ -68,7 +68,7 @@ describe("ERP precision from evidence to ledger exits", () => {
   });
 
   it("preserves sub-cent profits when adding 1.2301-cost lines", () => {
-    const rows = [line(1.2301, 1, 2), line(1.2301, 1, 2)];
+    const rows = [line(1.2301, 1, 1.9999), line(1.2301, 1, 1.9999)];
     expect(rows[0].profit).toBe(0.7699);
     expect(summarizeProfitRows(rows).matchedProfit).toBe(1.5398);
   });
@@ -99,7 +99,7 @@ describe("ERP precision from evidence to ledger exits", () => {
     expect(formatProfitAmount(-0.006)).toBe("¥-0.006");
     expect(formatProfitAmount(-1.239)).toBe("¥-1.239");
     expect(formatErpUnitCost(0.0097)).toBe("¥0.0097");
-    const rows = [line(0.003, 2), line(0.003, 2)];
+    const rows = [line(0.0149, 0.6), line(0.0149, 0.6)];
     const exported = buildProfitExportRows(rows, { status: "ready" }, summarizeProfitRows(rows));
     expect(exported[0]["总件数*成本"]).toBe(0.006);
     expect(exported[0].利润).toBe(-0.006);
@@ -120,7 +120,7 @@ describe("ERP precision from evidence to ledger exits", () => {
   });
 
   it("uses the same single-order presentation in legacy profit exports while preserving complete evidence and amounts", () => {
-    const rows = [{ ...line(0.003, 2), orderNumber: "OLDER / NEWER", costPurchaseRecords: [
+    const rows = [{ platformSku: "SKU", qty: 2, revenue: 0, unitCost: 0.003, purchaseCost: 0.006, profit: -0.006, costSource: "erp", orderNumber: "OLDER / NEWER", costPurchaseRecords: [
       { recordId: "NEW", purchaseDate: "2026-08-30", purchaseOrderNo: "00000000000000000123", quantity: 2, unitPrice: 0.003 },
       { recordId: "OLD", purchaseDate: "2026-08-29", order1688: "123456789012345678901234", quantity: 3, unitPrice: 0.003 },
     ] }, { ...line(0, 1, 2, "MANUAL"), costSource: "manual_override", costPurchaseRecords: [], orderNumber: "STALE-ERP" }];

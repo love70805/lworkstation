@@ -43,6 +43,7 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 it('replaces daily stacks with a store pie, retains SKC details and preserves horizontal position while paging the page list', async () => {
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
   await act(async () => container.querySelector('.sales-daily-bar').click());
+  await act(async () => find('查看明细').click());
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(0);
   expect(container.querySelectorAll('.sales-store-pie [role="button"]')).toHaveLength(2);
   expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
@@ -66,6 +67,7 @@ it('replaces daily stacks with a store pie, retains SKC details and preserves ho
 });
 it('search changes reset pagination without destroying the input element', async () => {
   await act(async () => container.querySelector('.sales-daily-bar').click());
+  await act(async () => find('查看明细').click());
   await act(async () => container.querySelector('.sales-store-entry').click());
   await act(async () => find('查看商品明细').click());
   await act(async () => find('下一页').click());
@@ -80,7 +82,7 @@ it('search changes reset pagination without destroying the input element', async
 
 it('opens the only visible store from the daily chart and restores the legend on return', async () => {
   expect(container.textContent).not.toContain('对比月份');
-  expect(container.querySelector('[aria-label="趋势周期"] [aria-pressed="true"]').textContent).toBe('按日');
+  expect(container.querySelector('[aria-label="趋势周期"]').value).toBe('daily');
   expect(mock.read).toHaveBeenCalledTimes(1);
   expect(mock.read.mock.calls[0][0].ledgerId).toBe('L');
   const segments = [...container.querySelector('.sales-daily-bar').querySelectorAll('.sales-stack-segment')];
@@ -91,10 +93,12 @@ it('opens the only visible store from the daily chart and restores the legend on
   await act(async () => legend.click());
   expect(legend.getAttribute('aria-pressed')).toBe('false');
   expect(container.querySelectorAll('.sales-stack-segment')).toHaveLength(1);
-  expect(container.querySelector('.sales-month-totals').textContent).toContain('所选店铺合计 · 销售原额 ¥130 · 销量 13 件');
+  const summary = container.querySelector('.sales-month-totals');
+  expect([...summary.querySelectorAll('.sales-totals-line > span')].map(item => item.textContent)).toEqual(['所选店铺合计 · 销售原额 ¥130', '销量 13 件']);
   const visibleStore = container.querySelector('.sales-store-legend [aria-pressed="true"]').textContent;
   expect(visibleStore).toBe('乙');
   await act(async () => container.querySelector('.sales-daily-bar').click());
+  await act(async () => find('查看明细').click());
   expect(container.querySelector('.sales-details-heading h3').textContent).toContain(visibleStore + ' 商品明细');
   expect(container.querySelectorAll('tbody .sales-product-entry')).toHaveLength(5);
   expect(container.querySelectorAll('.sales-detail-path button')).toHaveLength(1);
@@ -123,10 +127,11 @@ it('hover and keyboard focus keep chart and details DOM stable without extra dat
   await act(async () => next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(container.querySelector('.sales-day-tooltip')).toBeNull();
   await act(async () => bar.click());
+  await act(async () => find('查看明细').click());
   const table = container.querySelector('.sales-day-table'), input = container.querySelector('input');
   table.scrollLeft = 50;
   await act(async () => Simulate.scroll(table));
-  await act(async () => find('销量').click());
+  await choose(container.querySelector('[aria-label="趋势指标"]'), 'units');
   expect(container.querySelector('.sales-day-table')).toBe(table);
   expect(container.querySelector('input')).toBe(input);
   expect(table.scrollLeft).toBe(50);

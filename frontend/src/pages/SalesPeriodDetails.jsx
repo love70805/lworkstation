@@ -1,24 +1,27 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
-import { ArrowLeft, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, X } from 'lucide-react';
 import { Button } from '../components/UI';
 import { salesStoreColor, salesStoreKey } from '../domain/salesChartModel';
 import { revealListStart } from '../lib/pageListScroll';
 import { combinedProfit, skuProfitBreakdown } from '../domain/salesProfitAnalysis';
-import { amountText, sumCostAmounts } from '../domain/profitAmounts';
+import { amountText, groupedAmount, sumCostAmounts } from '../domain/profitAmounts';
 import ProfitableSkcs from './ProfitableSkcs';
 
 const Exact = Decimal.clone({ precision: 80 });
 const PAGE_SIZE = 5;
 const EMPTY_STATE = { query: '', page: 0, scrollLeft: 0, lossOnly: false };
 export const showSalesValue = value => value == null ? '待查' : amountText(value);
+export const groupedSalesValue = value => value == null ? '待查' : groupedAmount(value);
 const pair = totals => `销售原额 ${totals?.revenueExact == null ? '待查' : `¥${new Exact(totals.revenueExact).toFixed()}`} · 销量 ${totals?.quantityExact == null ? '待查' : `${new Exact(totals.quantityExact).toFixed()} 件`}`;
 const tieKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 const loss = row => row.profitExact != null && new Exact(row.profitExact).lt(0);
 const money = amount => amount == null ? '待核' : '¥' + showSalesValue(amount);
-export function DispatchSummary({ totals, undated }) {
+export function DispatchSummary({ totals, undated, multiple = false, grouped = false }) {
   const sales = totals?.dispatchAmountExact == null ? totals?.profitExact : totals.salesProfitExact;
-  return <div className="sales-dispatch-summary"><span>销售商品利润 <b>{money(sales)}</b></span><span>代发仓储节省 <b>{money(totals?.dispatchAmountExact ?? 0)}</b> · {totals?.dispatchQuantityExact ?? 0} 件</span>{Number(undated) > 0 && <small>本月 {undated} 件缺登记日期，仅计入月度合计。</small>}</div>;
+  const amount = v => grouped && v != null ? '¥' + groupedSalesValue(v) : money(v);
+  const quantity = totals?.dispatchQuantityExact ?? 0;
+  return <div className="sales-dispatch-summary"><span>销售商品利润 <b>{amount(sales)}</b></span><span>代发仓储节省 <b>{amount(totals?.dispatchAmountExact ?? 0)}</b> · {grouped ? groupedSalesValue(quantity) : quantity} 件</span>{Number(undated) > 0 && <small>{multiple ? '期间' : '本月'} {undated} 件缺登记日期，仅计入月度合计。</small>}</div>;
 }
 const productViews = { skc: '全部商品（按 SKC）', sku: '全部 SKU', earning: '盈利 SKU', loss: '亏损 SKU', pending: '成本待核 SKU' };
 function valueTotal(rows, metric) {
@@ -117,7 +120,7 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
   </aside>;
 }
 
-export default function SalesPeriodDetails({ selection, data, error, metric, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, position, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
+export default function SalesPeriodDetails({ selection, data, error, metric, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
   const { date, period } = selection;
   const label = date || period;
   const headingRef = useRef(null), sectionRef = useRef(null);
@@ -146,11 +149,9 @@ export default function SalesPeriodDetails({ selection, data, error, metric, cho
         {onTrend ? <button type="button" className="sales-trend-shortcut" onClick={onTrend} aria-label="直接返回趋势">趋势</button> : null}
       </nav>
       <div className="sales-period-navigation">
-        <Button title={date ? '上一日' : '上一月'} aria-label={date ? '上一日' : '上一月'} disabled={position <= 0} onClick={() => switchPeriod(periods[position - 1])}><ChevronLeft size={16} /></Button>
         <select aria-label={date ? '选择日期' : '选择月份'} value={label} onChange={event => switchPeriod(periods.find(item => (item.date || item.period) === event.target.value))}>
-          {periods.map(item => <option key={item.date || item.period}>{item.date || item.period}</option>)}
+          {periods.map(item => <option key={item.date || item.period} value={item.date || item.period}>{item.date || item.period}{item.ledgerId.startsWith('missing:') && ' · 未导入'}</option>)}
         </select>
-        <Button title={date ? '下一日' : '下一月'} aria-label={date ? '下一日' : '下一月'} disabled={position < 0 || position >= periods.length - 1} onClick={() => switchPeriod(periods[position + 1])}><ChevronRight size={16} /></Button>
       </div>
     </div>
     <div className="sales-details-heading"><div>

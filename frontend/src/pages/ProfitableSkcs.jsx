@@ -29,7 +29,7 @@ function SkcEntry({ item, productId, onOpenProduct, onOpenProfit, hasDispatch, e
     </button>
     {expanded && <div className="sales-skc-expanded"><dl>
       {hasDispatch && <><div><dt>销售商品利润</dt><dd>¥{amount(item.salesProfit)}</dd></div><div><dt>代发节省</dt><dd>{item.dispatchQuantity} 件 · ¥{amount(item.dispatch)}</dd></div></>}
-      {item.minUnit != null && <div><dt>单件成本</dt><dd title={item.minUnit === item.maxUnit ? item.minUnit : item.minUnit + '–' + item.maxUnit}>¥{amount(item.minUnit)}{item.minUnit !== item.maxUnit && '–' + amount(item.maxUnit)}</dd></div>}
+      {item.minUnit != null && <div><dt>单件成本</dt><dd>¥{amount(item.minUnit,2)}{item.minUnit !== item.maxUnit && '–' + amount(item.maxUnit,2)}</dd></div>}
       <div><dt>采购成本</dt><dd title={item.purchase}>¥{amount(item.purchase)}</dd></div>
     </dl>
       {onOpenProfit && <button className="inline-link" type="button" data-trend-action="profit" aria-label={'查看 ' + item.skc + ' 的月度利润明细'} onClick={() => onOpenProfit(item.skc,item.stores)}>查看月度利润明细 ›</button>}

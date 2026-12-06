@@ -1,13 +1,17 @@
 {
   "product": "Lworkstation",
-  "version": "2.2.7",
+  "version": "2.2.8",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/profit-precision-2-2-7",
+  "integrationBranch": "codex/trend-cost-2-2-8",
   "requiredCommits": [
     {
-      "module": "release-2.2.6",
-      "commit": "b6daef9b52cb1bbdf4de049d6a8ea4c2cf1a20dc"
+      "module": "release-2.2.7",
+      "commit": "28d5c428e8ccc27da3b6fdacc7f600388e188199"
+    },
+    {
+      "module": "trend-and-cost-preview",
+      "commit": "c2576434e3cd316bc7eb70f9f3d07cb4d1b6a708"
     }
   ]
 }

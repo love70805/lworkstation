@@ -86,7 +86,12 @@ function render(state) {
     const button = actions.find((entry) => entry.dataset.updateAction === name);
     if (button) { button.hidden = false; button.disabled = disabled(name); }
   });
-  if (["idle", "current"].includes(update.status)) show("check");
+  const recheck = ["available", "canceled"].includes(update.status)
+    || (update.status === "error" && update.retryAction === "download");
+  if (recheck || ["idle", "current"].includes(update.status)) {
+    actions.find(entry => entry.dataset.updateAction === "check").textContent = recheck ? "重新检查" : "检查更新";
+    show("check");
+  }
   if (update.status === "available") show("download");
   if (update.status === "downloading") show("cancel");
   if (update.status === "canceled") show("retry");

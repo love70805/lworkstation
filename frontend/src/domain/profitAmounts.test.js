@@ -10,7 +10,7 @@ import { buildSalesProfitAnalysis, combinedProfit, withDetailProfit } from './sa
 import { aggregatePeriodSalesDetails } from './salesPeriodDetails';
 
 it.each([
-  ['weighted', '4.1375', '10.34375', '18.03047', '19.46557'],
+  ['weighted', '4.13', '10.325', '18.04922', '19.48432'],
   ['historical_lowest', '4.13', '10.325', '18.04922', '19.48432'],
 ])('keeps fractional quantities, fees, deductions and net profits reversible in %s', (accountingMode, unit, cost, profit, net) => {
   const sale = { store: '甲', platformSku: 'SKU', platformSkc: 'SKC', quantity: 2.5, amountExact: '30.15897' };
@@ -47,7 +47,7 @@ it('reconciles thirds to the cent across SKUs, page projections and the Excel fi
     const purchase = { recordId:'P', quantity:3, unitPrice:amount/3, totalPrice:amount, amountBasis:'purchase_total' };
     return {id:'C'+i, ...salesRows[i], unitCost:amount/3, resolutionStatus:'resolved', selectedRecordIds:['P'], purchaseRecords:[purchase]};
   });
-  for (const [accountingMode, cost, profit] of [['weighted','1','3'],['historical_lowest','0.99','3.01']]) {
+  for (const [accountingMode, cost, profit] of [['weighted','0.99','3.01'],['historical_lowest','0.99','3.01']]) {
     const input = {ledger:{accountingMode,warehouseRate:0}, salesRows, erpCosts, approvals:[]};
     const products = buildReportProducts(input);
     const preview = buildReportProducts({...input, erpCosts:erpCosts.map(row => profitCostFields(row, null))});
@@ -56,13 +56,13 @@ it('reconciles thirds to the cent across SKUs, page projections and the Excel fi
     expect(summarizeProfitRows(preview.map(legacyReportLine)).exactTotals).toMatchObject({purchaseCost:cost,profit});
     const result = buildProfitReportWorkbook({report:{accountingMode, ledgerPeriod:'2026-10',kind:'pre_deduction',totalsExact:totals},products});
     const sheet = XLSX.read(result.bytes,{type:'array'}).Sheets['甲'];
-    expect(sheet.G2.v).toBe(accountingMode === 'weighted' ? 1 / 3 : 0.33);
+    expect(sheet.G2.v).toBe(0.33);
     expect(sheet.H2).toMatchObject({v:sheet.G2.v, f:'D2*G2'});
     expect(sheet.J2.v).toBeCloseTo(2 - sheet.H2.v, 14);
     expect(groupProfitRowsBySkc(preview.map(legacyReportLine))[0]).toMatchObject({ profitExact:profit, purchaseCostExact:cost });
     expect(sheet.H4.v).toBe(Number(cost));
     expect(sheet.J4.v).toBe(Number(profit));
-    if (accountingMode === 'weighted') expect(sheet.G2.f).toBe('1/3');
+    expect(sheet.G2.f).toBeUndefined();
     const dated = salesRows.map((row, i) => ({ ...row, sourceAddedDate: '2026-10-0' + (i + 1) }));
     const analysis = buildSalesProfitAnalysis({
       ledger: { ...input.ledger, period: '2026-10' }, identities: dated, rows: dated, groups: groupReportSales(dated),

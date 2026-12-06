@@ -10,7 +10,6 @@ import { buildWorkspaceOperationalSummary } from "../domain/workspaceSummary";
 const mocks = vi.hoisted(() => ({ portal: null, scope: null, month: null }));
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: (_, deps) => deps.length === 2 ? mocks.month : mocks.portal }));
 vi.mock("../components/AppShell", () => ({ default: ({ children }) => <main>{children}</main> }));
-vi.mock("../components/WorkspaceLedgerControls", () => ({ default: ({ children }) => <section>{children}</section> }));
 vi.mock("./SalesAnalytics", () => ({ default: () => null }));
 vi.mock("../lib/useWorkspaceLedgerScope", () => ({ useWorkspaceLedgerScope: () => mocks.scope ?? ({ ready: true, context: { selected: null, query: "" }, retry: vi.fn() }) }));
 vi.mock("../data/database", () => ({ db: {}, getActiveMemberContext: vi.fn(), getSelectionReferenceSnapshot: vi.fn(), getWorkspaceOperationalSummary: vi.fn() }));
@@ -60,6 +59,8 @@ it('keeps the selected month even when an older one was recalculated last, witho
   };
   mocks.month = {source:nov,refresh:0,ledger:{...nov,currentResult:{profit:14.25,label:'未扣款利润'}}};
   await select(nov);
+  expect(container.querySelector('.workspace-ledger-controls')).toBeNull();
+  expect(container.textContent).toContain('店铺 甲店');
   expect(metrics()).toContain('2026-11 销售额');
   expect(metrics()).toContain('50.00');
   expect(metrics()).toContain('14.25');

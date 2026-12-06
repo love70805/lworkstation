@@ -15,6 +15,26 @@ import { packProfitSearch, unpackProfitSearch } from '../domain/profitPageProjec
 import { readLedgerScopeRows } from './repositories/ledgerReadCache';
 import { readSalesProfitAnalysis } from './repositories/salesProfitAnalysisRepository';
 import { readWorkspaceSalesMonths } from './repositories/salesAnalyticsRepository';
+import { readObservationEvidence, readWorkspaceCostObservation } from './repositories/workspaceCostObservation';
+
+it('reads current prices per store, shows source originals on demand and refuses stale ERP evidence', async () => {
+  const scope = {workspaceId:'W', ledgerId:'L'};
+  await db.salesRows.add({...scope, store:'乙', platformSkc:'SKC',platformSku:'SKU',quantity:3,amount:40,penalty:0});
+  await saveManualCostOverride({...scope,store:'乙',platformSku:'SKU',unitCost:4.239,reason:'已复核'});
+  const view = await readWorkspaceCostObservation(scope);
+  const [erp,manual] = ['甲','乙'].map(store => view.rows.find(row => row.store===store));
+  expect(erp.unitCostExact).toBe('9');
+  expect(manual).toMatchObject({unitCostExact:'4.23',purchaseCostExact:'12.69'});
+  expect(await readObservationEvidence(view,erp)).toMatchObject({raw:'9',warehouseSku:'WH'});
+  expect(await readObservationEvidence(view,manual)).toMatchObject({raw:4.239,reason:'已复核'});
+  await toggleAccountingMode('W');
+  await expect(readObservationEvidence(view,erp)).rejects.toThrow('已变化');
+  const filtered = await readWorkspaceCostObservation({...scope,store:'乙'});
+  expect(filtered.rows).toHaveLength(1);
+  expect(filtered.rows[0]).toMatchObject({unitCostExact:'2',purchaseCostExact:'6',costSource:'erp'});
+  expect(await readObservationEvidence(filtered,filtered.rows[0])).toMatchObject({raw:'2'});
+  await expect(readWorkspaceCostObservation({...scope,workspaceId:'other'})).rejects.toThrow('工作区');
+});
 
 it('invalidates only the owners of edited, moved and removed monthly sales', async () => {
   for (const [id, period] of [['SEP','2026-09'], ['OCT','2026-10']]) {
@@ -52,9 +72,10 @@ it('invalidates only the owners of edited, moved and removed monthly sales', asy
   } finally { db.salesRows.hook('reading').unsubscribe(track); }
 });
 
-it('reuses unchanged monthly profit and rechecks prices, fees and the active workspace', async () => {
-  const options={workspaceId:'W',ledgerId:'L',daily:false};
+it.each([true, false])('reuses unchanged trend profit and rechecks prices, fees and the active workspace (daily=%s)', async daily => {
+  const options={workspaceId:'W',ledgerId:'L',daily};
   const initial=await readSalesProfitAnalysis(options);
+  expect(await readSalesProfitAnalysis({...options,daily:!daily}, initial)).not.toBe(initial);
   await db.ledgers.add({id:'OTHER',workspaceId:'W',period:'2026-09'});
   await db.salesRows.add({ledgerId:'OTHER',workspaceId:'W',platformSku:'SKU',store:'甲',quantity:1,amount:8});
   expect(await readSalesProfitAnalysis(options, initial)).toBe(initial);
@@ -237,7 +258,7 @@ it('reconciles daily profit with the monthly profit page after manual, mode and 
   try {
     await check('20.6');
     const manual = await saveManualCostOverride({ ...manualScope, unitCost: '3.1234' });
-    await check('32.3532');
+    await check('32.36');
     await toggleAccountingMode('W');
     await check('34.6');
     await updateLedgerWarehouseRate('L', 1.25);
@@ -309,7 +330,7 @@ it('uses one manual approval through both editors, cost selection, report export
 it('carries a lone legacy lowest-mode approval into both calculations and honors a linked revocation in its original scope', async () => {
   const saved = await saveManualCostOverride({ ...manualScope, unitCost: 0.0000002 });
   await db.costApprovals.update(saved.id, { accountingMode: 'historical_lowest' });
-  await currentPrice('0.0000002', 'manual_override');
+  await currentPrice('0', 'manual_override');
   await db.costApprovals.put({ ...saved, id: 'OTHER-STORE-REVOCATION', status: 'revoked', accountingMode: 'historical_lowest',
     sourceApprovalId: saved.id, referenceCost: { ...saved.referenceCost, store: '乙' } });
   await toggleAccountingMode('W');

@@ -5,35 +5,43 @@ import { getActiveMemberContext, listLedgerSummaries } from '../data/database';
 import { readLedgerScopeRows } from '../data/repositories/ledgerReadCache';
 import { workspaceLedgerQuery } from './workspaceNavigation';
 
-export function useWorkspaceLedgerScope() {
+export function useWorkspaceLedgerScope(listedLedgers) {
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const [revision, setRevision] = useState(0);
+  const [changing, setChanging] = useState(false);
   const generation = useRef(0);
   const pendingSelection = useRef(null);
-  useEffect(() => { generation.current++; pendingSelection.current = null; }, [search]);
+  useEffect(() => {
+    generation.current++;
+    pendingSelection.current = null;
+    setChanging(false);
+  }, [search]);
   useEffect(() => () => { generation.current++; }, []);
   const result = useLiveQuery(async () => {
+    // The ledger page supplies its live list. Leave the URL alone until it arrives.
+    if (listedLedgers === null) return null;
     try {
       const member = await getActiveMemberContext();
-      const ledgers = (await listLedgerSummaries()).filter(item => item.workspaceId === member.workspaceId);
+      const ledgers = (listedLedgers ?? await listLedgerSummaries()).filter(item => item.workspaceId === member.workspaceId);
       const requestedId = new URLSearchParams(search).get('ledger');
       const requested = ledgers.find(item => item.id === requestedId);
-      if (requestedId && !requested) return { search, workspaceId: member.workspaceId, ledgers, error: '指定账本不存在或不属于当前工作区，请重新选择账本。' };
+      if (requestedId && !requested) return { search, listedLedgers, workspaceId: member.workspaceId, ledgers, error: '指定账本不存在或不属于当前工作区，请重新选择账本。' };
       const selected = requested || ledgers[0] || null;
       const rows = selected ? await readLedgerScopeRows(member.workspaceId, selected.id) : [];
       if ((await getActiveMemberContext()).workspaceId !== member.workspaceId) return null;
       const query = selected ? workspaceLedgerQuery(selected.id, search, rows, Boolean(requested), { workspaceId: member.workspaceId }) : new URLSearchParams();
-      return { search, workspaceId: member.workspaceId, ledgers, selected, stores: [...new Set(rows.map(row => row.store).filter(Boolean))].sort(), store: query.get('store') || 'all', query: query.toString() };
-    } catch (error) { return { search, error: error.message }; }
-  }, [search, revision], null);
-  const ready = result?.search === search;
+      return { search, listedLedgers, workspaceId: member.workspaceId, ledgers, selected, stores: [...new Set(rows.map(row => row.store).filter(Boolean))].sort(), store: query.get('store') || 'all', query: query.toString() };
+    } catch (error) { return { search, listedLedgers, error: error.message }; }
+  }, [search, revision, listedLedgers], null);
+  const ready = result?.search === search && result?.listedLedgers === listedLedgers;
   useEffect(() => {
     if (ready && !result.error && result.query !== search) setParams(result.query, { replace: true });
   }, [ready, result, search, setParams]);
   async function change(field, value) {
     if (!ready || result.error) return;
     const token = ++generation.current;
+    setChanging(true);
     if (pendingSelection.current?.search !== search) pendingSelection.current = { search, params: new URLSearchParams(result.query) };
     pendingSelection.current.params.set(field, value);
     try {
@@ -49,13 +57,20 @@ export function useWorkspaceLedgerScope() {
         next = workspaceLedgerQuery(targetId, next, rows, true, { workspaceId: result.workspaceId });
       }
       const member = await getActiveMemberContext();
-      if (token !== generation.current || member.workspaceId !== result.workspaceId) return;
+      if (token !== generation.current) return;
+      if (member.workspaceId !== result.workspaceId || next.toString() === search) {
+        pendingSelection.current = null;
+        setChanging(false);
+        return;
+      }
+      // Keep the overview unavailable until the router commits the new scope.
       setParams(next);
     } catch (error) {
       if (token !== generation.current) return;
       pendingSelection.current = null;
+      setChanging(false);
       throw error;
     }
   }
-  return { ready, context: ready ? result : null, change, retry: () => setRevision(value => value + 1) };
+  return { ready, changing, context: ready ? result : null, change, retry: () => setRevision(value => value + 1) };
 }

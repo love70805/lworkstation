@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(), remove: vi.fn(), notify: vi.fn(),
   ledgers: [{ id: "L", period: "2026-08", status: "locked", summary: {} }],
 }));
+vi.mock('../lib/useWorkspaceLedgerScope', () => ({ useWorkspaceLedgerScope: () => ({ ready: false }) }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ search: '' }) }));
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => ({ items: mocks.ledgers }) }));
 vi.mock("../components/AppShell", () => ({ default: ({ children }) => <div>{children}</div> }));

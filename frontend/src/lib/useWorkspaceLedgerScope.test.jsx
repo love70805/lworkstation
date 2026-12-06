@@ -8,22 +8,22 @@ import { useWorkspaceLedgerScope } from './useWorkspaceLedgerScope';
 import WorkspaceLedgerControls from '../components/WorkspaceLedgerControls';
 import { buildProfitQuery, filterProfitRowsByScope, readProfitFilter } from './profitFilter';
 
-const mocks = vi.hoisted(() => ({ member: vi.fn(), ledgers: vi.fn(), rows: vi.fn(), error: vi.fn(), targetRows: [] }));
+const mocks = vi.hoisted(() => ({ member: vi.fn(), ledgers: vi.fn(), rows: vi.fn(), error: vi.fn(), home: vi.fn(), targetRows: [] }));
 vi.mock('../data/database', () => ({ getActiveMemberContext: mocks.member, listLedgerSummaries: mocks.ledgers }));
 vi.mock('../data/repositories/ledgerReadCache', () => ({ readLedgerScopeRows: mocks.rows }));
 
 function Harness() {
   const scope = useWorkspaceLedgerScope(), { search } = useLocation(), params = new URLSearchParams(search);
   const filter = readProfitFilter(params, params.get('ledger'), { workspaceId: 'W' });
-  return <><WorkspaceLedgerControls scope={scope} onError={mocks.error} /><output data-search={search} data-scope-error={filter.supplierScopeError}>{JSON.stringify(filterProfitRowsByScope(mocks.targetRows, filter))}</output></>;
+  return <><WorkspaceLedgerControls scope={scope} onError={mocks.error} onOpenHome={mocks.home} /><output data-search={search} data-scope-error={filter.supplierScopeError}>{JSON.stringify(filterProfitRowsByScope(mocks.targetRows, filter))}</output></>;
 }
 let root, host;
 async function waitForReady() {
   for (let attempt = 0; attempt < 50; attempt++) {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    if (host.querySelector('select[name="首页核算月份"]')) return;
+    if (host.querySelector('select[name="核算月份"]')) return;
   }
-  expect(host.querySelector('select[name="首页核算月份"]')).not.toBeNull();
+  expect(host.querySelector('select[name="核算月份"]')).not.toBeNull();
 }
 afterEach(async () => {
   await act(async () => root?.unmount()); host?.remove();
@@ -52,7 +52,7 @@ async function mount({ failTargetRead = false, initialLedger = 'L1', withScope =
 it('normalizes the home query and rebinds its actual month picker without widening exclusions', async () => {
   const rows = await mount();
   expect(JSON.parse(host.querySelector('output').textContent)).toEqual([rows[1]]);
-  const picker = host.querySelector('select[name="首页核算月份"]');
+  const picker = host.querySelector('select[name="核算月份"]');
   expect(picker).not.toBeNull();
   await act(async () => { picker.value = 'L2'; picker.dispatchEvent(new Event('change', { bubbles: true })); });
   await waitForReady();
@@ -64,17 +64,35 @@ it('normalizes the home query and rebinds its actual month picker without wideni
   expect(mocks.error).not.toHaveBeenCalled();
 });
 
+const overview = () => [...host.querySelectorAll('button')].find(button => /查看经营概览|正在切换/.test(button.textContent));
+it('blocks opening the old month while the selected ledger is loading', async () => {
+  const rows = await mount();
+  let finish;
+  mocks.rows.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const picker = host.querySelector('select[name="核算月份"]');
+  await act(async () => { picker.value = 'L2'; picker.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(overview().disabled).toBe(true);
+  overview().click();
+  expect(mocks.home).not.toHaveBeenCalled();
+  await act(async () => finish(rows));
+  await waitForReady();
+  expect(overview().disabled).toBe(false);
+  overview().click();
+  expect(new URLSearchParams(mocks.home.mock.lastCall[0]).get('ledger')).toBe('L2');
+});
+
 it('keeps the previous month and scope when the target month cannot be read', async () => {
   const rows = await mount({ failTargetRead: true });
   expect(JSON.parse(host.querySelector('output').textContent)).toEqual([rows[1]]);
-  const picker = host.querySelector('select[name="首页核算月份"]');
+  const picker = host.querySelector('select[name="核算月份"]');
   await act(async () => { picker.value = 'L2'; picker.dispatchEvent(new Event('change', { bubbles: true })); });
   const output = host.querySelector('output');
   expect(new URLSearchParams(output.getAttribute('data-search')).get('ledger')).toBe('L1');
   expect(JSON.parse(output.textContent)).toEqual([rows[1]]);
   expect(mocks.error).toHaveBeenCalledWith('合成读取失败');
+  expect(overview().disabled).toBe(false);
   mocks.rows.mockResolvedValue(rows);
-  const store = host.querySelector('select[name="首页店铺"]');
+  const store = host.querySelector('select[name="核算店铺"]');
   await act(async () => { store.value = '乙店'; store.dispatchEvent(new Event('change', { bubbles: true })); });
   await waitForReady();
   expect(new URLSearchParams(host.querySelector('output').getAttribute('data-search')).get('ledger')).toBe('L1');

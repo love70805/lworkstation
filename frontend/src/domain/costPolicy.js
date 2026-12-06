@@ -6,7 +6,7 @@ import { DEFAULT_CURRENCY } from "./erpCosts";
 import { validManualOverride } from "./manualCostOverride";
 import { isErpCostWithinPeriod } from "./erpCostPeriod";
 
-export const COST_POLICY_VERSION = "formal-cost-policy@13-accounting-modes";
+export const COST_POLICY_VERSION = "formal-cost-policy@14-applied-unit";
 
 function text(value) {
   const normalized = String(value ?? "").trim();
@@ -112,13 +112,14 @@ function latestValidCost(items, kind) {
 }
 
 function selectedPrice(raw, mode, erpCost) {
-  if (mode === 'historical_lowest') {
-    const unit = accountingUnitCost(raw);
-    return { unitCost: unit.toNumber(), unitCostExact: unit.toFixed(), accountingMode: mode };
-  }
-  const basis = erpCost && weightedCostFraction(erpCost);
-  const unit = CostFraction.from(basis || raw).decimal();
-  return { unitCost: Number(unit), unitCostExact: unit, accountingMode: mode, ...(basis ? {unitCostFraction:basis} : {}) };
+  // Select using source prices. Divide the weighted totals in integer cents
+  // only after summing, so neither an individual purchase nor a rounded
+  // quotient can move the applied price across a cent boundary.
+  const basis = mode === 'weighted' && erpCost && weightedCostFraction(erpCost);
+  const unit = basis
+    ? new CostFraction(BigInt(basis[0]) * 100n / BigInt(basis[1]), 100n).decimal()
+    : accountingUnitCost(raw).toFixed();
+  return { unitCost: Number(unit), unitCostExact: unit, accountingMode: mode };
 }
 
 export function resolveFormalCostDecision({

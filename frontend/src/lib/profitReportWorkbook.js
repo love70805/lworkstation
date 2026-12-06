@@ -136,11 +136,11 @@ export function profitReportSheetWidths(sheet,name){
   if(name==='扣款'&&sheet?.D1?.v==='扣款金额')return sheet.E1?.v==='实际店铺'?[26,27,25,21,12,2,12,21]:deductionWidths;
   return null;
 }
-// G keeps the actual applied price. The ERP quotient remains available for
-// repeating decimals. H uses that same price, without a second cent cutoff.
+// New decisions store the applied unit in G. Only historical decisions
+// with an untruncated ratio can use the original ERP quotient here.
 function productCostCells(row) {
   const unit = number(row.unitCostExact);
-  const basis = row.accountingMode === 'weighted' && row.costPurchaseRecords?.length
+  const basis = row.unitCostFraction && row.accountingMode === 'weighted' && row.costPurchaseRecords?.length
     && selectedPurchaseBasis(row.costPurchaseRecords);
   if (basis && basis.amount.length + basis.quantity.length < 8000
       && CostFraction.from(basis.amount).dividedBy(basis.quantity).decimal() === unit.value) {
