@@ -9,9 +9,14 @@ export function useWorkspaceLedgerScope(listedLedgers) {
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const [revision, setRevision] = useState(0);
+  const [changing, setChanging] = useState(false);
   const generation = useRef(0);
   const pendingSelection = useRef(null);
-  useEffect(() => { generation.current++; pendingSelection.current = null; }, [search]);
+  useEffect(() => {
+    generation.current++;
+    pendingSelection.current = null;
+    setChanging(false);
+  }, [search]);
   useEffect(() => () => { generation.current++; }, []);
   const result = useLiveQuery(async () => {
     // The ledger page supplies its live list. Leave the URL alone until it arrives.
@@ -36,6 +41,7 @@ export function useWorkspaceLedgerScope(listedLedgers) {
   async function change(field, value) {
     if (!ready || result.error) return;
     const token = ++generation.current;
+    setChanging(true);
     if (pendingSelection.current?.search !== search) pendingSelection.current = { search, params: new URLSearchParams(result.query) };
     pendingSelection.current.params.set(field, value);
     try {
@@ -51,13 +57,20 @@ export function useWorkspaceLedgerScope(listedLedgers) {
         next = workspaceLedgerQuery(targetId, next, rows, true, { workspaceId: result.workspaceId });
       }
       const member = await getActiveMemberContext();
-      if (token !== generation.current || member.workspaceId !== result.workspaceId) return;
+      if (token !== generation.current) return;
+      if (member.workspaceId !== result.workspaceId || next.toString() === search) {
+        pendingSelection.current = null;
+        setChanging(false);
+        return;
+      }
+      // Keep the overview unavailable until the router commits the new scope.
       setParams(next);
     } catch (error) {
       if (token !== generation.current) return;
       pendingSelection.current = null;
+      setChanging(false);
       throw error;
     }
   }
-  return { ready, context: ready ? result : null, change, retry: () => setRevision(value => value + 1) };
+  return { ready, changing, context: ready ? result : null, change, retry: () => setRevision(value => value + 1) };
 }

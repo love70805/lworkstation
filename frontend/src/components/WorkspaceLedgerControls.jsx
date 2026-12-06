@@ -16,7 +16,8 @@ export default function WorkspaceLedgerControls({ scope, onError, onOpenHome }) 
         <BoardSelect label="核算月份" ariaLabel="核算月份" value={ledger.id} onChange={value => change('ledger', value)} options={context.ledgers.map(item => ({id:item.id,label:item.period}))} />
         <BoardSelect label="店铺" ariaLabel="核算店铺" value={context.store} onChange={value => change('store', value)} options={[{id:'all',label:'全部店铺'}, ...context.stores.map(store => ({id:store,label:store}))]} />
         <div className="workspace-ledger-status"><span>整月账本状态</span><Badge tone={['finalized', 'locked'].includes(ledger.status) ? 'success' : 'info'}>{labels[ledger.status] || '待核对'}</Badge></div>
-        {onOpenHome && <Button variant="primary" onClick={() => onOpenHome(context.query)}>查看经营概览</Button>}
+        {onOpenHome && <Button variant="primary" disabled={scope.changing} aria-busy={scope.changing}
+          onClick={() => onOpenHome(context.query)}>{scope.changing ? '正在切换…' : '查看经营概览'}</Button>}
       </div>
     </>}
   </Panel>;
