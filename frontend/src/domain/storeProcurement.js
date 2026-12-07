@@ -1,11 +1,36 @@
 import { PROCUREMENT, isProcurement } from './procurementIdentity';
 import { Exact } from './profitAmounts';
 import { exactSum } from './profitReports';
+import { suggestDeductionStore } from './monthlySupplements';
 
 export const procurementFields = {
   orderId: '报账单号', supplierNumber: '货号', platformSkc: 'SKC', platformSku: '平台SKU',
   attribute: '属性集', quantity: '商品数量', amount: '金额', sourceAddedAt: '实际结算日期',
 };
+
+export function procurementFileStore(fileName, stores = []) {
+  const stem = String(fileName).normalize('NFKC').split(/[\\/]/).at(-1).replace(/\.[^.]+$/, '')
+    .replace(/\s*(?:[-_ ]*副本|\(\d+\))\s*$/g, '').trim();
+  const lookup = value => suggestDeductionStore(value, stores);
+  const exact = lookup(stem);
+  if (exact) return exact;
+  // Strip explicit dates, never search for a shop number inside another number.
+  const name = stem.replace(/(?:19|20)\d{2}年(?:1[0-2]|0?[1-9])月(?:(?:[12]\d|3[01]|0?[1-9])日)?|(?:19|20)\d{2}[-_.](?:1[0-2]|0?[1-9])(?:[-_.](?:[12]\d|3[01]|0?[1-9]))?(?!\d)/g, '')
+    .replace(/(?:^|[\s_-])(?:0?[1-9]|1[0-2])月/g, '').trim();
+  const marker = /(?:平台)?代采(?:记账表?|明细表?|表)?/;
+  const parts = name.split(marker);
+  if (parts.length !== 2) return '';
+  const [before, after] = parts.map(part => part.replace(/^[\s_-]+|[\s_-]+$/g, ''));
+  if (Boolean(before) === Boolean(after)) return '';
+  const candidate = before || after;
+  const match = lookup(candidate);
+  if (match) return match;
+  const shopNumber = value => /^(?:SH)?(\d+)(?:号店|店铺|店)?$/i.exec(String(value).normalize('NFKC'))?.[1];
+  const number = shopNumber(candidate);
+  if (!number || /^(?:19|20)\d{2}(?:(?:0[1-9]|1[0-2])(?:[0-3]\d)?)?$/.test(number)) return '';
+  const aliases = stores.filter(store => shopNumber(store) === number);
+  return aliases.length > 1 ? '' : aliases[0] || number;
+}
 
 export function procurementSummary(rows) {
   const byStore = new Map();

@@ -13,17 +13,25 @@ export function groupProfitExportProducts(products) {
 }
 
 export function mergeProfitSkcRows(rows) {
-  let start = -1, key;
-  const finish = end => {
-    if (start >= 0 && end - start > 1) {
-      rows[start][0] = { ...rows[start][0], mergeDown: end - start };
-      for (let index = start + 1; index < end; index++) rows[index][0] = { ...rows[index][0], value: null, blank: true, stripeRow: start };
+  let groupNumber = 0;
+  for (let start = 0; start < rows.length;) {
+    const anchor = rows[start][0];
+    if (!anchor?.detail) {
+      groupNumber = 0;
+      start++;
+      continue;
     }
-  };
-  for (let index = 0; index <= rows.length; index++) {
-    const row = rows[index], skc = row?.[0];
-    const next = row?.[1]?.value && !row[1].header && skc?.mergeSkc !== false ? identity(skc?.value) : '';
-    if (!next || next !== key) { finish(index); start = next ? index : -1; key = next; }
+    const key = anchor.mergeSkc !== false && identity(anchor.value);
+    let end = start + 1;
+    while (key && rows[end]?.[0]?.detail && rows[end][0].mergeSkc !== false && identity(rows[end][0].value) === key) end++;
+    // A merged SKC has one visible fill. Alternate by SKC even when consecutive
+    // groups both have an even number of SKUs; B:J keep their physical row fill.
+    const stripeRow = ++groupNumber;
+    rows[start][0] = { ...anchor, stripeRow, ...(end - start > 1 ? { mergeDown: end - start } : {}) };
+    for (let index = start + 1; index < end; index++) {
+      rows[index][0] = { ...rows[index][0], value: null, blank: true, stripeRow };
+    }
+    start = end;
   }
   return rows;
 }

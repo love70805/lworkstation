@@ -2,14 +2,15 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { Button, Modal, useToast } from '../components/UI';
 import SupplementSupplierPicker, { ALL_SUPPLEMENT_MARKERS } from '../components/SupplementSupplierPicker';
 import { readProcurementWorkbook } from '../lib/storeProcurementImport';
-import { procurementItem, procurementSummary } from '../domain/storeProcurement';
+import { procurementFileStore, procurementItem, procurementSummary } from '../domain/storeProcurement';
 import { displayMoney } from '../domain/profitAmounts';
 import { previewSalesImports, saveSalesImports } from '../data/repositories/profitRepository';
 
-function fileScope(source, period, defaultStore) {
+function fileScope(source, period, defaultStore, stores) {
   const monthRows = source.records.filter(row => row.sourceAddedDate.slice(0,7) === period);
   const markers = [...new Set(monthRows.map(row => row.supplierNumber))].sort();
-  return { source, monthRows, markers, store: defaultStore === 'all' ? '' : defaultStore, search: '',
+  const fileStore = procurementFileStore(source.fileName, stores);
+  return { source, monthRows, markers, fileStore, store: fileStore || (defaultStore === 'all' ? '' : defaultStore), search: '',
     selection: markers.length === 1 ? markers : [] };
 }
 
@@ -22,7 +23,7 @@ function StoreTotals({ shop, priced }) {
       : <p>代采成本与利润待核算</p>}</div>;
 }
 
-export default function StoreProcurementEditor({ state, defaultStore = 'all', profits, onClose }) {
+export default function StoreProcurementEditor({ state, defaultStore = 'all', profits, onImported, onClose }) {
   const { ledger, stores, procurement } = state;
   const period = ledger.period, shopList = 'procurement-stores-' + useId().replace(/:/g,''), { notify } = useToast();
   const [files,setFiles] = useState([]), [plan,setPlan] = useState(null);
@@ -58,7 +59,7 @@ export default function StoreProcurementEditor({ state, defaultStore = 'all', pr
       for (const file of selected) {
         const source = await readProcurementWorkbook(file);
         if ([...files,...next].some(f => f.source.fileHash === source.fileHash)) throw new Error(file.name + ' 已在本次选择中。');
-        next.push(fileScope(source, period, defaultStore));
+        next.push(fileScope(source, period, defaultStore, stores));
       }
       setFiles([...files,...next]); setPlan(null);
     });
@@ -70,7 +71,9 @@ export default function StoreProcurementEditor({ state, defaultStore = 'all', pr
       if (!plan) { setPlan(await previewSalesImports(input)); return; }
       const result = await saveSalesImports({ ...input, preview:plan,
         overwriteSignature:plan.requiresOverwrite ? plan.targetSignature : null });
-      notify(result.items.every(item => item.status === 'skipped_duplicate') ? '这些代采明细已登记。' : '店铺代采已导入，正在更新本月成本与利润。');
+      onImported?.({workspaceId:ledger.workspaceId, ledgerId:ledger.id, batchIds:result.items.map(item => item.batchId).filter(Boolean),
+        previousVersion:result.items.some(item => item.status !== 'skipped_duplicate') ? procurement?.version : null});
+      notify(result.items.every(item => item.status === 'skipped_duplicate') ? '这些代采明细已登记。' : '代采已导入，正在核对本批 SKU 的成本。');
       onClose();
     });
   }
@@ -89,8 +92,10 @@ export default function StoreProcurementEditor({ state, defaultStore = 'all', pr
     <datalist id={shopList}>{stores.map(store => <option key={store} value={store} />)}</datalist>
     {files.map((file,index) => <fieldset key={file.source.fileHash} className="report-source" disabled={busy}>
       <legend>{file.source.fileName}</legend>
-      <label>归属店铺<input list={shopList} value={file.store} placeholder="选择或输入店铺"
+      <div className="report-source-scope"><label>归属店铺<input list={shopList} value={file.store} placeholder="选择或输入店铺"
         onChange={event => update(index, { store:event.target.value })} /></label>
+        {file.fileStore && <span className="report-source-status">文件名识别为 {file.fileStore}
+          {defaultStore !== 'all' && defaultStore !== file.fileStore ? '，当前页筛选的是 '+defaultStore : ''}</span>}</div>
       <p>本月实际结算 {file.monthRows.length} / 文件 {file.source.recordCount} 行
         {file.source.unsettled ? ' · 缺实际结算日期 '+file.source.unsettled+' 行' : ''}
         {file.source.otherTypes ? ' · 其他收支 '+file.source.otherTypes+' 行' : ''}</p>
@@ -99,6 +104,7 @@ export default function StoreProcurementEditor({ state, defaultStore = 'all', pr
       <Button onClick={() => {setFiles(files.filter((_,i) => i !== index));setPlan(null);setError('');}}>移除此文件</Button>
     </fieldset>)}
     {draft.summary && <p role="status">本次选中 {draft.summary.stores.length} 家店 · {draft.summary.count} 行 · {draft.summary.quantity} 件 · 货款 ¥{displayMoney(draft.summary.revenue)}</p>}
+    {draft.summary && <p className="report-source-status">确认导入后自动核对所选 SKU 的成本。缺成本时，可在利润核算页只补采这份文件的缺项。</p>}
     {plan && <div aria-label="代采导入预览">{plan.items.map(item => <p key={item.itemId}>{item.storeName} · {item.fileName} · {
       item.status === 'skipped_duplicate' ? '已登记，重复文件将跳过' : '新增 '+item.addedGroupCount+' 组交易，更新 '+item.replacedGroupCount+' 组已有交易'
     }</p>)}</div>}

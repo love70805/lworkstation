@@ -5,6 +5,7 @@ import { DataTableRows } from '../components/DataTable';
 import TableScrollArea from '../components/TableScrollArea';
 import { Button } from '../components/UI';
 import { displayMoney } from '../domain/profitReports';
+import { isProcurement } from '../domain/procurementIdentity';
 import { readProfitViewState, saveProfitViewState } from '../lib/profitViewState';
 import { revealListStart } from '../lib/pageListScroll';
 
@@ -48,7 +49,7 @@ function ProfitGroup({ group, columns, open, onToggle }) {
     <tr><th scope="rowgroup" className="profit-group-label" colSpan={columns.length}>
       <button type="button" className="profit-group-toggle" aria-expanded={open} onClick={() => onToggle(group.id)}>
         <ChevronRight size={15} aria-hidden="true" />
-        <strong id={headingId}>{group.store} · {label}{group.platformSkc && group.supplierNumber && <small>供方货号 {group.supplierNumber}</small>}</strong>
+        <strong id={headingId}>{group.store}{isProcurement(group.variants[0]) ? '代采' : ''} · {label}{group.platformSkc && group.supplierNumber && <small>供方货号 {group.supplierNumber}</small>}</strong>
         <span>{group.skuCount} 个 SKU · {group.quantityExact ?? group.qty} 件 · 销售 ¥{displayMoney(group.revenueExact ?? group.revenue)} · 利润 {group.finalizable ? `¥${displayMoney(group.profitExact ?? group.profit)}` : '待核对'}</span>
       </button>
     </th></tr>

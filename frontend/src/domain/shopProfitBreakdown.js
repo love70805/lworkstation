@@ -1,0 +1,31 @@
+import { isProcurement } from './procurementIdentity';
+import { canonicalPlatformSku } from './identifiers';
+import { exactSum } from './profitReports';
+import { CostFraction } from './profitAmounts';
+
+function shopSection(store, label, kind, lines, deduction) {
+  const missing = new Set(lines.filter(row => row.profitExact == null).map(row => canonicalPlatformSku(row.platformSku))).size;
+  const profit = missing ? null : exactSum(lines,'profitExact');
+  return { store, label, kind, lines, missing, quantityExact:exactSum(lines,'quantityExact'),
+    revenueExact:exactSum(lines,'revenueExact'), profitExact:profit, deductionExact:deduction,
+    financialProfitExact:profit == null || deduction == null ? null : CostFraction.from(profit).minus(deduction).decimal() };
+}
+
+// Price the physical store first. Only presentation separates its two sales sources.
+export function shopProfitBreakdown(products, stores = []) {
+  const groups = new Map(stores.map(store => [store.store, {store:store.store, deduction:store.deductionExact, regular:[], procurement:[]}]));
+  for (const row of products) {
+    if (!groups.has(row.store)) groups.set(row.store, {store:row.store, deduction:null, regular:[], procurement:[]});
+    const group = groups.get(row.store);
+    (isProcurement(row) ? group.procurement : group.regular).push(row);
+  }
+  return [...groups.values()].map(({store,deduction,regular,procurement}) => {
+    const sections = [];
+    if (regular.length || !procurement.length || (deduction != null && CostFraction.from(deduction).n !== 0n))
+      sections.push(shopSection(store, store, 'main', regular, deduction));
+    if (procurement.length) sections.push(shopSection(store, store+'代采', 'procurement', procurement, deduction == null ? null : '0'));
+    const totalLabel = (/店(?:铺)?$/.test(store) ? store : store+' 店')+'合计';
+    const total = procurement.length ? shopSection(store, totalLabel, 'total', [...regular,...procurement], deduction) : sections[0];
+    return {store, sections, total, hasProcurement:Boolean(procurement.length)};
+  });
+}

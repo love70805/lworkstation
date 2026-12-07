@@ -6,6 +6,7 @@ import AppShell from "../components/AppShell";
 import { CostMatchingContent } from "./CostMatching";
 import MonthlyReportManager from "./MonthlyReportManager";
 import MonthlyProfitSummary from "./MonthlyProfitSummary";
+import ShopProfitRates from './ShopProfitRates';
 import { monthlyProfitSummary } from "../domain/monthlyProfitSummary";
 import { procurementProfitsByStore } from "../domain/storeProcurement";
 import { displayMoney, groupedAmount } from "../domain/profitAmounts";
@@ -345,6 +346,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       </section> : null}
       {!suppliedSnapshot && missing ? <CostAttention missing={missing} /> : null}
       {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} onEdit={onEditSupplement} /> : null}
+      <ShopProfitRates rows={calculated} store={storeFilter} state={reportState} ledger={snapshot.ledger} pending={Boolean(calculation.loading || calculation.error)} />
       <p className="profit-subtotal-label">商品小计 · 当前筛选范围</p>
       <div className="profit-summary-strip profit-summary-products">
         <div className="profit-summary-item"><span>销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small></div>
@@ -390,6 +392,7 @@ function OpeningProfitTask({ ledger }) {
 export function ProfitViewsContent({ monthControl = null, selectedLedger = null }) {
   const [readiness, setReadiness] = useState(null);
   const [reportState, setReportState] = useState(null);
+  const [lastProcurement, setLastProcurement] = useState(null);
   const [supplementEditor, setSupplementEditor] = useState(null);
   const [costTarget, setCostTarget] = useState(null);
   const [reviewReasons, setReviewReasons] = useState(null);
@@ -403,7 +406,7 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
   useEffect(() => {
     if (headerLedgerId) void listErpCostInbox({ ledgerId:headerLedgerId, displayOnly:true, statuses:[] }).catch(() => {});
   }, [headerLedgerId]);
-  useEffect(() => { setSupplementEditor(null); setCostTarget(null); }, [snapshot?.ledger?.id, snapshot?.ledger?.workspaceId]);
+  useEffect(() => { setSupplementEditor(null); setCostTarget(null); setLastProcurement(null); }, [snapshot?.ledger?.id, snapshot?.ledger?.workspaceId]);
   const filter = useMemo(() => readProfitFilter(params, snapshot?.ledger?.id, { workspaceId: snapshot?.ledger?.workspaceId }), [params, snapshot?.ledger?.id, snapshot?.ledger?.workspaceId]);
   const store = filter.storeFilter;
   const stores = useMemo(() => [...new Set((snapshot?.rows ?? []).map(row => row.store))], [snapshot?.rows]);
@@ -426,13 +429,15 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
     {header}
     <section id="monthly-report-section" className="profit-report-section profit-report-top" tabIndex={-1} aria-label="本月报告">
       <MonthlyReportManager compact key={'report/'+snapshot.ledger.id} ledgerId={snapshot.ledger.id} workspaceId={snapshot.ledger.workspaceId}
-        onState={setReportState} editor={supplementEditor} onEdit={setSupplementEditor} selectedStore={store}
+        onState={setReportState} editor={supplementEditor} onEdit={setSupplementEditor} selectedStore={store} onProcurementImported={setLastProcurement}
         missingCostCount={readiness?.ledgerId === snapshot.ledger.id && readiness.mode === snapshot.ledger.accountingMode ? readiness.missingCount : null}
         procurementProfits={readiness?.ledgerId === snapshot.ledger.id && readiness.mode === snapshot.ledger.accountingMode ? readiness.procurementProfits : null}
         onOpenCosts={() => setDetailsRequest({ ledgerId: snapshot.ledger.id })} />
     </section>
     <CostMatchingContent compact suppliedSnapshot={snapshot} key={'cost/'+snapshot.ledger.id}
       validatedContext={{workspaceId:snapshot.ledger.workspaceId, ledgerId:snapshot.ledger.id, store}}
+      procurement={reportState?.ledgerId === snapshot.ledger.id && reportState.workspaceId === snapshot.ledger.workspaceId ? reportState.data?.procurement : null}
+      lastProcurement={lastProcurement?.ledgerId === snapshot.ledger.id && lastProcurement.workspaceId === snapshot.ledger.workspaceId ? lastProcurement : null}
       reviewTarget={costTarget} onReviewReasons={setReviewReasons} onReviewClose={() => setCostTarget(null)} />
     <ProfitWorkspaceContent suppliedSnapshot={snapshot} onReadiness={setReadiness} reportState={reportState}
       reviewReasons={reviewReasons?.ledgerId === snapshot.ledger.id && reviewReasons.workspaceId === snapshot.ledger.workspaceId ? reviewReasons.byStoreSku : null}

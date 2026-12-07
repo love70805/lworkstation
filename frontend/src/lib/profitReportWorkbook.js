@@ -8,7 +8,7 @@ import { profitReportFileName } from '../domain/profitReportPresentation';
 import { profitThemeXml, reportThemeXml, reportBorder, reportRowHeight, reportHeaderHeight } from './profitReportTheme';
 import { dispatchColumns, dispatchHeaders, dispatchWidths, mergeDispatchPresentation, visibleDispatchRows } from './dispatchReportLayout';
 import { orderSupplementPresentation } from '../domain/supplementPresentation';
-import { isProcurement } from '../domain/procurementIdentity';
+import { shopProfitBreakdown } from '../domain/shopProfitBreakdown';
 
 // A small, deterministic OOXML writer for the approved fixed report template.
 // Numbers are computed by the report domain before export; identifier cells are text.
@@ -156,58 +156,21 @@ function storeDeductionRows(store) {
   return [['扣款', deductionNumber(store.deductionExact)], ['扣后利润', profitNumber(store.financialProfitExact)]]
     .map(([label, amount]) => bandRow([text(label), ...Array(8).fill(null), amount]));
 }
-function groupedProductRows(products, stores, financial, hasProcurement) {
-  const rows=[headers(productHeaders)];
-  for(const store of stores){
-    rows.push([{...storeLabel(store.store),bold:true,band:true,mergeAcross:10},...Array(9).fill(null)]);
-    const details=productRows(products.filter(row=>row.store===store.store)).slice(1);
-    details.at(-1)[0].value=`${store.store} 小计`;
+function groupedProductRows(products, sections, financial) {
+  const rows = [headers(productHeaders)];
+  for (const section of sections) {
+    rows.push([{...storeLabel(section.label),bold:true,band:true,mergeAcross:10}, ...Array(9).fill(null)]);
+    const details = productRows(section.lines).slice(1);
+    details.at(-1)[0].value = section.label+' 小计';
     rows.push(...details);
-    if (financial) rows.push(...storeDeductionRows(store));
+    if (financial) rows.push(...storeDeductionRows(section));
   }
-  const total=productRows(products).at(-1);total[0].value=hasProcurement?'常规商品总计':'商品总计';rows.push(total);return rows;
+  const total = productRows(products).at(-1);
+  total[0].value = '商品总计';
+  rows.push(total);
+  return rows;
 }
 function combine(left,right,start){return Array.from({length:Math.max(left.length,right.length)},(_,i)=>{const row=[...(left[i]??[])];if(right[i]){while(row.length<start)row.push(null);row.push(...right[i]);}return row;});}
-
-function procurementSheet(name, lines) {
-  const rows = [headers(['报账单号','业务单号','货号','SKC','平台SKU','属性集','实际结算日期','商品数量','客户货款','单件成本','商品总成本','仓储费','代采利润'])];
-  const ordered = [...lines].sort((a,b) => a.settlementDate.localeCompare(b.settlementDate)
-    || String(a.sourceFile).localeCompare(String(b.sourceFile),'zh-CN')
-    || String(a.sourceRows[0].sourceSheet).localeCompare(String(b.sourceRows[0].sourceSheet),'zh-CN')
-    || a.sourceRows[0].sourceRow - b.sourceRows[0].sourceRow);
-  for (const line of ordered) {
-    rows.push(detailRow([identifier(line.orderId),identifier(line.procurementBusinessId),identifier(line.supplierNumber),
-      identifier(line.platformSkc),identifier(line.platformSku),text(line.attribute),text(line.settlementDate),
-      number(line.quantityExact,2),number(line.revenueExact),number(line.unitCostExact),
-      { ...number(line.purchaseCostExact), formula:'H{row}*J{row}' },number(line.warehouseCostExact),
-      { ...profitNumber(line.profitExact), formula:'I{row}-K{row}-L{row}' }]));
-  }
-  rows.push(bandRow([text('合计'),...Array(6).fill(null),number(exactSum(lines,'quantityExact'),2),
-    number(exactSum(lines,'revenueExact')),null,number(exactSum(lines,'purchaseCostExact')),
-    number(exactSum(lines,'warehouseCostExact')),profitNumber(exactSum(lines,'profitExact'))]));
-  return { name, rows, widths:[26,26,20,26,25,22,17,12,16,14,16,14,16],
-    alignment:['center','center','center','center','center',null,'center','center','right','right','right','right','right'] };
-}
-
-function workbookSales(products, totals) {
-  const ordinary = [], procurement = new Map();
-  for (const line of products) {
-    if (isProcurement(line)) {
-      if (!procurement.has(line.store)) procurement.set(line.store, []);
-      procurement.get(line.store).push(line);
-    } else ordinary.push(line);
-  }
-  const stores = totals.stores.map(store => {
-    const lines = procurement.get(store.store);
-    if (!lines) return store;
-    const procurementQty = exactSum(lines, 'quantityExact'), procurementProfit = exactSum(lines, 'profitExact');
-    return { ...store, procurementQty, procurementProfit,
-      quantityExact: new Exact(store.quantityExact).minus(procurementQty).toFixed(),
-      profitExact: new Exact(store.profitExact).minus(procurementProfit).toFixed(),
-      financialProfitExact: new Exact(store.financialProfitExact).minus(procurementProfit).toFixed() };
-  });
-  return { ordinary, procurement, stores };
-}
 function safeSheet(name,used){const base=String(name).replace(/[\[\]:*?/\\\x00-\x1f]/g,"-").replace(/^'+|'+$/g,"").slice(0,31)||"店铺";let result=base,n=2;while(used.has(result.toLowerCase())){const suffix=`-${n++}`;result=base.slice(0,31-suffix.length)+suffix;}used.add(result.toLowerCase());return result;}
 
 function deductionSheet(report,rows) {
@@ -226,21 +189,38 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
   const dispatchSummary = hasDispatch
     ? [text("代发"), number(totals.dispatchQuantityExact,2), number(totals.dispatchAmountExact)]
     : [text("代发（未录入）")];
-  const { ordinary, procurement, stores } = workbookSales(products, totals);
-  const procurementSummaries = stores.filter(store => store.procurementQty !== undefined).map(store =>
-    [storeLabel(store.store+'代采'),number(store.procurementQty,2),profitNumber(store.procurementProfit)]);
-  const right=[[],headers(["店铺","销量","利润"]),...stores.map(store=>[storeLabel(store.store),number(store.quantityExact,2),profitNumber(store.profitExact)]),...procurementSummaries,bandRow([text(procurement.size?'商品合计（含代采）':'商品合计'),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
-  const sheets=[{name:"汇总表",rows:combine(groupedProductRows(ordinary,stores,financial && !legacyLayout,procurement.size > 0),right,11),widths:[...productWidths,2,16,12,20],alignment:[null,null,null,"center","right",null,"right","right","right","right",null,null,"center","right"]}];
-  // Reserve template names before sanitizing dynamic store tabs.
-  const used=new Set(["汇总表","代发表","扣款","核算采购"]);
-  for(const store of stores){
-    const rows=productRows(ordinary.filter(row=>row.store===store.store));
-    if(financial)rows.push(...storeDeductionRows(store));
-    sheets.push({name:safeSheet(store.store,used),rows,widths:productWidths,alignment:[null,null,null,'center','right',null,'right','right','right','right']});
+  const groups = shopProfitBreakdown(products, totals.stores);
+  const hasProcurement = groups.some(group => group.hasProcurement);
+  const usedNames = new Set(['汇总表','代发表','扣款','核算采购']);
+  const mainNames = new Map(groups.map(group => [group.store, safeSheet(group.store,usedNames)]));
+  const sections = groups.flatMap(group => group.sections);
+  const breakdown = [];
+  const storeSheets = [];
+  for (const group of groups) {
+    for (const section of group.sections) {
+      const name = section.kind === 'main' ? mainNames.get(group.store) : safeSheet(group.store.slice(0,29)+'代采',usedNames);
+      // Sheet names may collide after Excel truncates or sanitizes them.
+      if (section.kind === 'procurement' && groups.some(other => other.store === section.label)) section.label = name;
+      const rows = productRows(section.lines);
+      const totalRow = rows.length;
+      const quoted = "'"+name.replaceAll("'","''")+"'";
+      section.quantityRef = quoted+'!D'+totalRow;
+      section.profitRef = quoted+'!J'+totalRow;
+      if (financial) rows.push(...storeDeductionRows(section));
+      storeSheets.push({name, owner:group.store, kind:section.kind, rows, widths:productWidths,
+        alignment:[null,null,null,'center','right',null,'right','right','right','right']});
+      breakdown.push([storeLabel(section.label), number(section.quantityExact,2), profitNumber(section.profitExact)]);
+    }
+    if (group.hasProcurement) {
+      breakdown.push(bandRow([text(group.total.label),
+        {...number(group.total.quantityExact,2),formula:group.sections.map(section => section.quantityRef).join('+')},
+        {...profitNumber(group.total.profitExact),formula:group.sections.map(section => section.profitRef).join('+')}]));
+    }
   }
-  if (procurement.size) {
-    for (const { store } of stores) sheets.push(procurementSheet(safeSheet(store.slice(0,29)+'代采', used), procurement.get(store) ?? []));
-  }
+  const right=[[],headers(["店铺","销量",hasProcurement?"商品利润":"利润"]),...breakdown,bandRow([text(hasProcurement?'商品合计（含代采）':'商品合计'),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
+  const summary = {name:'汇总表',rows:combine(groupedProductRows(products,sections,financial && !legacyLayout),right,11),
+    widths:[...productWidths,2,16,12,20],alignment:[null,null,null,'center','right',null,'right','right','right','right',null,null,'center','right']};
+  const sheets = [summary,...storeSheets];
   if (hasDispatch) {
     const dispatchDetails=orderSupplementPresentation(visibleDispatchRows(dispatchRows));
     const dispatchTable=mergeDispatchPresentation([headers(dispatchHeaders),...dispatchDetails.map(row=>detailRow([identifier(row.store),identifier(row.platformSkc),identifier(row.businessId),number(row.quantityExact,2),identifier(dispatchOrderNumberForExport(row))]))],dispatchDetails);
@@ -266,7 +246,8 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
   const layout = { freezeFirstRow: !legacyLayout, ignoreIdentifierWarnings: !legacyLayout };
   const sheetFiles=sheets.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(sheet.rows[0]?.[1]?.value==='SKU'?mergeProfitSkcRows(sheet.rows):sheet.rows,sheet,registry,layout)]);
   const files=[['[Content_Types].xml',`${declaration}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],['_rels/.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],['xl/workbook.xml',`${declaration}<workbook xmlns="${ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sheet,i)=>`<sheet name="${xml(sheet.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],['xl/_rels/workbook.xml.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],['xl/styles.xml',registry.xml()],...sheetFiles];
-  return {bytes:zip(files),fileName:profitReportFileName(report,{dispatchRows}),templateVersion:REPORT_TEMPLATE_VERSION};
+  return {bytes:zip(files),fileName:profitReportFileName(report,{dispatchRows}),templateVersion:REPORT_TEMPLATE_VERSION,
+    ...(hasProcurement ? {shopSheets:storeSheets.map(({name,owner,kind}) => ({name,owner,kind}))} : {})};
 }
 
 export function formatArchivedReportSkcs(files, sheets) {

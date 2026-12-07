@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/store-procurement-2-4-0",
+  "integrationBranch": "codex/procurement-cost-guidance-2-4-1",
   "requiredCommits": [
     {
-      "module": "release-2.3.0",
-      "commit": "4530917faeb2d25da9f4ec64e62dcc3f644ab503"
+      "module": "release-2.4.0",
+      "commit": "72a555d8d23e1a947f8b442bbe90937d16fc61d2"
     }
   ]
 }

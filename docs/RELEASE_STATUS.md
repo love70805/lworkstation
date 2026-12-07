@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.4.1 稳定版
+
+店铺代采按文件名识别店铺，导入后可单独补采本批缺成本 SKU。店铺汇总在软件内展示主店、代采与合计利润率。新导出的 Excel 将有业务的代采页紧接在主店旁，SKC 按组交替底色。[2.4.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.1)
+
 ## 2.4.0 稳定版
 
 利润核算页新增店铺代采记账表导入，按实际结算月份核算各店货款、商品成本和仓储费。月度 Excel 按店铺生成代采明细表，并将代采利润计入汇总。[2.4.0 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.0)
