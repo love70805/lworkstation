@@ -34,7 +34,11 @@ export function restoreSavedDeductions(bytes,report,rows) {
     const body=cell.detail&&row%2===0?stripe:styles;
     return cell.number?body.money:body.text;
   }};
-  files.set(deduction.path,new TextEncoder().encode(buildProfitDeductionSheet(report,rows,registry)));
+  const layout = {
+    freezeFirstRow: /<pane\b[^>]*\bySplit="1"[^>]*>/.test(xml),
+    ignoreIdentifierWarnings: xml.includes('<ignoredErrors>'),
+  };
+  files.set(deduction.path,new TextEncoder().encode(buildProfitDeductionSheet(report,rows,registry,layout)));
   function patch(entry,address,value){
     if(entry.sheet?.[address]?.t!=='n')return fail();
     const original=read(entry.path),cell=new RegExp(`(<c\\b(?=[^>]*\\br="${address}")[^>]*>[\\s\\S]*?<v>)[^<]*(<\\/v>)`);

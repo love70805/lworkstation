@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.2.10",
+  "version": "2.2.11",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/cost-trend-2-2-10",
+  "integrationBranch": "codex/report-readability-2-2-11",
   "requiredCommits": [
     {
-      "module": "release-2.2.9",
-      "commit": "ee5a9accd20fbcba607355ced01401f78b4c31e5"
+      "module": "release-2.2.10",
+      "commit": "f39064081df5d87f71230ada5b5324eef753c94c"
     }
   ]
 }

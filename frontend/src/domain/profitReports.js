@@ -7,8 +7,8 @@ import { selectManualOverride, manualSnapshot, storeSkuKey } from "./manualCostO
 import { costEvaluationPeriod } from './inventoryAccounting';
 
 export const REPORT_FORMULA_VERSION = "monthly-report@6-applied-unit";
-export const REPORT_TEMPLATE_VERSION = "profit-zebra@20-full-amounts";
-export const FINAL_FILE_TEMPLATES = [REPORT_TEMPLATE_VERSION, "profit-zebra@19-text-identifiers", "profit-zebra@18-frozen-summary-header", "profit-zebra@17-mode-precision", "profit-zebra@16-store-deductions", "profit-zebra@15-optional-dispatch", "profit-zebra@14-profit-colors"];
+export const REPORT_TEMPLATE_VERSION = "profit-zebra@21-frozen-headers";
+export const FINAL_FILE_TEMPLATES = [REPORT_TEMPLATE_VERSION, "profit-zebra@20-full-amounts", "profit-zebra@19-text-identifiers", "profit-zebra@18-frozen-summary-header", "profit-zebra@17-mode-precision", "profit-zebra@16-store-deductions", "profit-zebra@15-optional-dispatch", "profit-zebra@14-profit-colors"];
 // Only newly generated, complete files carry this marker. Existing snapshots
 // retain the archived-layout conversion path without migration.
 export const REPORT_DOWNLOAD_FORMAT = 'profit-final-file@1';
