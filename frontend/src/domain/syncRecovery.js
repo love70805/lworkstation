@@ -9,6 +9,7 @@ import { inspectCloudSeedRelations } from "./cloudSeedImportContract.js";
 import { buildSyncEnvelope } from "./syncEnvelope.js";
 import { normalizeErpVoidLifecycleSequence } from "./syncLifecycleGroup.js";
 import { decodeSalesRowsAuditSnapshot, validateSalesRowsAuditSnapshot } from "./salesRowsAuditSnapshot.js";
+import { isProcurement, salesImportGroup } from './procurementIdentity.js';
 
 export const SYNC_RECOVERY_FORMAT = "shopeers-sync-recovery";
 export const SYNC_RECOVERY_VERSION = 1;
@@ -247,11 +248,11 @@ export function replaySyncRecoveryPayload(payload) {
         const batch = cloneRecord(snapshot.importBatch ?? snapshot, ["importBatch", "salesRows", "ledger"]);
         putRecord(state.importBatches, batch, "销售导入批次");
         const incomingRows = decodeSalesRowsAuditSnapshot(snapshot.salesRows ?? []);
-        const groupKeys = new Set(incomingRows.map((row) => String(row.groupKey ?? "")).filter(Boolean));
+        const groupKeys = new Set(incomingRows.map(salesImportGroup).filter(Boolean));
         state.salesRows = replaceRows(
           state.salesRows,
-          (row) => row.ledgerId === batch.ledgerId && (groupKeys.has(String(row.groupKey ?? ""))
-            || batch.importMode === "replace_store_month" && batch.sourceCoverage?.scope === "full_month"
+          (row) => row.ledgerId === batch.ledgerId && (groupKeys.has(salesImportGroup(row))
+            || !isProcurement(row) && batch.importMode === "replace_store_month" && batch.sourceCoverage?.scope === "full_month"
               && String(row.store ?? "").normalize("NFKC").trim().toUpperCase() === String(batch.store ?? "").normalize("NFKC").trim().toUpperCase()),
           incomingRows,
         );

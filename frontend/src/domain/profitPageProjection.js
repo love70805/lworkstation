@@ -6,7 +6,7 @@ const costFields = ['id', 'batchId', 'ledgerId', 'workspaceId', 'platformSku', '
   'accountingMode', 'orderNumber', 'supplierName', 'supplier1688Url', 'productName', 'attribute'];
 export const saleFields = ['id', 'batchId', 'ledgerId', 'workspaceId', 'store', 'platformSkc', 'platformSku', 'sku',
   'groupKey', 'skuKey', 'supplierNumber', 'attribute', 'quantity', 'quantityExact', 'amount', 'amountExact', 'penalty',
-  'sourceRow', 'sourceSheet', 'orderId', 'order1688', 'isDeduction', 'deductionAmount', 'movementType',
+  'sourceRow', 'sourceSheet', 'orderId', 'order1688', 'isDeduction', 'deductionAmount', 'movementType','sourceKind',
   'hasDirectUnitCost', 'directUnitCost', 'hasDirectPenalty', 'directPenalty'];
 
 function pick(row, fields) {

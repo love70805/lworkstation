@@ -7,6 +7,7 @@ import { CostMatchingContent } from "./CostMatching";
 import MonthlyReportManager from "./MonthlyReportManager";
 import MonthlyProfitSummary from "./MonthlyProfitSummary";
 import { monthlyProfitSummary } from "../domain/monthlyProfitSummary";
+import { procurementProfitsByStore } from "../domain/storeProcurement";
 import { displayMoney, groupedAmount } from "../domain/profitAmounts";
 import { formatAccountingUnitCost } from "../lib/profitPrecision";
 import ProfitGroups from "./ProfitGroups";
@@ -195,9 +196,12 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   const { skcCount, storeSkuCount } = useMemo(() => countProfitIdentities(filtered), [filtered]);
   const filteredSummary = useMemo(() => summarizeProfitRows(filtered, costBySku), [costBySku, filtered]);
   const ledgerSummary = useMemo(() => summarizeProfitRows(calculated, costBySku), [calculated, costBySku]);
+  const procurementProfits = useMemo(() => procurementProfitsByStore(calculated), [calculated]);
   useEffect(() => {
-    onReadiness?.({ ledgerId: snapshot?.ledger?.id, missingCount: calculation.loading || calculation.error ? null : ledgerSummary.missing });
-  }, [onReadiness, snapshot?.ledger?.id, calculation.loading, calculation.error, ledgerSummary.missing]);
+    const pending = calculation.loading || calculation.error;
+    onReadiness?.({ ledgerId: snapshot?.ledger?.id, mode: snapshot?.ledger?.accountingMode,
+      missingCount: pending ? null : ledgerSummary.missing, procurementProfits: pending ? null : procurementProfits });
+  }, [onReadiness, snapshot?.ledger?.id, snapshot?.ledger?.accountingMode, calculation.loading, calculation.error, ledgerSummary.missing, procurementProfits]);
   const nextStep = ledgerNextStep(snapshot?.ledger, { missingCount: ledgerSummary.missing, loading: calculation.loading });
   const { revenue, totalUnits, purchaseCosts, warehouseFees, matchedProfit, missing, missingErp } = filteredSummary;
   const monthlySummary = snapshot?.ledger ? monthlyProfitSummary({ ledger: snapshot.ledger, reportState, productProfitExact: ledgerSummary.exactTotals?.profit, productProfitFraction: ledgerSummary.profitFraction, missingCostCount: calculation.loading || calculation.error ? null : ledgerSummary.missing }) : null;
@@ -422,8 +426,9 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
     {header}
     <section id="monthly-report-section" className="profit-report-section profit-report-top" tabIndex={-1} aria-label="本月报告">
       <MonthlyReportManager compact key={'report/'+snapshot.ledger.id} ledgerId={snapshot.ledger.id} workspaceId={snapshot.ledger.workspaceId}
-        onState={setReportState} editor={supplementEditor} onEdit={setSupplementEditor}
-        missingCostCount={readiness?.ledgerId === snapshot.ledger.id ? readiness.missingCount : null}
+        onState={setReportState} editor={supplementEditor} onEdit={setSupplementEditor} selectedStore={store}
+        missingCostCount={readiness?.ledgerId === snapshot.ledger.id && readiness.mode === snapshot.ledger.accountingMode ? readiness.missingCount : null}
+        procurementProfits={readiness?.ledgerId === snapshot.ledger.id && readiness.mode === snapshot.ledger.accountingMode ? readiness.procurementProfits : null}
         onOpenCosts={() => setDetailsRequest({ ledgerId: snapshot.ledger.id })} />
     </section>
     <CostMatchingContent compact suppliedSnapshot={snapshot} key={'cost/'+snapshot.ledger.id}

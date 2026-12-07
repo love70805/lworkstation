@@ -13,6 +13,7 @@ import { includesSearch } from '../lib/textSearch';
 import SupplementSupplierPicker, { ALL_SUPPLEMENT_MARKERS } from '../components/SupplementSupplierPicker';
 import DispatchImportStatus, { dispatchImportStatus, sourceDetails } from '../components/DispatchImportStatus';
 import { newDispatchCase, recordSupport } from '../lib/supportLog';
+import StoreProcurementEditor from './StoreProcurementEditor';
 
 const fieldLabels={owner:'登记人',date:'日期',store:'实际店铺',platformSkc:'SKC',supplierNumber:'供方货号',businessId:'业务单号',order1688:'1688单号',quantity:'数量',amount:'采用金额列'};
 const ALL_MARKERS=ALL_SUPPLEMENT_MARKERS;
@@ -312,7 +313,7 @@ export function AdoptedDispatchNotice({ rows = [], locked = false }) {
   return inherited.length ? <Panel className="report-source-notice"><p role="status">当前采用包含 {inherited.length} 条由上一登记人顺延归属的 XLSX 记录，共 {exactSum(inherited,'quantityExact')} 件，源表没有明确登记人归属。历史采用值保持不变。</p><p>请核对源表后重新导入；替换已有来源即可应用新的归属规则。</p><details><summary>查看原采用中的未明确归属行</summary>{inherited.slice(0,100).map(row=><p key={supplementRowIdentity(row)}>{row.sourceName} / {row.sourceSheet} · {supplementRowLabel(row)} · {row.quantityExact} 件</p>)}</details></Panel> : null;
 }
 
-export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false }) {
+export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits }) {
   const costGuard = useCostEditingGuard(workspaceId, ledgerId);
   const {notify}=useToast();
   const [retry,setRetry]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -368,16 +369,20 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
         {' '}<Button disabled={busy} onClick={()=>downloadArchived(report.id)}>下载原件</Button>
       </li>)}</ul>}
     </details>
-    <details open={compact ? undefined : true}><summary>代发与扣款</summary>
+    <details open={compact ? undefined : true}><summary>代发、代采与扣款</summary>
     <p>代发可选填，未录入时导出的利润不含代发。扣款未齐时可导出未扣款报告。</p>
     <AdoptedDispatchNotice rows={data.adoptedRows} />
     <div className="report-sources-summary">
       <div><strong>代发</strong><p>{data.dispatch?'已登记 '+data.dispatch.adoptedQuantityExact+' 件 · ¥'+displayMoney(new Exact(data.dispatch.adoptedQuantityExact).times(data.ledger.warehouseRate??'0.7')):'未录入'}</p><Button disabled={busy} onClick={()=>onEdit('dispatch')}>{data.dispatch?'更新代发':'登记代发'}</Button></div>
+      <div><strong>店铺代采</strong><p>{data.procurement?.count
+        ? '已导入 '+data.procurement.stores.length+' 家店 · '+data.procurement.quantity+' 件 · 货款 ¥'+displayMoney(data.procurement.revenue)
+        : '未导入'}</p><Button disabled={busy} onClick={()=>onEdit('procurement')}>{data.procurement?.count?'管理代采记录':'导入代采记账表'}</Button></div>
       <div><strong>独立扣款</strong><p>{data.deduction?'已登记 ¥'+displayMoney(data.deduction.signedAmountExact):'未录入'}{readiness.missingStores.length?' · 部分店铺待取得':''}</p><Button disabled={busy} onClick={()=>onEdit('deduction')}>{data.deduction?'更新扣款':'登记扣款'}</Button></div>
     </div>
 
     </details>
-    {editor?<SupplementEditor key={ledgerId+'/'+editor} state={data} kind={editor} onClose={()=>onEdit(null)} />:null}
+    {editor==='procurement' ? <StoreProcurementEditor key={ledgerId} state={data} defaultStore={selectedStore} profits={procurementProfits} onClose={()=>onEdit(null)} />
+      : editor ? <SupplementEditor key={ledgerId+'/'+editor} state={data} kind={editor} onClose={()=>onEdit(null)} /> : null}
     {error?<p role="alert">{error}</p>:null}
   </Panel>;
 }

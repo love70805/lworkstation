@@ -5,10 +5,11 @@ import { createLedgerGroupKey, createLedgerSkuKey } from "./ledgerImport";
 import { buildLedgerSkuIdentityIndex, resolveLedgerCostDecision, describeLedgerCostIdentityIssue } from './ledgerCostIdentity';
 import { selectManualOverride, manualSnapshot, storeSkuKey } from "./manualCostOverride";
 import { costEvaluationPeriod } from './inventoryAccounting';
+import { isProcurement } from './procurementIdentity';
 
 export const REPORT_FORMULA_VERSION = "monthly-report@6-applied-unit";
-export const REPORT_TEMPLATE_VERSION = "profit-zebra@21-frozen-headers";
-export const FINAL_FILE_TEMPLATES = [REPORT_TEMPLATE_VERSION, "profit-zebra@20-full-amounts", "profit-zebra@19-text-identifiers", "profit-zebra@18-frozen-summary-header", "profit-zebra@17-mode-precision", "profit-zebra@16-store-deductions", "profit-zebra@15-optional-dispatch", "profit-zebra@14-profit-colors"];
+export const REPORT_TEMPLATE_VERSION = "profit-zebra@22-store-procurement";
+export const FINAL_FILE_TEMPLATES = [REPORT_TEMPLATE_VERSION, "profit-zebra@21-frozen-headers", "profit-zebra@20-full-amounts", "profit-zebra@19-text-identifiers", "profit-zebra@18-frozen-summary-header", "profit-zebra@17-mode-precision", "profit-zebra@16-store-deductions", "profit-zebra@15-optional-dispatch", "profit-zebra@14-profit-colors"];
 // Only newly generated, complete files carry this marker. Existing snapshots
 // retain the archived-layout conversion path without migration.
 export const REPORT_DOWNLOAD_FORMAT = 'profit-final-file@1';
@@ -40,8 +41,14 @@ export function groupReportSales(salesRows, preview = false, freezeSources = fal
   for (const source of salesRows) {
     if (/盘亏/.test(source.movementType ?? "")) continue;
     if (source.isDeduction || Number(source.penalty ?? 0) !== 0 || /扣款|罚款|违约/.test(source.movementType ?? "")) throw new Error("台账含旧罚款记录，请重新导入纯销售台账，并将扣款登记到独立扣款来源，避免重复扣款。");
-    const key = JSON.stringify([createLedgerGroupKey(source), createLedgerSkuKey(source)]);
-    if (!groups.has(key)) groups.set(key, { lineKind: "product", store: source.store, platformSkc: source.platformSkc ?? "", groupSkc: source.platformSkc || source.supplierNumber, platformSku: source.platformSku, canonicalPlatformSku: canonicalPlatformSku(source.platformSku), supplierNumber: source.supplierNumber ?? "", attribute: source.attribute ?? "", quantityExact: "0", revenueExact: "0", sourceRows: [] });
+    const procurement = isProcurement(source);
+    const key = !preview && procurement ? JSON.stringify([source.batchId, source.sourceSheet, source.sourceRow, source.id])
+      : JSON.stringify([createLedgerGroupKey(source), createLedgerSkuKey(source)]);
+    if (!groups.has(key)) groups.set(key, { lineKind: "product", store: source.store, platformSkc: source.platformSkc ?? "", groupSkc: source.platformSkc || source.supplierNumber, platformSku: source.platformSku, canonicalPlatformSku: canonicalPlatformSku(source.platformSku), supplierNumber: source.supplierNumber ?? "", attribute: source.attribute ?? "", quantityExact: "0", revenueExact: "0", sourceRows: [],
+      ...(procurement ? { sourceKind: source.sourceKind } : {}),
+      ...(procurement && !preview ? { orderId: source.orderId, procurementBusinessId: source.procurementBusinessId,
+        procurementSourceId: source.procurementSourceId, settlementDate: source.sourceAddedDate,
+        sourceFile: source.sourceFile, sourceFileHash: source.sourceFileHash } : {}) });
     const row = groups.get(key);
     const quantityExact = exact(source.quantityExact ?? source.quantity), amountExact = exact(source.amountExact ?? source.amount);
     row.quantityExact = new Exact(row.quantityExact).plus(quantityExact).toFixed();
