@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.3.0 稳定版
+
+2.3.0 沿用 2.2.11 的月度利润表模板。所有页签固定首行，明细以白色和浅灰色隔行显示。[2.3.0 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.3.0)
+
 ## 2.2.11 稳定版
 
 新导出的月度利润表在汇总、各店铺、代发和扣款页固定首行，加深明细的隔行底色，便于滚动对账。[2.2.11 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.2.11)
