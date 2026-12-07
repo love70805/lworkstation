@@ -1,40 +1,53 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { PackageSearch } from 'lucide-react';
-import { getSelectionReferenceSnapshot } from '../data/database';
-import { buildSelectionReferenceRows } from '../lib/selectionReferences';
+import { readTopCostProducts } from '../data/repositories/workspaceCostObservation';
+import { LOWEST_ACCOUNTING } from '../domain/inventoryAccounting';
 import { groupedCurrency } from '../domain/profitAmounts';
+import { productProfitHref } from '../lib/trendNavigation';
 import { Button } from './UI';
 
-const money = value => value == null ? '—' : groupedCurrency(value);
+function ObservationRow({ row, navigate }) {
+  const range = row.minUnit !== row.maxUnit;
+  const pending = row.profit == null;
+  return <button type="button" className="reference-mini-row"
+    title={`查看 ${row.period} 商品核算 · ${row.skc || row.sku} · 排名销售额 ${groupedCurrency(row.recentRevenue)}`}
+    onClick={() => navigate(productProfitHref(row))}>
+    <span><strong className="mono">{row.sku}</strong><small>{row.period} · {row.stores.length} 家店</small></span>
+    <span title={range ? '各店采用单价的最低值和最高值' : undefined}>
+      {row.minUnit == null ? '待核' : groupedCurrency(row.minUnit)}
+      {range && <span className="reference-price-end">至 {groupedCurrency(row.maxUnit)}</span>}
+    </span>
+    <span className={Number(row.profit) < 0 ? 'danger-text' : ''}>
+      {pending ? (row.minUnit == null ? '待核成本' : '部分待核') : groupedCurrency(row.profit)}
+    </span>
+  </button>;
+}
 
-function ObservationRows({ refresh, navigate }) {
+function ObservationRows({ workspaceId, refresh, navigate }) {
   const [attempt, setAttempt] = useState(0);
   const result = useLiveQuery(async () => {
+    if (!workspaceId) return null;
     try {
-      const snapshot = await getSelectionReferenceSnapshot({ compact: true });
-      return { rows: buildSelectionReferenceRows(snapshot).toSorted((left, right) => Number(right.recentRevenue ?? 0) - Number(left.recentRevenue ?? 0)).slice(0, 5) };
+      return { rows: await readTopCostProducts(workspaceId) };
     } catch (error) { return { error: error.message }; }
-  }, [refresh, attempt], null);
+  }, [workspaceId, refresh, attempt], null);
   if (!result) return <p role="status">正在读取商品成本观察…</p>;
-  if (result.error) return <div role="alert">商品成本观察读取失败：{result.error}<Button onClick={() => setAttempt(value => value + 1)}>重试读取</Button></div>;
-  if (!result.rows.length) return <p>暂无可观察的商品成本。</p>;
+  if (result.error) return <div role="alert">商品成本观察读取失败 · {result.error}<Button onClick={() => setAttempt(value => value + 1)}>重试读取</Button></div>;
+  if (!result.rows.length) return <p>尚无销售记录，请先导入月度台账。</p>;
+  const mode = result.rows[0].mode === LOWEST_ACCOUNTING ? '最低成本核算' : '常规核算';
   return <div className="reference-mini-table">
-    <p>全部店铺 · 按各 SKU 最近三个有记录月份的销售额排序</p>
-    <div className="reference-mini-head"><span>平台 SKU</span><span>参考成本</span><span>最近利润</span></div>
-    {result.rows.map(row => <button type="button" className="reference-mini-row" key={row.id}
-      onClick={() => navigate(row.latestLedgerId ? '/profit?ledger=' + encodeURIComponent(row.latestLedgerId) : '/products?view=reference')}>
-      <span><strong className="mono">{row.platformSku}</strong><small>{row.platformSkc || '未关联 SKC'}</small></span>
-      <span title={money(row.referenceUnitCost)}>{money(row.referenceUnitCost)}</span>
-      <span className={row.latestProfit < 0 ? 'danger-text' : ''} title={money(row.latestProfit)}>{money(row.latestProfit)}</span>
-    </button>)}
+    <p>全部店铺 · {mode} · 显示各商品最近销售月</p>
+    <div className="reference-mini-head"><span>平台 SKU</span><span>采用单价</span><span>商品利润</span></div>
+    {result.rows.map(row => <ObservationRow key={row.key} row={row} navigate={navigate} />)}
+    <p>按各 SKU 最近三个有销售记录月份的销售额排名。点击一行可核对各店明细。</p>
   </div>;
 }
 
-export default function WorkspaceCostObservation({ refresh, navigate }) {
+export default function WorkspaceCostObservation({ workspaceId, refresh, navigate }) {
   const [open, setOpen] = useState(false);
   return <details className="dashboard-widget reference-widget workspace-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><span><PackageSearch size={17} />商品成本观察</span><span className="widget-count">前 5 名</span></summary>
-    {open ? <ObservationRows refresh={refresh} navigate={navigate} /> : null}
+    {open ? <ObservationRows key={workspaceId} workspaceId={workspaceId} refresh={refresh} navigate={navigate} /> : null}
   </details>;
 }

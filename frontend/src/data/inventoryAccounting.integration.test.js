@@ -15,7 +15,42 @@ import { packProfitSearch, unpackProfitSearch } from '../domain/profitPageProjec
 import { readLedgerScopeRows } from './repositories/ledgerReadCache';
 import { readSalesProfitAnalysis } from './repositories/salesProfitAnalysisRepository';
 import { readWorkspaceSalesMonths } from './repositories/salesAnalyticsRepository';
-import { readObservationEvidence, readWorkspaceCostObservation } from './repositories/workspaceCostObservation';
+import { readObservationEvidence, readTopCostProducts, readWorkspaceCostObservation } from './repositories/workspaceCostObservation';
+
+it('reads live SKU prices and sums product profit across stores without any saved profit lines', async () => {
+  expect(await db.profitLines.count()).toBe(0);
+  const scope = {workspaceId:'W', ledgerId:'L', store:'乙', platformSku:'SKU'};
+  await db.salesRows.add({...scope,platformSkc:'SKC',quantity:3,amount:40,penalty:0});
+  await saveManualCostOverride({...scope,unitCost:4.239,reason:'已复核'});
+  const read = async () => (await readTopCostProducts('W'))[0];
+  expect(await read()).toMatchObject({sku:'SKU',period:'2026-08',mode:'weighted',
+    recentRevenue:'80',minUnit:'4.23',maxUnit:'9',profit:'45.81'});
+  await toggleAccountingMode('W');
+  expect(await read()).toMatchObject({mode:'historical_lowest',minUnit:'2',maxUnit:'2',profit:'66.5'});
+  await saveManualCostOverride({...scope,unitCost:0.001,reason:'已复核'});
+  expect(await read()).toMatchObject({minUnit:'0',maxUnit:'2',profit:'72.5'});
+  await expect(readTopCostProducts('other')).rejects.toThrow('工作区');
+});
+
+it('ranks five SKUs by their own three latest selling months and keeps unpriced profit unknown', async () => {
+  const add = (ledgerId, platformSku, amount, store='甲') => db.salesRows.add({
+    workspaceId:'W',ledgerId,platformSku,platformSkc:'P-'+platformSku,store,quantity:1,amount,
+  });
+  for (const [i,amount] of [9999,30,25,20].entries()) {
+    const id='old'+i;
+    await db.ledgers.add({id,workspaceId:'W',period:'2026-0'+(i+1)});
+    await add(id,'OLDER',amount);
+  }
+  await add('old3','OLDER',-3,'乙');
+  await saveManualCostOverride({ledgerId:'old3',store:'甲',platformSku:'OLDER',unitCost:0,reason:'测试'});
+  for (const [i,amount] of [73,71,30,10,3].entries()) await add('L','ITEM'+i,amount);
+  await db.ledgers.add({id:'foreign',workspaceId:'other',period:'2026-11'});
+  await db.salesRows.add({workspaceId:'other',ledgerId:'foreign',platformSku:'PRIVATE',quantity:1,amount:10000});
+  const rows = await readTopCostProducts('W');
+  expect(rows.map(row => row.sku)).toEqual(['ITEM0','OLDER','ITEM1','SKU','ITEM2']);
+  expect(rows[0]).toMatchObject({minUnit:null,profit:null});
+  expect(rows[1]).toMatchObject({period:'2026-04',recentRevenue:'72',minUnit:'0',profit:null});
+});
 
 it('reads current prices per store, shows source originals on demand and refuses stale ERP evidence', async () => {
   const scope = {workspaceId:'W', ledgerId:'L'};

@@ -301,6 +301,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       {!selection && !noStores && <>
         <div className="sales-month-totals">
           <p className="sales-totals-line">{!knownMonths.length ? '销售原额待查 · 销量待查' : <>
+            {actualMonths.length > 1 && <span>全部月份合计</span>}
             {readyForProfit && <strong>{narrowed && <span>所选店铺合计 · </span>}{profitTitle} <b>¥{groupedSalesValue(totals.profitExact)}</b></strong>}
             <span>{!readyForProfit && narrowed && '所选店铺合计 · '}销售原额 <b>¥{groupedSalesValue(totals.revenueExact)}</b></span>
             <span>销量 <b>{groupedSalesValue(totals.quantityExact)} 件</b></span>
