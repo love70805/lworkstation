@@ -4,10 +4,10 @@ import 'fake-indexeddb/auto';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import WorkspaceCostObservation from './WorkspaceCostObservation';
-import { getSelectionReferenceSnapshot } from '../data/database';
-vi.mock('../data/database', () => ({ getSelectionReferenceSnapshot: vi.fn() }));
+import { readTopCostProducts } from '../data/repositories/workspaceCostObservation';
+vi.mock('../data/repositories/workspaceCostObservation', () => ({ readTopCostProducts: vi.fn() }));
 let root, host;
-const rows = [{ id: 'S', platformSku: '合成SKU', platformSkc: '合成SKC', latestLedgerId: 'L/1', referenceUnitCost: 0.000001, latestProfit: 0 }];
+const rows = [{key:'S', sku:'S', skc:'P', stores:['1'], mode:'weighted', period:'2026-08', ledgerId:'L/1', recentRevenue:'100', minUnit:'0', maxUnit:'0', profit:'0'}];
 async function open(value) {
   await act(async () => { const details = host.querySelector('details'); details.open = value; details.dispatchEvent(new Event('toggle')); });
 }
@@ -19,31 +19,32 @@ async function waitFor(selector) {
 }
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true; vi.clearAllMocks();
-  getSelectionReferenceSnapshot.mockResolvedValue({ computedReferenceRows: rows });
+  readTopCostProducts.mockResolvedValue(rows);
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); delete globalThis.IS_REACT_ACT_ENVIRONMENT; });
 
-it('defers heavy reference reads until expanded, releases the view on close and preserves navigation', async () => {
+it('defers ledger reads until expanded, releases the view on close and preserves navigation', async () => {
   const navigate = vi.fn();
-  await act(async () => root.render(<WorkspaceCostObservation refresh={0} navigate={navigate} />));
-  expect(getSelectionReferenceSnapshot).not.toHaveBeenCalled();
+  await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={0} navigate={navigate} />));
+  expect(readTopCostProducts).not.toHaveBeenCalled();
   expect(host.querySelector('details').open).toBe(false);
   await open(true);
   await waitFor('.reference-mini-row');
-  expect(getSelectionReferenceSnapshot).toHaveBeenCalledWith({ compact: true });
+  expect(readTopCostProducts).toHaveBeenCalledWith('W');
   await act(async () => host.querySelector('.reference-mini-row').click());
-  expect(navigate).toHaveBeenCalledWith('/profit?ledger=L%2F1');
+  expect(navigate.mock.calls[0][0]).toContain('/profit?ledger=L%2F1&view=detail');
+  expect(navigate.mock.calls[0][0]).toContain('focusSku=S&fromMode=weighted');
   await open(false); expect(host.querySelector('.reference-mini-row')).toBeNull();
-  const calls = getSelectionReferenceSnapshot.mock.calls.length;
-  await act(async () => root.render(<WorkspaceCostObservation refresh={1} navigate={navigate} />));
-  expect(getSelectionReferenceSnapshot).toHaveBeenCalledTimes(calls);
+  const calls = readTopCostProducts.mock.calls.length;
+  await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={1} navigate={navigate} />));
+  expect(readTopCostProducts).toHaveBeenCalledTimes(calls);
 });
 
 it('shows loading and a retryable error without blocking overview rendering', async () => {
   let reject;
-  getSelectionReferenceSnapshot.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
-  await act(async () => root.render(<WorkspaceCostObservation refresh={0} navigate={vi.fn()} />));
+  readTopCostProducts.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={0} navigate={vi.fn()} />));
   await open(true);
   expect(host.querySelector('[role=status]').textContent).toContain('正在读取');
   await vi.waitFor(() => expect(typeof reject).toBe('function'));
@@ -53,21 +54,19 @@ it('shows loading and a retryable error without blocking overview rendering', as
   await waitFor('.reference-mini-row');
 });
 
-it('ranks at most five reference SKUs across the workspace and distinguishes missing values from zero', async () => {
-  const navigate = vi.fn();
-  getSelectionReferenceSnapshot.mockResolvedValue({computedReferenceRows:Array.from({length:7}, (_,i) => ({
-    id:String(i), platformSku:'SKU-' + i, recentRevenue:i, latestProfit:i===6 ? -1 : 0,
-    referenceUnitCost:i===6 ? null : 0.000001,
-  }))});
-  await act(async () => root.render(<WorkspaceCostObservation navigate={navigate} />));
+it('shows applied prices and separates real zero and loss from incomplete costs', async () => {
+  readTopCostProducts.mockResolvedValue([rows[0],
+    {...rows[0],key:'2',minUnit:null,maxUnit:null,profit:null},
+    {...rows[0],key:'3',stores:['1','2'],profit:null},
+    {...rows[0],key:'4',stores:['1','2'],minUnit:'3.8',maxUnit:'4.02',profit:'-10.022'},
+  ]);
+  await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" />));
   await open(true);
   await waitFor('.reference-mini-row');
-  expect([...host.querySelectorAll('.reference-mini-row strong')].map(row => row.textContent))
-    .toEqual(['SKU-6','SKU-5','SKU-4','SKU-3','SKU-2']);
-  expect(host.querySelector('.reference-mini-row .danger-text')).toBeTruthy();
-  expect(host.textContent).toContain('—');
-  expect(host.textContent).toContain('0.000001');
+  expect(host.textContent).toContain('2026-08');
   expect(host.textContent).toContain('¥0.00');
-  await act(async () => host.querySelector('.reference-mini-row').click());
-  expect(navigate).toHaveBeenCalledWith('/products?view=reference');
+  expect(host.textContent).toContain('待核成本');
+  expect(host.textContent).toContain('部分待核');
+  expect(host.textContent).toContain('¥3.80至 ¥4.02');
+  expect(host.querySelector('.danger-text').textContent).toBe('-¥10.022');
 });

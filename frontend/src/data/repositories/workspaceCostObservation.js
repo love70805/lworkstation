@@ -1,9 +1,77 @@
 import { getLedgerSnapshot, getProfitPageCostEvidence } from './profitRepository';
 import { readCachedReportProducts } from './derivedComputationService';
 import { getActiveMemberContext } from './selectionRepository';
+import { db } from '../db/clientDatabase';
+import { readProfitPageSales } from './profitPageSalesRepository';
 import { retrySourceRead, assertSourceRevision, sourceRevision, observeSourceRevision } from '../db/derivedCache';
 import { adoptedCostEvidence, selectedPurchaseBasis } from '../../domain/erpPurchaseEvidence';
-import { CostFraction } from '../../domain/profitAmounts';
+import { CostFraction, Exact, sumCostAmounts } from '../../domain/profitAmounts';
+
+// Rank on sales only. Older months count for a SKU until it has three
+// recorded months, even when another SKU sold more recently.
+async function rankProducts(workspaceId) {
+  const ledgers = await db.ledgers.where('workspaceId').equals(workspaceId).reverse().sortBy('period');
+  const ranked = new Map();
+  for (const ledger of ledgers) {
+    const {groups, rows, reportError} = await readProfitPageSales(ledger);
+    if (reportError && rows.length) throw new Error(ledger.period + ' · ' + reportError);
+    for (const row of groups) {
+      const key = row.canonicalPlatformSku;
+      if (!key) continue;
+      let item = ranked.get(key);
+      if (!item) {
+        item = {key, ledgerId:ledger.id, period:ledger.period, months:0, revenue:new Exact(0)};
+        ranked.set(key, item);
+      }
+      if (item.lastPeriod !== ledger.period) {
+        if (item.months === 3) continue;
+        item.months++;
+        item.lastPeriod = ledger.period;
+      }
+      item.revenue = item.revenue.plus(row.revenueExact);
+    }
+  }
+  return [...ranked.values()].sort((a,b) => b.revenue.cmp(a.revenue)
+    || b.period.localeCompare(a.period) || a.key.localeCompare(b.key)).slice(0,5);
+}
+
+function latestProduct({key, ledgerId, period, revenue}, {ledger, products}) {
+  const rows = products.filter(row => row.canonicalPlatformSku === key);
+  if (!rows.length) throw new Error('账本商品已变化，请刷新总览。');
+  const units = [...new Set(rows.map(row => row.unitCostExact).filter(value => value != null))]
+    .sort((a,b) => new Exact(a).cmp(b));
+  const complete = rows.every(row => row.unitCostExact != null && row.profitExact != null);
+  return {
+    key, ledgerId, period, mode:ledger.accountingMode, recentRevenue:revenue.toFixed(),
+    sku:rows[0].platformSku, skc:rows[0].platformSkc || rows[0].groupSkc || '',
+    stores:[...new Set(rows.map(row => row.store))].sort(),
+    minUnit:units[0] ?? null, maxUnit:units.at(-1) ?? null,
+    profit:complete ? sumCostAmounts(rows,'profitExact').decimal() : null,
+  };
+}
+
+// Use live ledger decisions even when there are no exports or legacy profit
+// lines. Only price the latest selling month of each of the five leaders.
+export function readTopCostProducts(workspaceId) {
+  return retrySourceRead(async () => {
+    await observeSourceRevision();
+    const revision = sourceRevision();
+    const checkWorkspace = async () => {
+      if ((await getActiveMemberContext()).workspaceId !== workspaceId) throw new Error('工作区已切换，请刷新总览。');
+    };
+    await checkWorkspace();
+    const top = await rankProducts(workspaceId);
+    const prices = new Map();
+    for (const ledgerId of new Set(top.map(row => row.ledgerId))) {
+      const snapshot = await getLedgerSnapshot(ledgerId, {summaryOnly:true, profitPage:true});
+      if (snapshot?.ledger.workspaceId !== workspaceId) throw new Error('账本已变化，请刷新总览。');
+      prices.set(ledgerId, {ledger:snapshot.ledger, products:await readCachedReportProducts({snapshot})});
+    }
+    await checkWorkspace();
+    assertSourceRevision(revision);
+    return top.map(item => latestProduct(item,prices.get(item.ledgerId)));
+  });
+}
 
 // Read the same compact product lines as the home totals. Purchase documents
 // are loaded individually when a row is expanded.

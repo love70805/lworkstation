@@ -250,7 +250,7 @@ export default function WorkspacePortal() {
             </> : <div className="task-empty"><CircleDollarSign size={20} /><span>当前没有待办事项。</span></div>}
           </Panel>
 
-          <WorkspaceCostObservation refresh={refresh} navigate={navigate} />
+          <WorkspaceCostObservation workspaceId={ledgerScope.context?.workspaceId} refresh={refresh} navigate={navigate} />
 
           <Panel className="quick-panel dashboard-widget">
             <div className="panel-header">

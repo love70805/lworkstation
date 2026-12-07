@@ -70,7 +70,12 @@
 .sales-chart-panel:focus-visible .sales-gesture-hint kbd { text-decoration: underline; text-underline-offset: 3px; }
 .sales-stack-chart .sales-daily-bar:is(:hover,.is-selected) { background-color: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
 .sales-window { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0 10px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.sales-gesture-hint { display: inline-flex; gap: 5px; align-items: center; }
+.sales-gesture-hint { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.sales-chart-plot[data-pan] { user-select: none; touch-action: pan-y; }
+.sales-chart-plot[data-pan], .sales-chart-plot[data-pan] button { cursor: grab; }
+.sales-chart-plot[data-pan="active"], .sales-chart-plot[data-pan="active"] button { cursor: grabbing; }
+.sales-view-month { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; padding: 9px 12px; margin-bottom: 8px; background: var(--surface-soft); border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.sales-view-month strong, .sales-view-month b { color: var(--text); font-weight: 600; }
 .sales-gesture-hint kbd { font: inherit; font-weight: 500; color: var(--text); }
 .sales-window input { appearance: none; width: 100%; height: 24px; padding: 0; margin: 0; border: 0; background: transparent; cursor: pointer; }
 .sales-window input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--border); }
