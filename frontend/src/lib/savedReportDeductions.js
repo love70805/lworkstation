@@ -52,7 +52,26 @@ export function restoreSavedDeductions(bytes,report,rows) {
   const summary=entries.find(entry=>entry.name==='汇总表');if(!summary)return fail();
   patch(summary,'N'+lastLabel(summary,'L','扣款'),totals.deductionExact);
   const productSheets=entries.filter(entry=>entry.name!=='汇总表'&&entry.sheet?.A1?.v==='SKC'&&entry.sheet.B1?.v==='SKU'&&entry.sheet.J1?.v==='利润');
-  if(productSheets.length!==stores.length)return fail();
-  productSheets.forEach((entry,i)=>patch(entry,'J'+lastLabel(entry,'A','扣款'),stores[i].deductionExact));
+  if (report.shopSheets) {
+    const mapping = new Map(report.shopSheets.map(item => [item.name, item]));
+    const owners = new Map(stores.map(store => [store.store, store]));
+    const used = new Set();
+    if (mapping.size !== report.shopSheets.length || mapping.size !== productSheets.length) return fail();
+    for (const entry of productSheets) {
+      const item = mapping.get(entry.name);
+      if (!item || !owners.has(item.owner) || !['main','procurement'].includes(item.kind)) return fail();
+      const key = JSON.stringify([item.owner, item.kind]);
+      if (used.has(key)) return fail();
+      used.add(key);
+      patch(entry, 'J'+lastLabel(entry,'A','扣款'), item.kind === 'main' ? owners.get(item.owner).deductionExact : '0');
+    }
+    for (const store of stores) {
+      const main = used.has(JSON.stringify([store.store,'main']));
+      if (!main && (!used.has(JSON.stringify([store.store,'procurement'])) || exact(store.deductionExact) !== '0')) return fail();
+    }
+  } else {
+    if(productSheets.length!==stores.length)return fail();
+    productSheets.forEach((entry,i)=>patch(entry,'J'+lastLabel(entry,'A','扣款'),stores[i].deductionExact));
+  }
   return writeReportArchive(files);
 }

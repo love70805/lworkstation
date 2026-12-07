@@ -10,6 +10,7 @@ import { costDraftKey } from '../lib/costMatchingDraft';
 import { buildErpCostBatchEnvelope } from '../domain/erpCostBatchEnvelope';
 import { buildErpCostInboxEnvelope } from '../domain/erpInboxContract';
 import { buildCostMatchingHref } from '../lib/profitFilter';
+import { erpLedgerVersion } from '../domain/erpLedgerVersion';
 
 const mocks = vi.hoisted(() => ({ snapshot: null, inboxRecords: [], requests: [], notify: vi.fn(), register: vi.fn(), cancel: vi.fn(), controlTask: vi.fn(), latestRequest: vi.fn(), publish: vi.fn(), retry: vi.fn(), switchInbox: vi.fn(), readInbox: vi.fn(), saveManual: vi.fn(), revokeManual: vi.fn() }));
 vi.mock('../lib/erpInboxTransport', async importOriginal => ({ ...await importOriginal(), controlErpCollectionTask: mocks.controlTask }));
@@ -35,13 +36,13 @@ function ScopeControls({ nextScopeHref }) {
   const [params, setParams] = useSearchParams();
   return <><input aria-label="测试查询范围" value={params.get('q') ?? ''} onChange={event => { const next = new URLSearchParams(params); next.set('q', event.target.value); setParams(next); }} />{nextScopeHref && <button onClick={()=>setParams(new URL(nextScopeHref,'http://localhost').searchParams)}>测试切换逐店范围</button>}</>;
 }
-async function render(skcs, status = 'ready', { costs = [], approvals = [], initialEntry = '/', ledgerId = 'L', stores = [], contextStore = 'all', skuIds = [], supplierNumbers = [], nextScopeHref, compact = false } = {}) {
+async function render(skcs, status = 'ready', { costs = [], approvals = [], initialEntry = '/', ledgerId = 'L', stores = [], contextStore = 'all', skuIds = [], supplierNumbers = [], nextScopeHref, compact = false, batches = [], procurement } = {}) {
   mocks.snapshot = {
     ledger: { id: ledgerId, workspaceId: 'W', period: '2026-08', status },
     rows: skcs.map((platformSkc, index) => ({ workspaceId: 'W', ledgerId, store: stores[index] ?? '甲', platformSkc, platformSku: skuIds[index] ?? `SKU-${index}`, supplierNumber:supplierNumbers[index], quantity: 1, amount: 10 })),
-    costs, approvals,
+    costs, approvals, batches,
   };
-  await act(async () => root.render(<MemoryRouter initialEntries={[initialEntry]}><ScopeControls nextScopeHref={nextScopeHref} /><CostMatchingContent compact={compact} validatedContext={{ workspaceId: 'W', ledgerId, store: contextStore }} /></MemoryRouter>));
+  await act(async () => root.render(<MemoryRouter initialEntries={[initialEntry]}><ScopeControls nextScopeHref={nextScopeHref} /><CostMatchingContent compact={compact} procurement={procurement} validatedContext={{ workspaceId: 'W', ledgerId, store: contextStore }} /></MemoryRouter>));
 }
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,6 +82,28 @@ function completedCostTask() {
   mocks.requests=[{id:'OLD',workspaceId:'W',ledgerId:'L',ledgerPeriod:'2026-08',platformSkcs:['SKC-A','SKC-B'],expectedSkus:[{platformSku:'SKU-0',platformSkc:'SKC-A',store:'甲'},{platformSku:'SKU-1',platformSkc:'SKC-B',store:'甲'}]}];
   mocks.register.mockImplementation(async input=>({id:'FRESH',workspaceId:input.ledger.workspaceId,ledgerId:input.ledger.id,ledgerPeriod:input.ledger.period,platformSkcs:input.platformSkcs,expectedSkus:input.expectedSkus}));
 }
+it('collects only this procurement file’s unpriced SKU even with another search, sibling SKU and store', async () => {
+  completedCostTask();
+  const batches=[{id:'import-27',sourceKind:'store_procurement'}];
+  const version=erpLedgerVersion(batches);
+  mocks.tasks[0].ledgerVersion=version;
+  const procurement={version,sources:[{id:'import-27',store:'27',fileName:'27代采.xlsx',skus:['B','C']}]};
+  const manual={id:'M',workspaceId:'W',ledgerId:'L',platformSku:'C',status:'approved',currency:'CNY',approvedAmount:0,
+    approvedBy:'finance',approvedAt:'2026-08-31T00:00:00Z',reason:'人工确认',referenceCost:{kind:'manual_override',store:'27'}};
+  const options={compact:true,batches,procurement,initialEntry:'/?q=other',approvals:[manual],stores:['27','27','27','627'],skuIds:['A','B','C','other']};
+  await render(['S','S','T','U'],'ready',options);
+  expect(container.querySelector('[aria-label="代采成本核对"]').textContent).toContain('2 个 SKU 中有 1 个缺成本');
+  await act(async()=>button('补采本批缺成本（1）').click());
+  const dialog=container.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain('27代采.xlsx');
+  expect([...dialog.querySelectorAll('input[type=radio]')].map(input=>input.value)).toEqual(['missing']);
+  await act(async()=>button('确认重新获取').click());
+  const call=mocks.register.mock.calls.find(([input,opts])=>opts.rejectedRequestId==='OLD' && input.expectedSkus.length===1 && input.expectedSkus[0].platformSku==='B');
+  expect(call[0]).toMatchObject({platformSkcs:['S'],expectedSkus:[{store:'27',platformSku:'B',platformSkc:'S'}]});
+  expect(window.shopeersDesktopRuntime.startErpCollection).toHaveBeenCalledOnce();
+  await render(['S','S','T','U'],'ready',{...options,approvals:[manual,{...manual,id:'M2',platformSku:'B'}]});
+  expect(button('补采本批缺成本（1）')).toBeUndefined();
+});
 it('keeps the narrower retry available after a launch error even when an older paused task exists', async () => {
   completedCostTask();
   const original = mocks.tasks[0];

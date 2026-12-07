@@ -35,6 +35,23 @@ it.each(['pre_deduction', 'financial'])('groups and merges SKC in summary/store 
   expect(products).toEqual(before);
 });
 
+it('alternates adjacent even-length SKC blocks independently of row stripes in main, procurement and summary', () => {
+  const skcs=['A','A','B','B','B','B','C','C','D'];
+  const ordinary=skcs.map((skc,i)=>product('SKU'+i,skc,'27'));
+  const products=[...ordinary,...ordinary.map(row=>({...row,sourceKind:'store_procurement'})),product('OTHER','E','627')];
+  const book=read(buildProfitReportWorkbook({report:report(products,'pre_deduction'),products}).bytes);
+  expect(book.SheetNames.slice(0,4)).toEqual(['汇总表','27','27代采','627']);
+  expect(book.SheetNames).not.toContain('627代采');
+  function stripes(sheet,first) {
+    const a=offset=>sheet['A'+(first+offset)].s, b=offset=>sheet['B'+(first+offset)].s;
+    expect(a(0)).toEqual(a(1));expect(a(0)).not.toEqual(a(2));expect(a(2)).toEqual(a(5));
+    expect(a(0)).toEqual(a(6));expect(a(2)).toEqual(a(8));
+    for (let i=1;i<skcs.length;i++) expect(b(i)).not.toEqual(b(i-1));
+  }
+  stripes(book.Sheets['27'],2);stripes(book.Sheets['27代采'],2);
+  stripes(book.Sheets['汇总表'],3);stripes(book.Sheets['汇总表'],14);
+});
+
 it('does not merge blank SKCs, fallback supplier labels, singleton groups or totals', () => {
   const products = [product('EMPTY1', ''), product('EMPTY2', ''), product('F1', '', '甲店', { groupSkc: '同一供方' }), product('F2', '', '甲店', { groupSkc: '同一供方' }), product('ONE', 'SINGLE')];
   const book = read(buildProfitReportWorkbook({ report: report(products, 'pre_deduction'), products }).bytes);

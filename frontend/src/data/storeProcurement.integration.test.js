@@ -7,7 +7,7 @@ import { db, DEFAULT_WORKSPACE_ID, createOrGetMonthlyLedger, setActiveMemberCont
 import { createCurrentProfitReport, readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplement } from './repositories/profitReportRepository';
 import { toggleAccountingMode } from './repositories/inventoryAccountingRepository';
 import { readWorkspaceScopeSummary } from './repositories/ledgerOverviewRepository';
-import { procurementItem } from '../domain/storeProcurement';
+import { procurementFileStore, procurementItem } from '../domain/storeProcurement';
 import { createSalesSourceCoverage } from '../domain/selectionSalesLabels';
 import { readProcurementWorkbook } from '../lib/storeProcurementImport';
 import { prepareReportDownload } from '../lib/profitReportWorkbook';
@@ -37,6 +37,13 @@ const ordinary = amount => ({itemId:'normal',fileName:'sales.xlsx',fileHash:'sal
 const report = (kind='pre_deduction') => createCurrentProfitReport({ledgerId:ledger.id,kind});
 const manual = (store,unitCost) => saveManualCostOverride({ledgerId:ledger.id,store,platformSku:'0001',unitCost,reason:'示例核价'});
 let ledger, first, second;
+it('recognizes a single store in the filename without guessing from a date or overlapping shop numbers',()=>{
+  const shops=['27','627','东北店'];
+  for (const [name,expected] of [['27代采.xlsx','27'],['６２７平台代采（2）.xlsx','627'],['2026-11-02_SH27代采表.xlsx','27'],
+    ['代采明细-东北店.xls','东北店'],['27、627代采.xlsx',''],['代采202611.xlsx',''],['2026年11月代采.xlsx',''],['清单.xlsx','']])
+    expect(procurementFileStore(name,shops),name).toBe(expected);
+  expect(procurementFileStore('627代采.xlsx',['27'])).toBe('627');
+});
 beforeEach(async()=>{
   await db.delete();await db.open();
   await setActiveMemberContext({workspaceId,memberId:'finance',role:'finance'});
@@ -69,6 +76,8 @@ it('keeps procurement sources independent of full sales replacements, retries an
   expect(saved.items[0].replacedGroupCount).toBe(1);
   const state=await readMonthlyReportState(ledger.id);
   expect(state.procurement).toMatchObject({count:3,quantity:'6',revenue:'77'});
+  expect(state.procurement.sources.map(source=>[source.fileName,source.store,source.skus]).sort()).toEqual([
+    ['a.xlsx','甲',['0001']],['b.xlsx','乙',['0001']],['correct.xlsx','甲',['0001']]]);
   expect((await db.salesRows.toArray()).length).toBe(4);
   const events = (await db.auditEvents.toArray()).filter(event => event.action === 'imported');
   const recovered = replaySyncRecoveryPayload(buildSyncRecoveryPayload({workspaceId,events}));
@@ -79,7 +88,7 @@ it('keeps procurement sources independent of full sales replacements, retries an
   await expect(previewSalesImports(data)).rejects.toThrow('权限');
 });
 
-it('prices each store independently, adds it once, exports each bill line, and freezes the original on recalculation',async()=>{
+it('prices each store once, groups bills by SKU in adjacent store sheets and freezes the source on recalculation',async()=>{
   await confirm({workspaceId,period,items:[ordinary(20)]});
   await confirm(inputs([item(first,'甲'),item(second,'乙')]));
   await expect(report()).rejects.toThrow(/缺少正式成本/);
@@ -87,25 +96,32 @@ it('prices each store independently, adds it once, exports each bill line, and f
   const original=await report();
   expect(original.totalsExact).toMatchObject({quantityExact:'8',revenueExact:'92',purchaseCostExact:'25.94',warehouseCostExact:'5.6',profitExact:'60.46',dispatchQuantityExact:null});
   const book=XLSX.read(original.bytes,{type:'array',bookFiles:true,cellStyles:true});
-  expect(book.SheetNames).toEqual(['汇总表','甲','乙','甲代采','乙代采']);
+  expect(book.SheetNames).toEqual(['汇总表','甲','甲代采','乙代采']);
   const sheet=book.Sheets['甲代采'];
-  expect([sheet.B2.v,sheet.B3.v,sheet.E2.v,sheet.J2.v,sheet.M4.v]).toEqual(['T01','T02','0001',2.99,27.24]);
-  expect(sheet.K2.f).toBe('H2*J2');
-  expect(sheet.M2.f).toBe('I2-K2-L2');
+  const table=worksheet=>XLSX.utils.sheet_to_json(worksheet,{header:1});
+  expect(table(sheet)[0]).toEqual(table(book.Sheets['甲'])[0]);
+  expect(table(sheet)[0]).toHaveLength(10);
+  expect([sheet.B2.v,sheet.D2.v,sheet.E2.v,sheet.G2.v,sheet.J2.v,sheet.J3.v]).toEqual(['0001',4,42,2.99,27.24,27.24]);
+  expect(sheet.H2.f).toBe('D2*G2');
   expect(book.Sheets['甲'].D2.v).toBe(2);
-  const xml=new TextDecoder().decode(book.files['xl/worksheets/sheet4.xml'].content);
-  expect(xml).toContain('topLeftCell="A2"');
-  expect(sheet.A2.s).not.toEqual(sheet.A3.s);
+  for (let i=1; i<=book.SheetNames.length; i++)
+    expect(new TextDecoder().decode(book.files['xl/worksheets/sheet'+i+'.xml'].content)).toContain('topLeftCell="A2"');
   const breakdown=XLSX.utils.sheet_to_json(book.Sheets['汇总表'],{header:1}).map(r=>r.slice(11,14));
-  expect(breakdown).toContainEqual(['甲代采',4,27.24]);
+  expect(breakdown.slice(2,5)).toEqual([['甲',2,12.62],['甲代采',4,27.24],['甲 店合计',6,39.86]]);
+  expect(book.Sheets['汇总表'].N5.f).toBe("'甲'!J3+'甲代采'!J3");
   expect(breakdown).toContainEqual(['乙代采',2,20.6]);
+  expect(table(book.Sheets['汇总表']).flat().join(' ')).not.toContain('利润率');
   expect((await readWorkspaceScopeSummary(workspaceId,ledger.id,'甲')).profit).toBe(39.86);
   const deduction={workspaceId,period,ledgerId:ledger.id,kind:'deduction',mode:'manual',rows:['甲','乙'].map((store,i)=>({store,sourceRow:i+1,kind:'deduction',manual:true,signedAmountExact:'1'}))};
   await adoptMonthlySupplement(deduction,await previewMonthlySupplement(deduction));
   const formal=await report('financial');
   expect(formal.totalsExact.profitExact).toBe('58.46');
   if (process.env.REPORT_QA_DIR) writeFileSync(process.env.REPORT_QA_DIR + '/synthetic-procurement.xlsx',formal.bytes);
-  expect(XLSX.read(formal.bytes,{type:'array'}).SheetNames.at(-1)).toBe('扣款');
+  const storedFormal=await db.profitReports.get(formal.id);
+  const restored=XLSX.read(await prepareReportDownload(storedFormal,{deductionRows:deduction.rows}),{type:'array'});
+  expect(restored.SheetNames).toEqual(['汇总表','甲','甲代采','乙','乙代采','扣款']);
+  for (const name of ['甲','甲代采','乙','乙代采'])
+    expect(table(restored.Sheets[name]).find(row=>row[0]==='扣款')[9]).toBe(name.endsWith('代采') ? 0 : 1);
   const tables={};for(const name of ['ledgers','monthlySupplementBatches','monthlySupplementRows','profitReports','profitReportLines'])tables[name]=await db[name].toArray();
   await validateReportBackup(tables);
   await db.erpCostBatches.add({id:'example',workspaceId,ledgerId:ledger.id,status:'published'});

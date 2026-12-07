@@ -5,7 +5,7 @@ export default function ErpCostRecollectionDialog({ intent, task = intent?.task,
   const retry = intent?.choice === 'retry';
   const unfinished = unfinishedCostTaskHint(task);
   const labels = { retry: '重试本轮未完成项', missing: '仅补缺成本', full: '重新采集当前全部' };
-  return <Modal open={Boolean(intent)} title="重新获取 ERP 成本" className="cost-recollection-dialog"
+  return <Modal open={Boolean(intent)} title={intent?.procurementId ? '补采本批代采缺成本' : '重新获取 ERP 成本'} className="cost-recollection-dialog"
     description="选好范围并确认后开始。新证据通过核验后更新 ERP 成本，已保存的人工价和历史报告保留。"
     onClose={onClose} footer={<><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="primary" loading={busy} disabled={busy || changed || !retry && !intent?.input.expectedSkus.length} onClick={onConfirm}>{retry ? '确认重试' : '确认重新获取'}</Button></>}>
     {intent ? <div className="cost-correction-help">

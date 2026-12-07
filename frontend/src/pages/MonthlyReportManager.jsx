@@ -313,7 +313,7 @@ export function AdoptedDispatchNotice({ rows = [], locked = false }) {
   return inherited.length ? <Panel className="report-source-notice"><p role="status">当前采用包含 {inherited.length} 条由上一登记人顺延归属的 XLSX 记录，共 {exactSum(inherited,'quantityExact')} 件，源表没有明确登记人归属。历史采用值保持不变。</p><p>请核对源表后重新导入；替换已有来源即可应用新的归属规则。</p><details><summary>查看原采用中的未明确归属行</summary>{inherited.slice(0,100).map(row=><p key={supplementRowIdentity(row)}>{row.sourceName} / {row.sourceSheet} · {supplementRowLabel(row)} · {row.quantityExact} 件</p>)}</details></Panel> : null;
 }
 
-export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits }) {
+export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits, onProcurementImported }) {
   const costGuard = useCostEditingGuard(workspaceId, ledgerId);
   const {notify}=useToast();
   const [retry,setRetry]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -381,7 +381,7 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
     </div>
 
     </details>
-    {editor==='procurement' ? <StoreProcurementEditor key={ledgerId} state={data} defaultStore={selectedStore} profits={procurementProfits} onClose={()=>onEdit(null)} />
+    {editor==='procurement' ? <StoreProcurementEditor key={ledgerId} state={data} defaultStore={selectedStore} profits={procurementProfits} onImported={onProcurementImported} onClose={()=>onEdit(null)} />
       : editor ? <SupplementEditor key={ledgerId+'/'+editor} state={data} kind={editor} onClose={()=>onEdit(null)} /> : null}
     {error?<p role="alert">{error}</p>:null}
   </Panel>;

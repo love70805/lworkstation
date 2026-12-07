@@ -7,6 +7,8 @@ import { readLedgerSalesRows, readLedgerStoreNames } from './ledgerReadCache';
 import { cachedDerived, sourceRevision, assertSourceRevision, retrySourceRead, observeSourceRevision } from '../db/derivedCache';
 import { makeId } from "../db/utils";
 import { procurementSummary } from '../../domain/storeProcurement';
+import { procurementSources } from '../../domain/procurementCostScope';
+import { erpLedgerVersion } from '../../domain/erpLedgerVersion';
 import { isProcurement } from '../../domain/procurementIdentity';
 import { getActiveMemberContext } from "./selectionRepository";
 import { getLatestLedgerCosts } from "./profitRepository";
@@ -53,11 +55,12 @@ export async function readMonthlyReportState(ledgerId,{includeReports=true}={}){
   return retrySourceRead(() => readMonthlyReportStateOnce(ledgerId,includeReports));
 }
 async function readStoreProcurement(ledger) {
-  const batchIds = await db.importBatches.where('ledgerId').equals(ledger.id)
-    .filter(batch => batch.workspaceId === ledger.workspaceId && isProcurement(batch)).primaryKeys();
+  const batches = await db.importBatches.where('ledgerId').equals(ledger.id)
+    .filter(batch => batch.workspaceId === ledger.workspaceId && isProcurement(batch)).toArray();
+  const batchIds = batches.map(batch => batch.id);
   const rows = batchIds.length ? await db.salesRows.where('batchId').anyOf(batchIds)
     .filter(row => row.ledgerId === ledger.id && row.workspaceId === ledger.workspaceId && isProcurement(row)).toArray() : [];
-  return procurementSummary(rows);
+  return { ...procurementSummary(rows), sources:procurementSources(rows,batches), version:erpLedgerVersion(batches) };
 }
 async function readMonthlyReportStateOnce(ledgerId,includeReports){
     await observeSourceRevision();
@@ -226,7 +229,7 @@ async function buildSavedReport(draft,createdAt){
   const sourceFingerprint=draft.fingerprint,fileSha256=await sha256(workbook.bytes);
   const sourceStateFingerprint=draft.sourceStateFingerprint;
   const id=makeId('PROFIT-REPORT');
-  const report={...draft.report,id,createdAt,sourceFingerprint,sourceStateFingerprint,fileSha256,fileName:workbook.fileName,fileBase64:bytesToBase64(workbook.bytes),downloadFormat:REPORT_DOWNLOAD_FORMAT};
+  const report={...draft.report,...(workbook.shopSheets ? {shopSheets:workbook.shopSheets} : {}),id,createdAt,sourceFingerprint,sourceStateFingerprint,fileSha256,fileName:workbook.fileName,fileBase64:bytesToBase64(workbook.bytes),downloadFormat:REPORT_DOWNLOAD_FORMAT};
   const lines=([...draft.products,...draft.dispatchRows,...draft.deductionRows]).map((line,ordinal)=>{const {id:_id,reportId:_reportId,...data}=line;return {...data,id:`${id}:${ordinal}`,lineKind:line.lineKind??line.kind,ordinal,reportId:id,workspaceId:report.workspaceId,ledgerId:report.ledgerId};});
   report.lineCount=lines.length;
   report.payloadHash=await hashCanonicalJson({report,lines});

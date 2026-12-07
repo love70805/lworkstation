@@ -44,6 +44,9 @@ import { reconcileErpCostRows } from "../domain/erpCosts";
 import { upsertCostResolution } from "../domain/erpCostResolution";
 import { collectErpPlatformSkcs } from "../domain/erpQueryScope";
 import { missingErpCostScope, needsNarrowerCostRequest, retryErpCostScope } from '../domain/erpCostSupplement';
+import { procurementCostScopes } from '../domain/procurementCostScope';
+import { isProcurement } from '../domain/procurementIdentity';
+import ProcurementCostNotice from './ProcurementCostNotice';
 import { buildErpInboxQueue, ERP_INBOX_MATCH_REASONS } from "../domain/erpInboxMatching";
 import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifiers";
 import { useLatestSalesImport } from "../hooks/useLatestSalesImport";
@@ -61,11 +64,12 @@ import { CostMatchingDeleteBatchDialog, CostMatchingInboxQueueDialog, CostMatchi
 const currency = (value) => value.toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2 });
 const costViewCache = new Map();
 
-export function CostMatchingContent({ validatedContext, onPublished, suppliedSnapshot, compact = false, reviewTarget = null, onReviewClose, onReviewReasons }) {
+export function CostMatchingContent({ validatedContext, onPublished, suppliedSnapshot, compact = false, reviewTarget = null, onReviewClose, onReviewReasons, procurement, lastProcurement }) {
   const snapshot = useLatestSalesImport(validatedContext?.ledgerId, suppliedSnapshot);
   if (snapshot === undefined) return <Panel>正在验证成本核对范围...</Panel>;
   if (!validatedContext?.ledgerId || snapshot?.ledger?.id !== validatedContext.ledgerId || snapshot?.ledger?.workspaceId !== validatedContext.workspaceId || (validatedContext.store !== "all" && !snapshot.rows.some((row) => row.store === validatedContext.store))) return <Panel><p role="alert">账本或店铺不属于当前工作区，请重新选择。</p></Panel>;
-  return <CostMatchingBody key={`${validatedContext.workspaceId}/${validatedContext.ledgerId}`} validatedContext={validatedContext} onPublished={onPublished} suppliedSnapshot={snapshot} compact={compact} reviewTarget={reviewTarget} onReviewClose={onReviewClose} onReviewReasons={onReviewReasons} />;
+  return <CostMatchingBody key={`${validatedContext.workspaceId}/${validatedContext.ledgerId}`} validatedContext={validatedContext} onPublished={onPublished} suppliedSnapshot={snapshot} compact={compact} reviewTarget={reviewTarget} onReviewClose={onReviewClose} onReviewReasons={onReviewReasons}
+    procurement={procurement} lastProcurement={lastProcurement}/>;
 }
 
 export default function CostMatching() {
@@ -124,7 +128,7 @@ function EvidencePreview({ variants }) {
   );
 }
 
-function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, compact = false, reviewTarget = null, onReviewClose, onReviewReasons }) {
+function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, compact = false, reviewTarget = null, onReviewClose, onReviewReasons, procurement, lastProcurement }) {
   const desktop = isDesktopRuntime();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -366,6 +370,17 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
   const filteredCollectible = useMemo(() => collectionTask?.batches?.length
     ? missingErpCostScope(filteredSalesLines, {batches:collectionTask.batches, inboxes:workspaceInboxRecords}) : filteredMissing,
   [collectionTask, filteredSalesLines, filteredMissing, workspaceInboxRecords]);
+  const procurementVersion = useMemo(() => erpLedgerVersion((snapshot?.batches ?? []).filter(isProcurement)), [snapshot?.batches]);
+  const procurementCosts = useMemo(() => {
+    if (!procurement?.sources?.length || procurement.version !== procurementVersion) return [];
+    const request = requestRecords.find(record => record.id === collectionTask?.requestId);
+    return procurementCostScopes(procurement.sources, formalSalesLines, {request, batches:collectionTask?.batches, inboxes:workspaceInboxRecords});
+  },[procurement, procurementVersion, formalSalesLines, requestRecords, collectionTask, workspaceInboxRecords]);
+  const procurementChoices = useMemo(() => new Map(procurementCosts.filter(source => !source.loading && source.scope.expectedSkus.length).map(source => {
+    const input = {ledger:snapshot.ledger, ledgerVersion, ...source.scope};
+    return [source.id, { input, key:JSON.stringify([snapshot.ledger.accountingMode, erpRequestScopeKey(input)]) }];
+  })), [procurementCosts,snapshot?.ledger,ledgerVersion]);
+  const procurementReady = !locked && !collection.loading && !collection.error;
   const remaining = useMemo(() => scopeCollection && collectionRequest
     ? missingErpCostScope(formalSalesLines, {request: collectionRequest, batches: scopeCollection.batches, inboxes: workspaceInboxRecords})
     : filteredCollectible, [scopeCollection, collectionRequest, formalSalesLines, filteredCollectible, workspaceInboxRecords]);
@@ -462,10 +477,21 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
   };
   const filteredMissingKey = useMemo(() => erpRequestScopeKey({ ledger: snapshot?.ledger, ledgerVersion, ...filteredCollectible }), [snapshot?.ledger, ledgerVersion, filteredCollectible]);
   const currentChoices = useRef(null);
-  currentChoices.current = { taskId: collectionTask?.taskId, requestId: collectionTask?.requestId, retryKey: retryAvailable ? retryKey : null, missingKey: filteredMissingKey, recollectReady };
+  currentChoices.current = { taskId: collectionTask?.taskId, requestId: collectionTask?.requestId, retryKey: retryAvailable ? retryKey : null, missingKey: filteredMissingKey, recollectReady, procurementChoices, procurementReady };
+  function openProcurementCosts(source) {
+    const choice = procurementChoices.get(source.id);
+    if (!choice || !procurementReady || recollectionBusyRef.current || collectionBusy) return;
+    setRecollectionError('');
+    setRecollectionIntent({ procurementId:source.id, scopes:{missing:choice.input}, choice:'missing', input:choice.input,
+      filterLabel:source.store+' · '+source.fileName, scopeKey:choice.key, taskId:collectionTask?.taskId,
+      previousRequestId:collectionTask?.requestId ?? effectiveRequestId, task:collectionTask });
+  }
   const isRecollectionCurrent = intent => {
     const current = currentChoices.current;
-    if (!recollectionAliveRef.current || recollectionScopeRef.current !== intent.scopeKey) return false;
+    if (!recollectionAliveRef.current) return false;
+    if (intent.procurementId) return current.procurementReady && current.procurementChoices.get(intent.procurementId)?.key === intent.scopeKey
+      && (intent.run?.stopped || intent.run?.request || intent.taskId === current.taskId);
+    if (recollectionScopeRef.current !== intent.scopeKey) return false;
     if (intent.choice === 'retry') return intent.taskId === current.taskId && intent.previousRequestId === current.requestId && intent.retryKey === current.retryKey;
     if (!current.recollectReady || intent.choice === 'missing' && intent.missingKey !== current.missingKey) return false;
     return intent.run?.stopped || intent.run?.request || intent.taskId === current.taskId;
@@ -1243,6 +1269,10 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
     onScope={choice => { setRecollectionError(''); setRecollectionIntent(value => ({ ...value, choice, input: value.scopes[choice] })); }}
     onClose={() => { if (!recollectionBusyRef.current) setRecollectionIntent(null); }} onConfirm={confirmRecollection} />;
   if (compact) return <section className="profit-cost-tools" aria-label="成本采集与异常处理">
+    <ProcurementCostNotice results={procurementCosts} recent={lastProcurement} store={profitFilter.storeFilter}
+      waiting={Boolean(lastProcurement?.batchIds.length && (!procurement || procurement.version !== procurementVersion ||
+        (lastProcurement.previousVersion === procurement.version && !lastProcurement.batchIds.some(id => procurementCosts.some(source => source.id === id)))))}
+      canStart={procurementReady && !recollectionBusy && !collectionBusy && Boolean(window.shopeersDesktopRuntime?.startErpCollection)} onCollect={openProcurementCosts}/>
     <div className="profit-collection-toolbar">
       <p className="profit-collection-scope">当前筛选范围 · {describeProfitFilter(profitFilter)} · {platformSkcs.length} 个 SKC / {expectedSkus.length} 个 SKU</p>
       {quietRecollection && <Button variant="ghost" className="profit-recollect-link"
