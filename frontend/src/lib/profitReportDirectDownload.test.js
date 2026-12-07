@@ -33,13 +33,20 @@ function fixture(kind) {
   const dispatchRows = [2,3].map((sourceRow, index) => ({ kind: 'dispatch', store: '甲店', platformSkc: 'SKC0',
     businessId: `000000000000000${index}`, quantityExact: index ? '0.5' : '2', order1688: '00001234567890123456789',
     sourceFormat: 'xlsx', fileHash: 'SYNTHETIC', sourceSheet: '原表', sourceRow, mergedFrom: { store: 2, platformSkc: 2, order1688: 2 } }));
-  const deductionRows = kind === 'financial' ? [{ store: '甲店', businessId: '00009', platformSkc: 'SKC0', supplierNumber: '合成货号', signedAmountExact: '-0.00001' }] : [];
+  const deductionRows = kind === 'financial' ? ['00009','00010'].map(businessId => ({ store: '甲店', businessId, platformSkc: 'SKC0', supplierNumber: '合成货号', signedAmountExact: '-0.00001' })) : [];
   const report = { kind, period: '2026-09', revision: 1, totalsExact: reportTotals(products, '2.5', '0.7', deductionRows) };
   return { report, products, dispatchRows, deductionRows };
 }
 
 it.each(['financial','pre_deduction'])('already generates the final %s presentation without archived-file conversion', async kind => {
   const input = fixture(kind), built = buildProfitReportWorkbook(input);
+  const book = XLSX.read(built.bytes, { type: 'array', cellStyles: true });
+  for (const [name, sheet] of Object.entries(book.Sheets)) {
+    // The summary uses row 2 for the store title.
+    const whiteDetail = name === '汇总表' ? 'D4' : 'D2';
+    expect(sheet.D3.s.fgColor?.rgb).toBe('E2E8EA');
+    expect(sheet[whiteDetail].s.patternType).toBe('none');
+  }
   const saved = { ...input.report, templateVersion: built.templateVersion, fileBase64: bytesToBase64(built.bytes), fileSha256: await sha256(built.bytes) };
   const converted = await prepareReportDownload(saved, { dispatchRows: input.dispatchRows, deductionRows: input.deductionRows });
   expect(presentation(built.bytes)).toEqual(presentation(converted));

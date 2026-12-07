@@ -114,7 +114,7 @@ function identifierWarningsXml(rows) {
   }
   return `<ignoredErrors>${rules.join('')}</ignoredErrors>`;
 }
-function sheetXml(rows,{widths,alignment=[],rowHeight=reportRowHeight,freezeFirstRow=false},registry,ignoreIdentifierWarnings){
+function sheetXml(rows,{widths,alignment=[],rowHeight=reportRowHeight},registry,{freezeFirstRow,ignoreIdentifierWarnings}){
   if(rows.length>1048576)throw new Error("报告明细超过 Excel 单页上限，请按账本范围核对来源。");
   const pane = freezeFirstRow
     ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/>' : '';
@@ -174,9 +174,9 @@ function deductionSheet(report,rows) {
   return {name:'扣款',rows:combine([headers(['补扣款单号','SKC','供方货号','扣款金额']),...[...rows].sort(byStore).map(row=>detailRow([identifier(row.businessId??'',1),identifier(row.platformSkc??'',1),identifier(row.supplierNumber??''),deductionNumber(row.signedAmountExact)]))],[headers(['店铺','明细合计']),...stores.map(store=>[identifier(store.store),deductionNumber(store.deductionExact)]),bandRow([text('合计'),deductionNumber(report.totalsExact.deductionExact)])],5),widths:deductionWidths,rowHeight:reportRowHeight,alignment:[null,null,null,'right',null,null,'right']};
 }
 // Saved downloads reuse their original styles while replacing this sheet only.
-export function buildProfitDeductionSheet(report,rows,registry) {
+export function buildProfitDeductionSheet(report,rows,registry,layout) {
   const sheet=deductionSheet(report,rows);
-  return sheetXml(sheet.rows,sheet,registry,report.templateVersion === REPORT_TEMPLATE_VERSION);
+  return sheetXml(sheet.rows,sheet,registry,layout);
 }
 
 export function buildProfitReportWorkbook({report,products,dispatchRows=[],deductionRows=[],legacyLayout=false}) {
@@ -186,7 +186,7 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
     ? [text("代发"), number(totals.dispatchQuantityExact,2), number(totals.dispatchAmountExact)]
     : [text("代发（未录入）")];
   const right=[[],headers(["店铺","销量","利润"]),...totals.stores.map(store=>[storeLabel(store.store),number(store.quantityExact,2),profitNumber(store.profitExact)]),bandRow([text("商品合计"),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
-  const sheets=[{name:"汇总表",freezeFirstRow:!legacyLayout,rows:combine(groupedProductRows(products,totals.stores,financial && !legacyLayout),right,11),widths:[...productWidths,2,16,12,20],alignment:[null,null,null,"center","right",null,"right","right","right","right",null,null,"center","right"]}];
+  const sheets=[{name:"汇总表",rows:combine(groupedProductRows(products,totals.stores,financial && !legacyLayout),right,11),widths:[...productWidths,2,16,12,20],alignment:[null,null,null,"center","right",null,"right","right","right","right",null,null,"center","right"]}];
   // Reserve template names before sanitizing dynamic store tabs.
   const used=new Set(["汇总表","代发表","扣款","核算采购"]);
   for(const store of totals.stores){
@@ -216,7 +216,8 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
     });
   }
   const registry=createStyles(legacyLayout);
-  const sheetFiles=sheets.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(sheet.rows[0]?.[1]?.value==='SKU'?mergeProfitSkcRows(sheet.rows):sheet.rows,sheet,registry,!legacyLayout)]);
+  const layout = { freezeFirstRow: !legacyLayout, ignoreIdentifierWarnings: !legacyLayout };
+  const sheetFiles=sheets.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(sheet.rows[0]?.[1]?.value==='SKU'?mergeProfitSkcRows(sheet.rows):sheet.rows,sheet,registry,layout)]);
   const files=[['[Content_Types].xml',`${declaration}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],['_rels/.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],['xl/workbook.xml',`${declaration}<workbook xmlns="${ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sheet,i)=>`<sheet name="${xml(sheet.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],['xl/_rels/workbook.xml.rels',`${declaration}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],['xl/styles.xml',registry.xml()],...sheetFiles];
   return {bytes:zip(files),fileName:profitReportFileName(report,{dispatchRows}),templateVersion:REPORT_TEMPLATE_VERSION};
 }
@@ -269,6 +270,6 @@ export async function prepareReportDownload(report, { dispatchRows, deductionRow
     throw new Error('这份报告未录入代发，无法补齐代发单号。');
   }
   const { formatSavedReportLayout } = await import('./savedReportLayout');
-  return formatSavedReportLayout(bytes, { preserveSummaryView: FINAL_FILE_TEMPLATES.includes(report.templateVersion) });
+  return formatSavedReportLayout(bytes, { preserveSheetViews: FINAL_FILE_TEMPLATES.includes(report.templateVersion) });
 }
 export async function downloadReportFile(report, options){const bytes=await prepareReportDownload(report, options);const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=options?.useStoredFile && report.fileName ? report.fileName : profitReportFileName(report,options);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}

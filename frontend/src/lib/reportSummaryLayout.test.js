@@ -44,17 +44,17 @@ it('removes frozen/split panes and their selections while preserving zoom and no
   expect(unfreezeReportSheet(output)).toBe(output);
 });
 
-function expectOnlySummaryHeaderFrozen(book) {
+function expectFrozenHeaders(book, frozenNames = book.SheetNames) {
   book.SheetNames.forEach((name, index) => {
     const xml = xmlFile(book, `xl/worksheets/sheet${index + 1}.xml`);
     const panes = xml.match(/<pane\b[^>]*\/>/g) ?? [];
-    if (name === '汇总表') {
+    if (frozenNames.includes(name)) {
       expect(panes).toEqual(['<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>']);
       expect(xml).toContain('<selection pane="bottomLeft" activeCell="A2" sqref="A2"/>');
     } else expect(panes).toEqual([]);
   });
 }
-it.each(['pre_deduction', 'financial'])('exports %s with only the summary header frozen and both right-hand totals below it', async kind => {
+it.each(['pre_deduction', 'financial'])('keeps every %s header fixed and both right-hand totals below the summary header', async kind => {
   const report = reportFor(kind), snapshot = structuredClone({ report, products, dispatchRows, deductions });
   const built = buildProfitReportWorkbook({ report, products, dispatchRows, deductionRows: deductions }), book = read(built.bytes), summary = book.Sheets['汇总表'];
   expect(built.templateVersion).toBe(REPORT_TEMPLATE_VERSION);
@@ -62,12 +62,12 @@ it.each(['pre_deduction', 'financial'])('exports %s with only the summary header
   expect(summary.L3).toMatchObject({ t: 's', v: '00027' });expect(summary.M3).toMatchObject({ t: 'n', v: 35 });expect(summary.N3).toMatchObject({ t: 'n', v: 8.5 });
   expect(summary.L6.v).toBe('项目');expect(summary.L7.v).toBe('代发');
   expect(xmlFile(book, 'xl/styles.xml')).toContain('rgb="FFDDE5F3"');expect(xmlFile(book, 'xl/styles.xml')).toContain('rgb="FFEBEEF5"');
-  expectOnlySummaryHeaderFrozen(book);
+  expectFrozenHeaders(book);
   const stored = { ...report, templateVersion: built.templateVersion, fileBase64: bytesToBase64(built.bytes), fileSha256: await sha256(built.bytes) }, original = structuredClone(stored);
   const output = await prepareReportDownload(stored, { dispatchRows, ...(kind === 'financial' ? { deductionRows: deductions } : {}) });
   const repeated = formatSavedReportLayout(output), after = read(repeated);
-  expectOnlySummaryHeaderFrozen(read(output));
-  expectOnlySummaryHeaderFrozen(after);
+  expectFrozenHeaders(read(output));
+  expectFrozenHeaders(after);
   for (const name of book.SheetNames) {
     expect(after.Sheets[name]['!merges']).toEqual(book.Sheets[name]['!merges']);
     for (const [address, cell] of Object.entries(book.Sheets[name])) if (cell.v != null) expect(after.Sheets[name][address]).toMatchObject({ t: cell.t, v: cell.v });
@@ -104,22 +104,29 @@ it.each(['pre_deduction', 'financial'])('limits %s number-as-text exceptions to 
   if (process.env.REPORT_QA_DIR) writeFileSync(process.env.REPORT_QA_DIR + '/' + kind + '-identifiers.xlsx',bytes);
 });
 
-it('keeps @18 downloads and legacy reconstructions free of the new identifier rules', async () => {
+it.each(['profit-zebra@18-frozen-summary-header', 'profit-zebra@20-full-amounts'])('keeps %s downloads in their original palette and summary-only view', async templateVersion => {
   const report = reportFor('financial'), options = {dispatchRows,deductionRows:deductions};
   const files = archive(read(buildProfitReportWorkbook({report,products,...options}).bytes));
+  const hasIdentifierRules = templateVersion === 'profit-zebra@20-full-amounts';
   for (const [path, data] of files) if (path.startsWith('xl/worksheets/')) {
-    files.set(path,new TextDecoder().decode(data).replace(/<ignoredErrors>.*?<\/ignoredErrors>/g,''));
+    let xml = new TextDecoder().decode(data);
+    if (path !== 'xl/worksheets/sheet1.xml') xml = unfreezeReportSheet(xml);
+    if (!hasIdentifierRules) xml = xml.replace(/<ignoredErrors>.*?<\/ignoredErrors>/g,'');
+    files.set(path,xml);
   }
+  const stylesPath = 'xl/styles.xml';
+  files.set(stylesPath,new TextDecoder().decode(files.get(stylesPath)).replace('FFE2E8EA','FFF8F9FC'));
   const bytes = writeReportArchive(files);
-  const stored = {...report,templateVersion:'profit-zebra@18-frozen-summary-header',downloadFormat:REPORT_DOWNLOAD_FORMAT,
+  const stored = {...report,templateVersion,downloadFormat:REPORT_DOWNLOAD_FORMAT,
     fileBase64:bytesToBase64(bytes),fileSha256:await sha256(bytes)};
   expect(await prepareReportDownload(stored)).toEqual(bytes);
   expect(await prepareReportDownload(stored,{useStoredFile:true})).toEqual(bytes);
   const rebuilt = await prepareReportDownload(stored,options);
-  expectOnlySummaryHeaderFrozen(read(rebuilt));
-  for (const data of [rebuilt,buildProfitReportWorkbook({report,products,legacyLayout:true,...options}).bytes]) {
-    expect(new TextDecoder().decode(data)).not.toContain('<ignoredError');
-  }
+  const book = read(rebuilt);
+  expectFrozenHeaders(book, ['汇总表']);
+  expect(xmlFile(book,stylesPath)).toContain('FFF8F9FC');
+  book.SheetNames.forEach((_, i) => expect(xmlFile(book,`xl/worksheets/sheet${i+1}.xml`).includes('<ignoredErrors>')).toBe(hasIdentifierRules));
+  expect(new TextDecoder().decode(buildProfitReportWorkbook({report,products,legacyLayout:true,...options}).bytes)).not.toContain('<ignoredError');
 });
 it('returns the original unfrozen @17 workbook when downloading a past export', async () => {
   const report = reportFor('pre_deduction');
