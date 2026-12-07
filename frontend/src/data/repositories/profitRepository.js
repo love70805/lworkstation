@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import { isProcurement, PROCUREMENT } from '../../domain/procurementIdentity';
 import { erpInboxSummary, indexedErpInboxSummary } from '../../domain/erpInboxSummary';
 import { profitCostFields, profitCostWithinPeriod, packProfitSearch, unpackProfitSearch } from '../../domain/profitPageProjection';
 import { committedCostSource, readCostSaleIdentities } from './costActionSources';
@@ -344,9 +345,16 @@ export async function createOrGetMonthlyLedger({
   return ledger;
 }
 
-async function readSalesImportPlan(workspaceId, period, items, signal) {
-  const ledgerId = monthlyLedgerId(workspaceId, period);
+async function readSalesImportPlan(workspaceId, period, items, signal, targetLedgerId) {
+  const ledgerId = targetLedgerId ?? monthlyLedgerId(workspaceId, period);
   const ledger = operatingLedger(await db.ledgers.get(ledgerId));
+  if (items.some(isProcurement) || targetLedgerId) {
+    if (!targetLedgerId || !items.every(isProcurement) || ledger?.workspaceId !== workspaceId || ledger.period !== period)
+      throw new Error('代采文件与当前月度账本不一致，请重新选择账本。');
+    const member = await getActiveMemberContext();
+    if (member.workspaceId !== workspaceId || !['admin','finance'].includes(member.role))
+      throw new Error('当前成员无此账本的财务权限。');
+  }
   let existingRows = await db.salesRows.where("ledgerId").equals(ledgerId).toArray();
   const batches = await db.importBatches.where("ledgerId").equals(ledgerId).toArray();
   const pending = computeSalesImportPlan({ ledger, existingRows, batches, items, ledgerId, period }, { signal });
@@ -354,17 +362,18 @@ async function readSalesImportPlan(workspaceId, period, items, signal) {
   return { ledger, plan: await Dexie.waitFor(pending) };
 }
 
-export async function previewSalesImports({ workspaceId = DEFAULT_WORKSPACE_ID, period, items, signal }) {
+export async function previewSalesImports({ workspaceId = DEFAULT_WORKSPACE_ID, period, items, signal, targetLedgerId }) {
   const normalizedPeriod = normalizeLedgerPeriod(period);
   const prepared = await prepareSalesImportSnapshot(items, { period: normalizedPeriod, signal });
-  return db.transaction("r", db.ledgers, db.salesRows, db.importBatches, async () => {
-    const { plan } = await readSalesImportPlan(workspaceId, normalizedPeriod, prepared, signal);
+  return db.transaction("r", db.settings, db.ledgers, db.salesRows, db.importBatches, async () => {
+    const { plan } = await readSalesImportPlan(workspaceId, normalizedPeriod, prepared, signal, targetLedgerId);
     return plan;
   });
 }
 
 export async function saveSalesImports({
   workspaceId = DEFAULT_WORKSPACE_ID,
+  targetLedgerId,
   period,
   items,
   preview,
@@ -381,7 +390,7 @@ export async function saveSalesImports({
   const auditActor = await resolveProfitAuditActor(importedBy);
   return db.transaction("rw", db.workspaces, db.settings, db.products, db.platformSkus, db.supplierOffers, db.ledgers, db.importBatches, db.salesRows, db.erpCostBatches, db.erpCostRows, db.costApprovals, db.auditEvents, async () => {
     checkCancelled();
-    const { ledger, plan } = await readSalesImportPlan(workspaceId, normalizedPeriod, prepared, signal);
+    const { ledger, plan } = await readSalesImportPlan(workspaceId, normalizedPeriod, prepared, signal, targetLedgerId);
     if (!preview || preview.ledgerId !== plan.ledgerId || preview.inputSignature !== plan.inputSignature) {
       throw new Error("导入配置已变化，请重新校验整批文件。");
     }
@@ -409,6 +418,7 @@ export async function saveSalesImports({
       const batchId = makeId("IMP");
       const savedBatch = {
         id: batchId, ledgerId: plan.ledgerId, workspaceId, fileName: item.fileName, fileHash: item.fileHash,
+        ...(isProcurement(item) ? { sourceKind: PROCUREMENT } : {}),
         mapping: item.mapping, filterOptions: item.filterOptions ?? null, createdAt, status: "completed", store: item.storeName, period: normalizedPeriod,
         sourceRowCount: item.summary.sourceRowCount, validRowCount: (item.rowSource?.rowCount ?? item.rows.length),
         ignoredRowCount: item.summary.ignoredCount ?? 0, errorCount: 0, skippedRowCount: item.summary.ignoredCount ?? 0,

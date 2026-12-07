@@ -1,6 +1,7 @@
 import { Exact as Decimal } from './profitAmounts';
 import { assertDomain } from "./errors";
 import { canonicalPlatformSku, normalizePlatformSku } from "./identifiers";
+import { isProcurement } from './procurementIdentity';
 
 function normalizedText(value) {
   return String(value ?? "").normalize("NFKC").trim();
@@ -14,7 +15,7 @@ function money(value) {
   return new Decimal(value ?? 0);
 }
 
-export function createLedgerGroupKey({ store, platformSkc, supplierNumber, legacyFallbackSku = "" }) {
+export function createLedgerGroupKey({ store, platformSkc, supplierNumber, legacyFallbackSku = "", sourceKind }) {
   const normalizedStore = normalizedText(store);
   const normalizedSupplier = normalizedText(supplierNumber);
   const groupSkc = normalizedText(platformSkc) || normalizedSupplier || normalizedText(legacyFallbackSku);
@@ -26,6 +27,7 @@ export function createLedgerGroupKey({ store, platformSkc, supplierNumber, legac
     canonicalKeyPart(normalizedStore),
     canonicalKeyPart(groupSkc),
     canonicalKeyPart(normalizedSupplier),
+    ...(isProcurement({ sourceKind }) ? ['代采'] : []),
   ].join("\u001f");
 }
 

@@ -34,7 +34,9 @@ it('directly exports the checked current report in one click without a finalizat
  expect(document.querySelector('[role=dialog]')).toBeNull();expect(container.textContent).not.toMatch(/定稿|重开/);
 });
 it('exports without optional dispatch or pending deductions and keeps both source entries available',async()=>{
- await mount({deduction:null,dispatch:null});expect(button('导出未扣款报告').disabled).toBe(false);expect(button('登记代发')).toBeDefined();expect(button('登记扣款')).toBeDefined();
+ const onEdit=vi.fn();
+ await mount({deduction:null,dispatch:null},{onEdit});expect(button('导出未扣款报告').disabled).toBe(false);expect(button('登记代发')).toBeDefined();expect(button('登记扣款')).toBeDefined();
+ await act(async()=>button('导入代采记账表').click());expect(onEdit).toHaveBeenCalledWith('procurement');
  await act(async()=>button('导出未扣款报告').click());expect(mock.save).toHaveBeenCalledWith({ledgerId:'L',kind:'pre_deduction'},expect.any(Object));
 });
 it('uses current data for legacy finalized ledgers and permits source updates directly',async()=>{

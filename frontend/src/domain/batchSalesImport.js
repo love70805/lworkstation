@@ -1,6 +1,8 @@
 import { createLedgerGroupKey, createLedgerSkuKey, summarizeLedgerRows } from "./ledgerImport";
 import { validateSalesMapping } from "../lib/salesImport";
 import { normalizeSalesSourceCoverage, salesSourceDateEvidence } from "./selectionSalesLabels";
+import { isProcurement, salesImportGroup as importGroup } from './procurementIdentity';
+const storeSales = (rows, store) => rows.filter(row => !isProcurement(row) && canonicalStore(row.store) === store);
 
 export const canonicalStore = (value) => String(value ?? "").normalize("NFKC").trim().toUpperCase();
 
@@ -15,6 +17,7 @@ export function importSignature(value) {
 export function effectiveImportOptions(item) {
   const filters = item.filterOptions ?? {};
   return {
+    ...(isProcurement(item) ? { sourceKind: item.sourceKind } : {}),
     importMode: item.importMode ?? "append",
     sourceCoverage: item.sourceCoverage ?? null,
     mapping: Object.fromEntries(Object.entries(item.mapping ?? {}).filter(([, value]) => Boolean(value))),
@@ -67,7 +70,7 @@ export function prepareSalesImportItems(items, { period, ownedRows = false } = {
     if (importMode === "replace_store_month" && sourceCoverage?.scope !== "full_month") fail("完整替换本店本月需要声明完整月台账。");
     if (!item.itemId || ids.has(item.itemId)) fail("文件标识缺失或重复，请重新选择文件。");
     if (!store) fail("请确认店铺。");
-    if (stores.has(store)) fail("整批不能有两个文件属于同一店铺。");
+    if (!isProcurement(item) && stores.has(store)) fail("整批不能有两个文件属于同一店铺。");
     if (!item.fileHash) fail("缺少来源文件哈希，请重新解析。");
     if (hashes.has(item.fileHash)) fail("整批存在相同文件内容，请移除重复文件并核对店铺。");
     const mappingIssues = validateSalesMapping(item.mapping ?? {}, { defaultStore: storeName });
@@ -83,6 +86,10 @@ export function prepareSalesImportItems(items, { period, ownedRows = false } = {
       // Staged rows were freshly cloned by IndexedDB into a disposable worker;
       // they have no caller aliases and do not need a second whole-file copy.
       const row = ownedRows ? raw : structuredClone(sourceSalesRow(raw));
+      if (isProcurement(row) !== isProcurement(item)) fail("销售来源类型与文件不符。");
+      if (isProcurement(row) && (importMode !== 'append' || !row.orderId || !row.sourceAddedDate?.startsWith(period + '-') ||
+          !row.platformSkc || !row.supplierNumber || row.quantity <= 0 || row.amount < 0 ||
+          Number(row.amountExact) !== row.amount || Number(row.quantityExact) !== row.quantity)) fail("代采明细的结算月份、货款、数量或商品归属无效。");
       if (ownedRows) for (const key of ['id', 'workspaceId', 'ledgerId', 'batchId', 'importedAt']) delete row[key];
       row.store = storeName;
       row.groupKey = createLedgerGroupKey(row);
@@ -98,15 +105,15 @@ export function prepareSalesImportItems(items, { period, ownedRows = false } = {
 // Caller passes one ledger's current rows. Whole-store deletion is authorized
 // only by the explicit mode; a completeness declaration alone keeps group scope.
 export function getSalesImportReplacementRows(existingRows, pendingItems) {
-  const keys = new Set(pendingItems.flatMap(item => item.rows.map(row => row.groupKey)));
+  const keys = new Set(pendingItems.flatMap(item => item.rows.map(importGroup)));
   const stores = new Set(pendingItems.filter(item => item.importMode === "replace_store_month" && item.sourceCoverage?.scope === "full_month").map(item => canonicalStore(item.storeName)));
-  return existingRows.filter(row => keys.has(row.groupKey) || stores.has(canonicalStore(row.store)));
+  return existingRows.filter(row => keys.has(importGroup(row)) || !isProcurement(row) && stores.has(canonicalStore(row.store)));
 }
 
 // Only these fields participate in grouping and the established financial
 // summary. Full source values are hashed before this disposable projection;
 // writes still read the immutable full rows from the import stage.
-const planRowFields = ['id','batchId','store','groupKey','skuKey','platformSkc','supplierNumber','platformSku','sku','attribute','sourceRow','quantity','amount','isDeduction','deductionAmount','penalty','orderId','order1688','hasDirectUnitCost','directUnitCost','hasDirectPenalty','directPenalty'];
+const planRowFields = ['id','batchId','store','groupKey','skuKey','platformSkc','supplierNumber','platformSku','sku','attribute','sourceRow','quantity','amount','isDeduction','deductionAmount','penalty','orderId','order1688','hasDirectUnitCost','directUnitCost','hasDirectPenalty','directPenalty','sourceKind','procurementBusinessId','procurementSourceId'];
 const projectPlanRow = row => Object.fromEntries(planRowFields.filter(key => row[key] !== undefined).map(key => [key,row[key]]));
 
 export async function compactSalesImportPlan(input, loadItem) {
@@ -117,7 +124,7 @@ export async function compactSalesImportPlan(input, loadItem) {
   for (const id of candidateIds) snapshot.batches.set(id, await effectiveRowsSignature(existingRows.filter(row => row.batchId === id)));
   for (const item of input.items) if (item.importMode === 'replace_store_month' && input.batches.some(batch => batch.fileHash === item.fileHash)) {
     const store = canonicalStore(item.storeName);
-    if (!snapshot.stores.has(store)) snapshot.stores.set(store, await effectiveRowsSignature(existingRows.filter(row => canonicalStore(row.store) === store)));
+    if (!snapshot.stores.has(store)) snapshot.stores.set(store, await effectiveRowsSignature(storeSales(existingRows, store)));
   }
   input.existingRows = existingRows.map(projectPlanRow);
   existingRows = null;
@@ -140,12 +147,14 @@ async function planSalesImportsCore({ ledger, existingRows, batches, items, ledg
   const rowsByGroup = new Map();
   const rowsByBatch = new Map();
   for (const row of existingRows) {
-    if (!rowsByGroup.has(row.groupKey)) rowsByGroup.set(row.groupKey, []);
+    const key = importGroup(row);
+    if (!rowsByGroup.has(key)) rowsByGroup.set(key, []);
     if (!rowsByBatch.has(row.batchId)) rowsByBatch.set(row.batchId, []);
-    rowsByGroup.get(row.groupKey).push(row);
+    rowsByGroup.get(key).push(row);
     rowsByBatch.get(row.batchId).push(row);
   }
   const results = [];
+  const incomingProcurement = new Set();
   for (const item of items) {
     const candidates = batches.filter((batch) => batch.fileHash === item.fileHash);
     if (candidates.some((batch) => canonicalStore(batch.store) !== canonicalStore(item.storeName))) {
@@ -159,19 +168,26 @@ async function planSalesImportsCore({ ledger, existingRows, batches, items, ledg
           && importSignature(effectiveImportOptions(batch)) === importSignature(effectiveImportOptions(item))
           && batch.validRowCount === item.rows.length
           && (snapshot ? snapshot.batches.get(batch.id) : await effectiveRowsSignature(rowsByBatch.get(batch.id) ?? [])) === rowSignature
-          && (item.importMode !== "replace_store_month" || (snapshot ? snapshot.stores.get(canonicalStore(item.storeName)) : await effectiveRowsSignature(existingRows.filter(row => canonicalStore(row.store) === canonicalStore(item.storeName)))) === rowSignature)) {
+          && (item.importMode !== "replace_store_month" || (snapshot ? snapshot.stores.get(canonicalStore(item.storeName)) : await effectiveRowsSignature(storeSales(existingRows, canonicalStore(item.storeName)))) === rowSignature)) {
           duplicate = batch; break;
         }
       }
     }
     const incomingGroups = new Map();
     for (const row of item.rows) {
-      if (!incomingGroups.has(row.groupKey)) incomingGroups.set(row.groupKey, []);
-      incomingGroups.get(row.groupKey).push(row);
+      const key = importGroup(row);
+      if (!incomingGroups.has(key)) incomingGroups.set(key, []);
+      incomingGroups.get(key).push(row);
     }
     const keys = new Set(incomingGroups.keys());
+    if (isProcurement(item) && !duplicate) {
+      for (const key of keys) {
+        if (incomingProcurement.has(key)) throw new Error(item.fileName + ' 与本次其他文件含相同的代采交易，请核对后分次导入。');
+        incomingProcurement.add(key);
+      }
+    }
     const replaceStore = item.importMode === "replace_store_month";
-    const replacementKeys = replaceStore ? new Set([...keys, ...existingRows.filter(row => canonicalStore(row.store) === canonicalStore(item.storeName)).map(row => row.groupKey)]) : keys;
+    const replacementKeys = replaceStore ? new Set([...keys, ...storeSales(existingRows, canonicalStore(item.storeName)).map(importGroup)]) : keys;
     const overlaps = duplicate ? [] : [...replacementKeys].flatMap((groupKey) => {
       const oldRows = rowsByGroup.get(groupKey) ?? [];
       if (!oldRows.length) return [];

@@ -25,7 +25,7 @@ export async function readProfitPageSales(ledger) {
   await Promise.all([db.salesRows.count(), observeTableRevision('salesRows')]);
   const revision = salesRevision();
   // Ownership for legacy rows is proved by the current parent on each snapshot.
-  const packed = revision ? await cachedDerived({ scope:[ledger.workspaceId, ledger.id], formula:'profit-page-sale-groups@2', revisionReader:salesRevision, revision, compute }) : await compute();
+  const packed = revision ? await cachedDerived({ scope:[ledger.workspaceId, ledger.id], formula:'profit-page-sale-groups@3', revisionReader:salesRevision, revision, compute }) : await compute();
   const existing = decoded.get(packed)?.deref();
   if (existing) return existing;
   const view = unpackProfitSaleGroups(packed);

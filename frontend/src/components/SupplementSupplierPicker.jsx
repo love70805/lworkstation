@@ -3,7 +3,7 @@ import { includesSearch } from '../lib/textSearch';
 
 export const ALL_SUPPLEMENT_MARKERS = '__all_source_records__';
 
-export default function SupplementSupplierPicker({ markers, selection, search, onSearch, onChange, disabled }) {
+export default function SupplementSupplierPicker({ markers, selection, search, onSearch, onChange, disabled, groupLabel = '选择扣款货号' }) {
   const query = search.trim().normalize('NFKC');
   const matches = markers.filter(marker => includesSearch(marker, query));
   const selected = new Set(selection === ALL_SUPPLEMENT_MARKERS ? markers : selection);
@@ -25,7 +25,7 @@ export default function SupplementSupplierPicker({ markers, selection, search, o
       <Button disabled={disabled || selection === ALL_SUPPLEMENT_MARKERS} onClick={() => onChange(ALL_SUPPLEMENT_MARKERS)}>采用全部货号</Button>
     </div>
     <p role="status">已选 {count} / {markers.length} 个完整货号{query ? `，搜索匹配 ${matches.length} 个` : ''}。搜索自动全选匹配货号；清空搜索保留已选，可逐项取消。</p>
-    <div className="report-supplier-options" role="group" aria-label="选择扣款货号">
+    <div className="report-supplier-options" role="group" aria-label={groupLabel}>
       {matches.map(marker => <label className="report-supplier-option" key={marker}>
         <input type="checkbox" checked={selected.has(marker)} disabled={disabled} onChange={event => toggle(marker, event.target.checked)} /><span>{marker}</span>
       </label>)}

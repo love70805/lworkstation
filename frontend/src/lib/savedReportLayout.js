@@ -43,6 +43,7 @@ export function formatSavedReportLayout(bytes, { preserveSheetViews = true } = {
     const sheet=book.Sheets[name],widths=profitReportSheetWidths(sheet,name);
     const tag=tags[book.SheetNames.indexOf(name)],relation=relations.find(row=>attribute(row,'Id')===attribute(tag,'r:id')),target=relation&&attribute(relation,'Target');
     if(!target||!/^worksheets\/sheet\d+\.xml$/.test(target))return fail();
+    if (preserveSheetViews && sheet.A1?.v === '报账单号' && sheet.M1?.v === '代采利润') continue;
     if(!widths){files.set('xl/'+target,new TextEncoder().encode(unfreezeReportSheet(clearReportMergeValues(read('xl/'+target),sheet))));continue;}
     const file='xl/'+target,product=sheet.B1?.v==='SKU',dispatch=dispatchColumns(sheet);
     const lastRow=XLSX.utils.decode_range(sheet['!ref']).e.r+1;

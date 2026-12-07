@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/release-2-3-0",
+  "integrationBranch": "codex/store-procurement-2-4-0",
   "requiredCommits": [
     {
-      "module": "release-2.2.11",
-      "commit": "e2712d2476cdc5ef4ebe7a8e582020fa87e6461e"
+      "module": "release-2.3.0",
+      "commit": "4530917faeb2d25da9f4ec64e62dcc3f644ab503"
     }
   ]
 }

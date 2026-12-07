@@ -16,7 +16,7 @@ export async function readPageSaleChunks(workspaceId, ledgerId, { parent, cache 
   const keys = await read('page-sales-keys@1', [], () => db.salesRows.where('ledgerId').equals(ledgerId).primaryKeys());
   const chunks = [];
   for (let offset = 0; offset < keys.length; offset += 12000) {
-    const shard = await read('page-sales-columns@1', [offset], async () => {
+    const shard = await read('page-sales-columns@2', [offset], async () => {
       const parts = [];
       for (let i = offset; i < Math.min(offset + 12000, keys.length); i += 1000) {
         const ids = keys.slice(i, i + 1000), first = ids[0], last = ids.at(-1);

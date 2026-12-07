@@ -6,6 +6,8 @@ import { db } from "../db/clientDatabase";
 import { readLedgerSalesRows, readLedgerStoreNames } from './ledgerReadCache';
 import { cachedDerived, sourceRevision, assertSourceRevision, retrySourceRead, observeSourceRevision } from '../db/derivedCache';
 import { makeId } from "../db/utils";
+import { procurementSummary } from '../../domain/storeProcurement';
+import { isProcurement } from '../../domain/procurementIdentity';
 import { getActiveMemberContext } from "./selectionRepository";
 import { getLatestLedgerCosts } from "./profitRepository";
 import { normalizeSupplementCandidate } from "../../domain/monthlySupplements";
@@ -50,6 +52,13 @@ const localAudit = (context,action,objectId,after,before=null) => db.auditEvents
 export async function readMonthlyReportState(ledgerId,{includeReports=true}={}){
   return retrySourceRead(() => readMonthlyReportStateOnce(ledgerId,includeReports));
 }
+async function readStoreProcurement(ledger) {
+  const batchIds = await db.importBatches.where('ledgerId').equals(ledger.id)
+    .filter(batch => batch.workspaceId === ledger.workspaceId && isProcurement(batch)).primaryKeys();
+  const rows = batchIds.length ? await db.salesRows.where('batchId').anyOf(batchIds)
+    .filter(row => row.ledgerId === ledger.id && row.workspaceId === ledger.workspaceId && isProcurement(row)).toArray() : [];
+  return procurementSummary(rows);
+}
 async function readMonthlyReportStateOnce(ledgerId,includeReports){
     await observeSourceRevision();
     const revision = sourceRevision();
@@ -58,11 +67,11 @@ async function readMonthlyReportStateOnce(ledgerId,includeReports){
     Object.assign(ledger, await projectAccountingLedger(ledger, ledger.accountingMode));
     // The source editor needs stores and adopted batches, not ERP cost rows or
     // a complete calculation context. Keep those reads for actual previews.
-    const [stores,dispatch,deduction,reports]=await Promise.all([readLedgerStoreNames(ledger.workspaceId,ledgerId),adopted(ledger,'dispatch'),adopted(ledger,'deduction'),includeReports?readLedgerReportHeaders(ledger,revision):[]]);
+    const [stores,dispatch,deduction,reports,procurement]=await Promise.all([readLedgerStoreNames(ledger.workspaceId,ledgerId),adopted(ledger,'dispatch'),adopted(ledger,'deduction'),includeReports?readLedgerReportHeaders(ledger,revision):[],readStoreProcurement(ledger)]);
     const batches=await db.monthlySupplementBatches.where('ledgerId').equals(ledgerId).toArray();
     const adoptedRows=orderSupplementPresentation(await readAdoptedRows(ledgerId, dispatch, deduction));
     assertSourceRevision(revision);
-    return {ledger,stores,dispatch,deduction,batches,adoptedRows,reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+    return {ledger,stores,dispatch,deduction,procurement,batches,adoptedRows,reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt))};
 }
 export async function readSavedProfitReport(reportId){
   return db.transaction('r',tables(),async()=>{
