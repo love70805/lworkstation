@@ -1,6 +1,6 @@
 // Per-ledger versions are disposable display metadata. The ordinary table
 // clock remains authoritative for older writers, resets and overlapping writes.
-const tables = new Set(['ledgers', 'salesRows', 'erpCostRows', 'erpCostBatches',
+const tables = new Set(['ledgers', 'salesRows', 'importBatches', 'erpCostRows', 'erpCostBatches',
   'costApprovals', 'monthlySupplementBatches', 'monthlySupplementRows']);
 const prefix = table => 'shopeers-trend-revision-v1:' + table;
 const keyFor = (table, ledgerId) => prefix(table) + ':ledger:' + ledgerId;

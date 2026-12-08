@@ -33,7 +33,11 @@ export function computeDerived(kind, input) {
   if (kind === 'sales-profit') return buildSalesProfitAnalysis(input);
   if (kind === 'sales') {
     const result = aggregateDailySales(input.rows, { period: input.period, includeSkuStats: false });
-    return { ...result, chartMonth: buildSalesMonth({ ...result, sourceRows: input.rows }, { store: input.store, today: input.today }) };
+    const chartMonth = buildSalesMonth({ period:input.period, sourceRows:input.rows }, input);
+    const daily = new Map(result.daily.map(day => [day.date,day]));
+    return { ...result, chartMonth, coverage:{...result.coverage,status:chartMonth.coverage},
+      daily:chartMonth.daily.filter(day => day.status === 'data' || day.status === 'known_zero').map(day =>
+        daily.get(day.date) ?? {date:day.date,quantityExact:'0',revenueExact:'0',sourceRowCount:0}) };
   }
   if (kind === 'day') return aggregateDailySalesDetails(input.rows, { period: input.period, date: input.date });
   // UI needs only the first source reference. Immutable report generation calls

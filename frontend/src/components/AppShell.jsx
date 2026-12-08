@@ -137,7 +137,8 @@ export default function AppShell({ children, pageClass = "" }) {
   const effectiveSidebarCollapsed = sidebarCollapsed ?? compactSidebar;
 
   const productOrigin = pathname === '/profit' && typeof location.state?.productOrigin === 'string' && /^\/products\/edit\?/.test(location.state.productOrigin) ? location.state.productOrigin : null;
-  const trendOrigin = ['/products/edit','/profit'].includes(pathname) ? readTrendOrigin(location.state) : null;
+  const routeOrigin = ['/products/edit','/profit'].includes(pathname) ? readTrendOrigin(location.state) : null;
+  const trendOrigin = routeOrigin && (!navigationContext?.workspaceId || routeOrigin.workspaceId === navigationContext.workspaceId) ? routeOrigin : null;
   const backTarget = useMemo(() => {
     if (baseNavigation.some((item) => item.path === pathname) || pathname === '/data-security') return null;
     if (pathname.startsWith("/products") || pathname.startsWith("/capture")) return "/products";
@@ -391,7 +392,9 @@ export default function AppShell({ children, pageClass = "" }) {
           {navigation.filter(item => item.id !== "diagnostics").map((item) => {
             const Icon = item.icon;
             return (
-              <Link className={`nav-item ${isActive(pathname, item) ? "active" : ""}`} to={item.path} key={item.path} title={item.label} aria-current={isActive(pathname, item) ? "page" : undefined}>
+              <Link className={`nav-item ${isActive(pathname, item) ? "active" : ""}`} to={item.id === 'workspace' && trendOrigin ? trendOrigin.href : item.path}
+                state={item.id === 'workspace' && trendOrigin ? trendReturnLocation(trendOrigin).state : undefined}
+                key={item.path} title={item.label} aria-current={isActive(pathname, item) ? "page" : undefined}>
                 <Icon size={18} />
                 <span>{item.label}</span>
                 {item.count > 0 ? <small className="nav-count">{item.count}</small> : null}
@@ -410,8 +413,8 @@ export default function AppShell({ children, pageClass = "" }) {
           <button type="button" className="icon-button mobile-menu" aria-label="打开导航" title="打开导航" aria-expanded={mobileOpen} aria-controls="app-navigation" onClick={() => setMobileOpen(true)}>
             <img src="/assets/brand/l7-app-icon-master.svg" alt="" width="32" height="32" draggable="false" />
           </button>
-          {trendOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(trendOrigin.href,trendReturnLocation(trendOrigin))}><ArrowLeft size={17} />返回趋势明细</button>
-            : productOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(productOrigin,{replace:true})}><ArrowLeft size={17} />返回商品资料</button>
+          {productOrigin && (!trendOrigin || trendOrigin.area === 'observation') ? <button type="button" className="topbar-trend-return" onClick={() => navigate(productOrigin,{replace:true,state:{trendOrigin}})}><ArrowLeft size={17} />返回商品资料</button>
+            : trendOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(trendOrigin.href,trendReturnLocation(trendOrigin))}><ArrowLeft size={17} />{trendOrigin.area === 'observation' ? '返回工作区首页' : '返回趋势明细'}</button>
             : backTarget ? <IconButton icon={ArrowLeft} label="返回上一级" className="global-back" onClick={goBack} /> : null}
           <span className="topbar-location">{navigation.find(item => isActive(pathname, item))?.label}</span>
         </div>

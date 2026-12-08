@@ -52,7 +52,7 @@ function latestProduct({key, ledgerId, period, revenue}, {ledger, products, iden
   }
   return {
     key, ledgerId, period, mode:ledger.accountingMode, recentRevenue:revenue.toFixed(),
-    sku:rows[0].platformSku, skc:rows[0].platformSkc || rows[0].groupSkc || '',
+    sku:rows[0].platformSku, skc:rows[0].platformSkc || '',
     specifications:[...specifications],
     stores:[...stores].sort(),
     minUnit:units[0] ?? null, maxUnit:units.at(-1) ?? null,

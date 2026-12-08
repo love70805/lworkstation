@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { canonicalStore } from './batchSalesImport';
 import { parseSalesAddedDate } from './salesAnalytics';
+import { CostFraction } from './profitAmounts';
 const Exact = Decimal.clone({ precision: 80 });
 const total = () => ({ revenueExact: '0', quantityExact: '0' });
 export const salesStoreKey = name => canonicalStore(name || '店铺待查');
@@ -44,16 +45,42 @@ export function salesMonthRange(months) {
 export function salesOverviewMonths(months) {
   return months.map(month => ({ ...month, monthlySegments: month.coverage === 'unknown' || month.missingStore ? [] : [{ ...month.monthTotalsExact, key: 'all', store: '全部店铺' }] }));
 }
-export function buildSalesMonth(data, { store = 'all', today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) } = {}) {
+export function salesScopeCoverage(entries) {
+  const unlocated = entries.reduce((sum, item) => sum + item.unlocated, 0);
+  const dates = entries.map(item => item.cutoff).filter(Boolean).sort();
+  const incompleteSource = entries.some(item => !item.full);
+  return { unlocated, incompleteSource, cutoff: dates.at(-1) ?? null,
+    zeroThrough: dates.length === entries.length ? dates[0] : null,
+    coverage: !entries.length ? 'unknown' : unlocated || incompleteSource ? 'partial' : 'complete' };
+}
+
+export function salesDayStatus(date, hasRows, scope, today) {
+  if (date > today) return 'future';
+  if (hasRows) return 'data';
+  if (scope.coverage === 'unknown') return 'unknown';
+  if (scope.unlocated) return 'unknown';
+  if (scope.incompleteSource) return 'uncovered';
+  if (date.slice(0, 7) === today.slice(0, 7) && (!scope.zeroThrough || date > scope.zeroThrough)) return 'unobserved';
+  return 'known_zero';
+}
+
+// Only intact, declared full-month sources can establish a zero in an empty day.
+export function buildSalesMonth(data, { store = 'all', today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }), fullBatches = [] } = {}) {
   const period = data.period, byDay = new Map(), stores = new Map(), byStore = new Map();
-  let sourceCount = 0, unlocated = 0, lastDate = null, storePresent = false;
+  const sources = new Map(fullBatches.map(batch => [batch.id, batch]));
+  const evidence = new Map();
+  let storePresent = false;
   const monthTotalsExact = total();
   for (const row of data.sourceRows ?? []) {
     const key = salesStoreKey(row.store);
     if (store !== 'all' && key !== salesStoreKey(store)) continue;
     storePresent = true;
+    if (!evidence.has(key)) evidence.set(key, { batchId:row.batchId, count:0, full:sources.get(row.batchId)?.storeKey === key, unlocated:0, cutoff:null });
+    const facts = evidence.get(key);
+    facts.count++;
+    if (row.batchId !== facts.batchId) facts.full = false;
     if (row.isDeduction || /盘亏|扣款|罚款|违约/.test(row.movementType ?? '')) continue;
-    stores.set(key, row.store || '店铺待查'); sourceCount++;
+    stores.set(key, row.store || '店铺待查');
     const revenue = new Exact(row.amountExact ?? row.amount ?? 0), quantity = new Exact(row.quantityExact ?? row.quantity ?? 0);
     monthTotalsExact.revenueExact = new Exact(monthTotalsExact.revenueExact).plus(revenue).toFixed();
     monthTotalsExact.quantityExact = new Exact(monthTotalsExact.quantityExact).plus(quantity).toFixed();
@@ -63,9 +90,9 @@ export function buildSalesMonth(data, { store = 'all', today = new Date().toLoca
     monthly.revenueExact = new Exact(monthly.revenueExact).plus(revenue).toFixed();
     monthly.quantityExact = new Exact(monthly.quantityExact).plus(quantity).toFixed();
     const parsed = parseSalesAddedDate(row.sourceAddedDate, { period });
-    if (parsed.dateStatus !== 'valid') { unlocated++; continue; }
+    if (parsed.dateStatus !== 'valid') { facts.unlocated++; continue; }
     const date = parsed.sourceAddedDate;
-    if (date <= today && (!lastDate || date > lastDate)) lastDate = date;
+    if (date <= today && (!facts.cutoff || date > facts.cutoff)) facts.cutoff = date;
     if (!byDay.has(date)) byDay.set(date, new Map());
     const day = byDay.get(date);
     if (!day.has(key)) day.set(key, { ...total(), store: stores.get(key), key });
@@ -74,17 +101,25 @@ export function buildSalesMonth(data, { store = 'all', today = new Date().toLoca
     segment.quantityExact = new Exact(segment.quantityExact).plus(quantity).toFixed();
   }
   const fallback = data.sourceRows == null;
-  const coverage = fallback ? data.coverage.status : !sourceCount ? 'unknown' : unlocated ? 'partial' : 'complete';
+  const coverageByStore = Object.fromEntries([...stores.keys()].map(key => {
+    const {batchId,count,full,unlocated,cutoff} = evidence.get(key);
+    return [key,{unlocated,cutoff,full:full && sources.get(batchId)?.count === count}];
+  }));
+  const scope = salesScopeCoverage(Object.values(coverageByStore));
+  if (fallback && data.coverage.status !== 'unknown') {
+    scope.coverage = 'partial';
+    scope.incompleteSource = true;
+    scope.unlocated = data.undated?.count ?? 0;
+  }
   const [year, month] = period.split('-').map(Number);
   const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const current = period >= today.slice(0, 7);
-  const cutoff = current ? (lastDate && lastDate < today ? lastDate : today) : null;
+  const current = period === today.slice(0, 7);
   const daily = Array.from({ length: count }, (_, index) => {
     const date = `${period}-${String(index + 1).padStart(2, '0')}`;
     const segments = [...(byDay.get(date)?.values() ?? [])].sort((a,b) => a.key.localeCompare(b.key));
     const legacy = fallback ? data.daily.find(day => day.date === date) : null;
     if (legacy?.sourceRowCount) segments.push({ store: store === 'all' ? '店铺合计' : store, key: 'legacy-total', revenueExact: legacy.revenueExact, quantityExact: legacy.quantityExact });
-    const status = date > today ? 'future' : segments.length || legacy?.sourceRowCount ? 'data' : current && (!cutoff || date > cutoff) ? 'unobserved' : coverage === 'complete' ? 'known_zero' : 'unknown';
+    const status = salesDayStatus(date, segments.length, scope, today);
     const sums = segments.reduce((sum, segment) => ({ revenueExact: new Exact(sum.revenueExact).plus(segment.revenueExact).toFixed(), quantityExact: new Exact(sum.quantityExact).plus(segment.quantityExact).toFixed() }), total());
     const known = status === 'data' || status === 'known_zero';
     return { date, status, segments, revenueExact: known ? legacy?.revenueExact ?? sums.revenueExact : null, quantityExact: known ? legacy?.quantityExact ?? sums.quantityExact : null };
@@ -92,7 +127,7 @@ export function buildSalesMonth(data, { store = 'all', today = new Date().toLoca
   const monthlySegments = [...byStore.values()].sort((a, b) => a.key.localeCompare(b.key));
   // Older aggregate-only callers cannot supply an invented per-store breakdown.
   if (fallback && data.monthTotalsExact?.count > 0) monthlySegments.push({ store: store === 'all' ? '店铺合计' : store, key: 'legacy-total', revenueExact: data.monthTotalsExact.revenueExact, quantityExact: data.monthTotalsExact.quantityExact });
-  return { period, daily, monthlySegments, stores: [...stores.values()], coverage, unlocated, cutoff: current ? lastDate : null, isCurrent: current, missingStore: store !== 'all' && !storePresent && !fallback, monthTotalsExact: fallback ? data.monthTotalsExact : monthTotalsExact };
+  return { period, daily, monthlySegments, stores: [...stores.values()], ...scope, coverageByStore, today, isCurrent: current, missingStore: store !== 'all' && !storePresent && !fallback, monthTotalsExact: fallback ? data.monthTotalsExact : monthTotalsExact };
 }
 function nice(value) {
   if (!value) return 0;
@@ -154,4 +189,26 @@ export function salesGroupedSegments(day, metric, scale) {
 }
 export function salesDayDifference(a, b, metric) {
   return a?.[metric] == null || b?.[metric] == null ? null : new Exact(a[metric]).minus(b[metric]).toFixed();
+}
+
+// Compare the same calendar days in adjacent ledgers. Monthly deductions have no daily allocation.
+export function salesMonthToDateChange(month, previous, metric) {
+  if (!month.isCurrent || !month.cutoff || !previous || previous.missingLedger || previous.missingStore) return null;
+  const prior = new Date(month.period + '-01T00:00:00Z');
+  prior.setUTCMonth(prior.getUTCMonth()-1);
+  if (prior.toISOString().slice(0,7) !== previous.period) return null;
+  const end = Math.min(Number(month.cutoff.slice(-2)),previous.daily.length);
+  if (!end) return null;
+  const result = {end, change:null};
+  if (metric === 'profitExact' && (!!month.hasDispatch !== !!previous.hasDispatch || Number(month.undatedDispatchQuantity) > 0 || Number(previous.undatedDispatchQuantity) > 0)) return result;
+  function subtotal(item) {
+    if (item.coverage !== 'complete') return null;
+    if (item.isCurrent && (!item.zeroThrough || Number(item.zeroThrough.slice(-2)) < end)) return null;
+    const days = item.daily.slice(0,end);
+    if (days.length !== end || days.some(day=>!['data','known_zero'].includes(day.status) || day[metric] == null)) return null;
+    return days.reduce((sum,day)=>sum.plus(metric === 'profitExact' ? day.profitFraction ?? day[metric] : day[metric]),CostFraction.from(0));
+  }
+  const current = subtotal(month), before = subtotal(previous);
+  if (current != null && before != null) result.change = current.minus(before).decimal();
+  return result;
 }

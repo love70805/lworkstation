@@ -112,16 +112,16 @@ it('keeps export above the unified details for a legacy cost URL while preservin
  expect(container.querySelector('.sales-analytics')).toBeNull();
 });
 
-it('opens the exact monthly SKC, store and SKU, including its cost evidence target', async () => {
+it.each(['S',''])('opens the exact monthly SKU and store with parent "%s", including its cost evidence target', async skc => {
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const original=state.snapshot, base=original.rows[0];
  state.snapshot={...original,ledger:{...original.ledger,id:'FOCUS'},rows:[
-   {...base,platformSkc:'S',platformSku:'A',store:'甲'},
+   {...base,platformSkc:skc,platformSku:'A',store:'甲'},
    {...base,platformSkc:'S-more',platformSku:'A-extra',store:'甲'},
    {...base,platformSkc:'S',platformSku:'A',store:'乙'},
  ]};
  try {
-   const href=productProfitHref({ledgerId:'FOCUS',skc:'s',sku:'a',stores:['甲']});
+   const href=productProfitHref({ledgerId:'FOCUS',skc:skc.toLowerCase(),sku:'a',stores:['甲']});
    container=document.createElement('div');document.body.append(container);root=createRoot(container);
    await act(async()=>root.render(<MemoryRouter initialEntries={[href]}><ToastProvider><ProfitViewsContent/></ToastProvider></MemoryRouter>));
    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));

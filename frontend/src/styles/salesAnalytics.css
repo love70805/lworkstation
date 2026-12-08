@@ -152,6 +152,10 @@
 .sales-store-pie [aria-pressed="true"], .sales-store-pie [role="button"]:focus { stroke: var(--text); stroke-width: 3; outline: none; }
 .sales-store-pie [role="button"]:hover { opacity: .8; }
 .sales-contribution-ranks { list-style: none; padding: 0; margin: 0; }
+.sales-period-composition:has(.sales-contribution-ranks) .sales-contribution-ranks,
+.sales-period-composition:has(.sales-contribution-ranks) .sales-composition-toggle,
+.sales-period-composition:has(.sales-contribution-ranks) .sales-composition-notes { grid-column: 1 / -1; }
+.sales-period-composition:has(.sales-contribution-ranks) .sales-composition-toggle { justify-self: start; }
 .sales-contribution-ranks button { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 6px; padding: 6px 3px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
 .sales-contribution-ranks button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sales-contribution-ranks button strong { font-variant-numeric: tabular-nums; }
