@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/trend-month-scope-2-4-5",
+  "integrationBranch": "codex/update-details-2-4-6",
   "requiredCommits": [
     {
-      "module": "release-2.4.4",
-      "commit": "633c82458eeb9c199bf93999c8971bdb3247a61d"
+      "module": "release-2.4.5",
+      "commit": "5907778b9ff611a40fb9517156b1cb3850fe971b"
     }
   ]
 }

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { parseUpdateInfo } from "electron-updater/out/providers/Provider.js";
 import releaseAfterPack from "./release-after-pack.cjs";
 import { artifactNameFromPattern, validateLatestArtifacts } from "./release-artifacts.mjs";
 
@@ -56,6 +57,10 @@ const releaseRoot = (localRc || plan.candidateOnly) ? path.join(repositoryRoot, 
 const artifactPath = path.join(releaseRoot, artifactName);
 
 validateLatestArtifacts({ latestRoot: releaseRoot, artifactName, version: plan.version, metadataFile });
+const sourceNotes = fs.readFileSync(path.join(desktopRoot, pkg.build.releaseInfo.releaseNotesFile), "utf8");
+const manifest = parseUpdateInfo(fs.readFileSync(path.join(releaseRoot, metadataFile), "utf8"), metadataFile, releaseRoot);
+const normalizeNotes = value => value?.replace(/\r\n/g, "\n").trim();
+assert.equal(normalizeNotes(manifest.releaseNotes), normalizeNotes(sourceNotes), "Update details must match the packaged release notes");
 
 const artifact = fs.readFileSync(artifactPath);
 const sha256 = crypto.createHash("sha256").update(artifact).digest("hex").toUpperCase();

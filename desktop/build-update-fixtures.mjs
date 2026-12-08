@@ -88,6 +88,7 @@ for (const version of [testConfig.sourceVersion, testConfig.targetVersion]) {
   run(process.execPath, [builderCli,
     ...common,
     `--config.extraMetadata.version=${version}`,
+    `--config.releaseInfo.releaseNotes=本地更新验收夹具 ${version}`,
     `--config.directories.output=release-test/${version}`,
   ]);
 }

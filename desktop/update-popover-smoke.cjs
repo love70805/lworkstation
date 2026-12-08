@@ -17,10 +17,10 @@ if (process.type === "renderer") {
   app.whenReady().then(async () => {
     // Match the production size limits and paint resizes even on a hidden window.
     Menu.setApplicationMenu(null);
-    const window = new BrowserWindow({ width: 296, height: 132, show: false, resizable: false, titleBarStyle: "hidden",
-      minWidth: 280, maxWidth: 296, minHeight: 132, maxHeight: 340,
+    const window = new BrowserWindow({ width: 376, height: 132, show: false, resizable: false, titleBarStyle: "hidden",
+      minWidth: 280, maxWidth: 376, minHeight: 132, maxHeight: 440,
       webPreferences: { preload: __filename, contextIsolation: false, nodeIntegration: true, offscreen: true, backgroundThrottling: false } });
-    ipcMain.handle("fixture:resize", (_event, height) => window.setBounds({ width: 296, height: Math.max(132, Math.min(340, height)) }));
+    ipcMain.handle("fixture:resize", (_event, height) => window.setBounds({ width: 376, height: Math.max(132, Math.min(440, height)) }));
     await window.loadFile(path.join(__dirname, "update-popover.html"));
     const cases = {
       idle: ["check"], checking: [], current: ["check"], available: ["check", "download"],
@@ -34,7 +34,7 @@ if (process.type === "renderer") {
         const state = { appearance, update: { status, currentVersion: recheck ? "2.2.5" : "0.2.10-beta.12",
           availableVersion: recheck ? "2.2.8" : ["downloading", "downloaded"].includes(status) ? "0.2.11-beta.1" : null,
           message: status === "error" ? "更新服务暂时不可用，请稍后重试。".repeat(5) : "更新状态与操作验证", progress: 52, retryAction: status === "canceled" ? "download" : "check",
-          release: { notes: "更新说明".repeat(50), size: 100000, releaseDate: "2026-09-10", releaseUrl: "https://github.com/love70805/lworkstation/releases/" } } };
+          release: { notes: "更新说明".repeat(180), size: 100000, releaseDate: "2026-09-10", releaseUrl: "https://github.com/love70805/lworkstation/releases/" } } };
         await window.webContents.executeJavaScript(`render(${JSON.stringify(state)})`);
         await new Promise(resolve => setTimeout(resolve, 100));
         window.webContents.invalidate();
@@ -73,6 +73,18 @@ if (process.type === "renderer") {
     }
     const invoked = await window.webContents.executeJavaScript("window.__actions");
     for (const action of ["check", "download", "cancel", "retry", "install", "postpone"]) assert.ok(invoked.includes(action));
+    const version = require("./package.json").version;
+    const installed = require("./update-runtime.cjs").createInitialUpdateState({ currentVersion: version, enabled: true });
+    for (const appearance of ["light", "dark"]) {
+      await window.webContents.executeJavaScript(`render(${JSON.stringify({ appearance, update: { ...installed, status: "current", message: "已是最新版本" } })}); notesSection.open = true; requestResize()`);
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const details = await window.webContents.executeJavaScript(`({title:notesTitle.textContent, text:releaseNotes.textContent, items:releaseNotes.querySelectorAll('li').length, overflow:card.scrollWidth>card.clientWidth})`);
+      assert.equal(details.title, `v${version} 更新详情`);
+      assert.ok(details.text.includes(installed.release.notes.split("\n")[0].replace(/^• /, "")));
+      assert.equal(details.items, installed.release.notes.split("\n").filter(line => line.startsWith("• ")).length);
+      assert.equal(details.overflow, false);
+      fs.writeFileSync(path.join(output, `${appearance}-release-notes.png`), (await window.webContents.capturePage()).toPNG());
+    }
     fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({ ok: true, evidence, invoked }, null, 2));
     console.log(`Popover renderer smoke passed: ${output}`);
     app.exit(0);

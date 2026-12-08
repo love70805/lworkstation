@@ -39,7 +39,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .update-card {
   width: 100%;
-  max-height: min(332px, calc(100vh - 8px));
+  max-height: calc(100vh - 8px);
   overflow: auto;
   padding: 10px;
   border: 1px solid var(--border-strong);
@@ -68,7 +68,12 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #progress-value { color: var(--text-muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: right; }
 
 .notes-section { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border); }
-.notes-section p { max-height: 72px; margin: 0; overflow: auto; color: var(--text-muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+#release-notes { max-height: 190px; margin-top: 7px; overflow: auto; color: var(--text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+#release-notes :where(p, ul) { margin: 0; }
+#release-notes ul { padding-inline-start: 17px; }
+#release-notes li + li { margin-top: 3px; }
+#release-notes > * + * { margin-top: 6px; }
+#release-notes:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .link-button { margin-top: 6px; padding: 0; border: 0; color: var(--primary); background: transparent; font-size: 11px; cursor: pointer; }
 
 .update-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 9px; }
@@ -93,6 +98,5 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .channel-label { color: var(--text-muted); font-size: 10px; }
 .notes-section summary { color: var(--primary); font-size: 11px; cursor: pointer; }
-.notes-section[open] p { margin-top: 8px; }
 .update-actions { flex-wrap: wrap; position: sticky; bottom: -10px; padding: 6px 0; background: var(--surface); }
  .update-help { margin: 10px 0 0; color: var(--text-muted, #687583); font-size: 11px; line-height: 1.5; }

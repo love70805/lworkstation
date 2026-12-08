@@ -1,3 +1,5 @@
+const fs = require("node:fs");
+const path = require("node:path");
 const { versionChannel, canUpdate } = require("./update-policy.cjs");
 const { ChannelGitHubProvider } = require("./update-provider.cjs");
 const RELEASES_ORIGIN = "https://github.com";
@@ -105,25 +107,51 @@ function releaseUrlForVersion(version, channel) {
   return `${RELEASES_ORIGIN}${RELEASES_PATH_PREFIX}tag/${tagPrefix}${encodeURIComponent(safeVersion)}`;
 }
 
+function formatReleaseNotes(value, version) {
+  const raw = Array.isArray(value) ? value.map(entry => typeof entry === "string" ? entry : entry?.note || "").join("\n") : String(value || "");
+  const limit = 2400;
+  const notes = raw
+    .replace(/<br\s*\/?\s*>|<\/(?:p|li|div|h[1-6])>/gi, "\n")
+    .replace(/<(?:ul|ol)\b[^>]*>/gi, "\n")
+    .replace(/<li\b[^>]*>/gi, "• ")
+    .split(/\r?\n/)
+    .map(line => plainText(line, limit + 1))
+    .filter((line, index) => index !== 0 || line !== `# ${version}`)
+    .map(line => line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "• "))
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return notes.length > limit ? notes.slice(0, limit - 1).trimEnd() + "…" : notes;
+}
+
 function sanitizeUpdateInfo(info = {}, channel) {
   const version = plainText(info.version, 64);
   return {
     version: version || null,
     size: normalizeSize(info),
     releaseDate: Number.isNaN(Date.parse(info.releaseDate || "")) ? null : new Date(info.releaseDate).toISOString(),
-    notes: plainText(info.releaseNotes, 320),
+    notes: formatReleaseNotes(info.releaseNotes, version),
     releaseUrl: channel === "beta-sidecar" ? releaseUrlForVersion(version, channel) : normalizeReleaseUrl(info.releaseUrl) || releaseUrlForVersion(version),
   };
 }
 
-function createInitialUpdateState({ currentVersion, enabled }) {
+function installedVersionRelease(currentVersion, edition) {
+  let notes;
+  try {
+    notes = fs.readFileSync(path.join(__dirname, "release-notes.md"), "utf8");
+  } catch {
+    return null;
+  }
+  if (notes.split(/\r?\n/, 1)[0].trim() !== `# ${currentVersion}`) return null;
+  return sanitizeUpdateInfo({ version: currentVersion, releaseNotes: notes }, versionChannel(currentVersion, edition));
+}
+
+function createInitialUpdateState({ currentVersion, enabled, edition }) {
   return {
     status: enabled ? "idle" : "disabled",
     currentVersion,
     availableVersion: null,
     progress: 0,
     message: enabled ? "尚未检查更新" : "更新检查尚未启用",
-    release: null,
+    release: installedVersionRelease(currentVersion, edition),
     retryAction: null,
     lastCheckedAt: null,
   };
@@ -150,7 +178,8 @@ function createUpdateRuntime({
     allowPrerelease: currentIsPrerelease,
   });
   if (!channel || safeFeedConfig?.channel !== channel) safeFeedConfig = null;
-  let state = createInitialUpdateState({ currentVersion, enabled: enabled && Boolean(safeFeedConfig) });
+  let state = createInitialUpdateState({ currentVersion, enabled: enabled && Boolean(safeFeedConfig), edition });
+  const installedRelease = state.release;
   let checkPromise = null;
   let downloadPromise = null;
   let downloadToken = null;
@@ -187,20 +216,20 @@ function createUpdateRuntime({
   const rejectTarget = () => {
     acceptedVersion = null;
     downloadedVersion = null;
-    publish({ status: "error", availableVersion: null, release: null, progress: 0,
+    publish({ status: "error", availableVersion: null, release: installedRelease, progress: 0,
       message: "更新版本不符合当前通道或升级顺序", retryAction: "check" });
   };
 
-  updater.on("checking-for-update", () => publish({ status: "checking", message: "正在检查更新", retryAction: null }));
-  updater.on("update-not-available", () => publish({
-    status: "current",
-    availableVersion: null,
-    progress: 0,
-    message: "已是最新版本",
-    release: null,
-    retryAction: null,
-    lastCheckedAt: new Date(now()).toISOString(),
-  }));
+  const checkingState = { status: "checking", availableVersion: null, release: installedRelease, progress: 0, message: "正在检查更新", retryAction: null };
+  updater.on("checking-for-update", () => publish(checkingState));
+  updater.on("update-not-available", (info) => {
+    const sameVersion = info?.version === currentVersion ? sanitizeUpdateInfo(info, channel) : null;
+    publish({
+      status: "current", availableVersion: null, progress: 0, message: "已是最新版本",
+      release: sameVersion ? { ...sameVersion, notes: installedRelease?.notes || sameVersion.notes } : installedRelease,
+      retryAction: null, lastCheckedAt: new Date(now()).toISOString(),
+    });
+  });
   updater.on("update-available", (info) => {
     if (!validTarget(info?.version)) { rejectTarget(); return; }
     acceptedVersion = info.version;
@@ -229,13 +258,11 @@ function createUpdateRuntime({
     if (cancelRequested) return;
     if (state.status !== "downloading" || !validTarget(info?.version) || info.version !== acceptedVersion) { rejectTarget(); return; }
     downloadedVersion = info.version;
-    const release = sanitizeUpdateInfo(info, channel);
     publish({
       status: "downloaded",
-      availableVersion: release.version,
+      availableVersion: downloadedVersion,
       progress: 100,
       message: "更新已下载，可重启安装",
-      release,
       retryAction: null,
     });
   });
@@ -252,7 +279,7 @@ function createUpdateRuntime({
     acceptedVersion = null;
     downloadedVersion = null;
     cancelRequested = false;
-    if (!silent) publish({ status: "checking", message: "正在检查更新", retryAction: null });
+    if (!silent) publish(checkingState);
     checkPromise = updater.checkForUpdates()
       .then((result) => ({ ok: true, available: state.status === "available", result: Boolean(result) }))
       .catch((error) => {
