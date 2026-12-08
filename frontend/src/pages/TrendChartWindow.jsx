@@ -210,13 +210,14 @@ export function useTrendWindow({ root, count, monthly = false, latestSize = coun
     pointer.current = null;
     onWindowChange({ size: chartWindow?.size, offset: count - size - first });
   }
-  return { count, size, start, max, dragging, enabled: !!onWindowChange && min < max, pan, monthly };
+  return { count, size, start, max, dragging, enabled: !!onWindowChange && min < max, pan, monthly,
+    latestSize:Math.min(count,latestSize), showLatest:()=>onWindowChange?.(null), showAll:()=>onWindowChange?.({size:count,offset:0}) };
 }
 
 export default function TrendChartWindow({ view, first, last }) {
   const { count, size, start, enabled, pan, monthly } = view;
   const partial = size < count;
-  if (!enabled && !partial) return null;
+  if (!count) return null;
   const unit = monthly ? '月份' : '日期';
   const range = first === last ? first : first + ' 至 ' + last;
   return <div className="sales-window">
@@ -224,9 +225,11 @@ export default function TrendChartWindow({ view, first, last }) {
       style={{ '--visible-share': (size / count * 100) + '%' }}
       min={0} max={count - size} value={start} step={1} onChange={event => pan(Number(event.target.value))} />}
     <span>图中 {range} · {size} {monthly ? '个月' : '天'}{partial && ' · 合计不变'}</span>
-    <span className="sales-gesture-hint" title="双指张开放大、捏合缩小。也可按住 Ctrl 上下滑动或滚动滚轮。图表获得焦点时，可用 Ctrl 和加减键缩放，Ctrl + 0 查看全部月份。左右拖动或双指横滑平移。">
-      <Touchpad size={15} aria-hidden="true" />
-      {partial && <>左右拖动 · </>}双指缩放或 <kbd>Ctrl</kbd> + 滚轮{partial && <> · <kbd>Ctrl + 0</kbd> 看全部</>}
-    </span>
+    {enabled && <div className="sales-window-actions">
+      {view.latestSize<count && <button type="button" disabled={start+size===count && size===view.latestSize}
+        onClick={view.showLatest}>{monthly?'最近三个月':'最近一个月'}</button>}
+      <button type="button" disabled={!partial} onClick={view.showAll}>看全部</button>
+      <span className="sales-gesture-hint" title="左右拖动平移。按 Ctrl 和加减键或滚轮缩放，Ctrl + 0 查看全部。"><Touchpad size={15} aria-label="支持平移和缩放" /></span>
+    </div>}
   </div>;
 }

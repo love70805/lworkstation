@@ -28,7 +28,8 @@ vi.mock('dexie-react-hooks', async () => {
 });
 let container, root;
 const find = text => [...container.querySelectorAll('button')].find(button => button.textContent === text);
-const choose = async (element, value) => act(async () => Simulate.change(element, { target: { value } }));
+const choose = async (element, value) => act(async () => element.matches('[role="group"]')
+  ? element.querySelector('button[value="'+value+'"]').click() : Simulate.change(element, {target:{value}}));
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   mock.read.mockClear();
@@ -82,7 +83,7 @@ it('search changes reset pagination without destroying the input element', async
 
 it('opens the only visible store from the daily chart and restores the legend on return', async () => {
   expect(container.textContent).not.toContain('对比月份');
-  expect(container.querySelector('[aria-label="趋势周期"]').value).toBe('daily');
+  expect(container.querySelector('[aria-label="趋势周期"] [aria-pressed=true]').value).toBe('daily');
   expect(mock.read).toHaveBeenCalledTimes(1);
   expect(mock.read.mock.calls[0][0].ledgerId).toBe('L');
   const segments = [...container.querySelector('.sales-daily-bar').querySelectorAll('.sales-stack-segment')];
@@ -94,7 +95,9 @@ it('opens the only visible store from the daily chart and restores the legend on
   expect(legend.getAttribute('aria-pressed')).toBe('false');
   expect(container.querySelectorAll('.sales-stack-segment')).toHaveLength(1);
   const summary = container.querySelector('.sales-month-totals');
-  expect([...summary.querySelectorAll('.sales-totals-line > span')].map(item => item.textContent)).toEqual(['所选店铺合计 · 销售原额 ¥130', '销量 13 件']);
+  expect(summary.querySelector('.sales-summary-scope').textContent).toBe('全部月份 · 所选店铺合计');
+  expect(summary.querySelector('[value="revenue"] b').textContent).toBe('¥130');
+  expect(summary.querySelector('[value="units"] b').textContent).toBe('13 件');
   const visibleStore = container.querySelector('.sales-store-legend [aria-pressed="true"]').textContent;
   expect(visibleStore).toBe('乙');
   await act(async () => container.querySelector('.sales-daily-bar').click());

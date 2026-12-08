@@ -6,10 +6,10 @@ vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => ({ scope: JSON.stringi
 it("shows unknown month values as pending while confirmed zero remains numeric", () => {
   state.status="unknown";
   const unknown=renderToStaticMarkup(<SalesAnalytics workspaceId="W" ledgerId="L" />);
-  expect(unknown).toContain("销售原额待查 · 销量待查");
-  expect(unknown).not.toContain("销售原额 ¥0");
+  expect(unknown).toContain("<span>销售原额</span><b>待查</b>");
+  expect(unknown).toContain("<span>销量</span><b>待查</b>");
   state.status="complete";
   const zero=renderToStaticMarkup(<SalesAnalytics workspaceId="W" ledgerId="L" />);
-  expect(zero).toContain("销售原额 ¥0");
-  expect(zero).not.toContain("销售原额待查");
+  expect(zero).toContain("<span>销售原额</span><b>¥0</b>");
+  expect(zero).toContain("<span>销量</span><b>0 件</b>");
 });

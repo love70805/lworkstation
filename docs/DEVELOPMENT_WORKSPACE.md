@@ -19,6 +19,7 @@
 | 当月报告导出 | `frontend/src/data/repositories/profitReportRepository.js`、`frontend/src/pages/MonthlyReportManager.jsx` | 每次导出独立保存 Excel 和来源快照。验证导出途中来源变动、快照写入失败、未录代发、旧账本、重复导出和原件重下。 |
 | 商品资料与选品 | `/products`、`?view=reference` 预存区、`?view=pending` 历史采集资料。`frontend/src/data/repositories/selectionRepository.js` | 导入为新 SKU 建最小草稿，保留台账自带且一致的属性。需要时使用已有对应关系补齐档案，保留人工资料。参考采购价留在选品域。`selectionCatalogUtils.js` 仅放无副作用的归一化工具。 |
 | 本机数据与桌面 | `frontend/src/data/repositories/workspaceRepository.js` 管备份、恢复和诊断。`desktop/` 管远程页面隔离、收件传输和更新 | 复核工作区、来源、请求与证据。桌面传输后由工作台审核和采用正式成本。 |
+| 首页趋势与成本观察 | `SalesAnalytics.jsx`、`SalesMonthChart.jsx`、`WorkspaceCostObservation.jsx` | 进入首页默认按日看最近账本月，月图默认逐店分柱。商品成本观察默认展开，支持手动收起。 |
 
 `frontend/src/data/db/clientDatabase.js` 统一定义 Dexie 表和追加式迁移。`frontend/src/data/database.js` 保留旧导入接口，业务实现归对应 repository。页面样式放在 `frontend/src/styles/` 的模块文件，保留 `frontend/src/styles.css` 的导入顺序。跨模块字段先更新对应领域契约和测试，再接入页面、桌面或 ERP。
 

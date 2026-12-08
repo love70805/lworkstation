@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, useRef, useState, useLayoutEffect } from 'react';
-import { salesSegments, salesGroupedSegments, salesStoreColor, salesStoreKey } from '../domain/salesChartModel';
+import { salesSegments, salesGroupedSegments, salesStoreColor, salesStoreKey, compareSalesStores } from '../domain/salesChartModel';
 import SalesChartTooltip, { useChartHover } from './SalesChartTooltip';
 import Decimal from 'decimal.js';
 import { amountText, groupedAmount, groupedCurrency } from '../domain/profitAmounts';
@@ -9,6 +9,32 @@ const value = input => input == null ? '待查' : new Decimal(input).toFixed();
 const statusText = day => ({ future: '未发生', unobserved: '尚未统计', unknown: '数据待查', absent_store: '所选店铺无记录' }[day?.status] || '数据待查');
 const metricLabel = { revenueExact: '销售额', quantityExact: '销量', profitExact: '商品利润' };
 const metricValue = (number, metric) => metric === 'profitExact' && number != null ? amountText(number) : value(number);
+function axisTicks({min,max,range}, metric) {
+  if (!Number.isFinite(range) || range <= 0) return [];
+  const interval = new Decimal(range).div(4);
+  const power = new Decimal(10).pow(interval.e);
+  const size = interval.div(power).toNumber();
+  const nearest = [1,2,2.5,5,10].reduce((a,b)=>Math.abs(a-size)<=Math.abs(b-size) ? a : b);
+  let step = power.times(nearest);
+  if (metric === 'quantityExact' && range >= 1 && step.lt(1)) step = new Decimal(1);
+  const ticks = [];
+  const last = new Decimal(min).div(step).ceil().toNumber();
+  for (let index = new Decimal(max).div(step).floor().toNumber(); index >= last; index--) {
+    const amount = step.times(index);
+    const unit = amount.abs().gte(1e8) ? '亿' : amount.abs().gte(1e4) ? '万' : '';
+    const label = unit ? amount.div(unit === '亿' ? 1e8 : 1e4).toDecimalPlaces(2).toFixed()+unit : amount.toFixed();
+    ticks.push({label, exact:amount.toFixed(), zero:amount.isZero(), top:new Decimal(max).minus(amount).div(range).times(100).toNumber()});
+  }
+  return ticks;
+}
+function ChartAxis({ticks}) {
+  return <div className="sales-chart-axis" aria-hidden="true">{ticks.map(tick=>
+    <span key={tick.exact} title={tick.exact} style={{top:tick.top+'%'}}>{tick.label}</span>)}</div>;
+}
+function ChartGrid({ticks,zero}) {
+  return <>{ticks.filter(tick=>!tick.zero).map(tick=><div key={tick.exact} className="sales-grid-line" style={{top:tick.top+'%'}} aria-hidden="true" />)}
+    <div className="sales-zero-line" style={{top:zero+'%'}} aria-hidden="true" /></>;
+}
 function profitBreakdown(row) {
   const money = number => number == null ? '待核' : '¥' + metricValue(number, 'profitExact');
   return {
@@ -130,6 +156,7 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
   const showBreakdown = hasDispatch && metric === 'profitExact' && active?.status === 'data' && active.revenueExact != null;
   const firstDay = days[0]?.date, lastDay = days.at(-1)?.date;
   const unit = metric === 'quantityExact' ? '件' : '元';
+  const ticks = useMemo(()=>axisTicks(scale,metric),[scale,metric]);
   function handleChartKey(event) {
     if (event.key === 'Escape' && pinnedSummary) onPin(null);
     const bar = event.target.closest('[data-date]');
@@ -147,11 +174,9 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
       <div>{groups.map(({period, size}, i) => <span key={period} style={{flex:size}}>{labels[i]}</span>)}</div>
     </div>
     <div className="sales-daily-chart" aria-label={'每日' + (hasDispatch && metric === 'profitExact' ? '利润贡献' : metricLabel[metric])}>
-      <div className="sales-chart-axis" aria-hidden="true">{scale.max > 0 ? <span>{value(scale.max)}</span> : null}<span style={{ top: `${scale.zero}%` }}>0</span>{scale.min < 0 ? <span className="sales-axis-min">{value(scale.min)}</span> : null}</div>
+      <ChartAxis ticks={ticks} />
       <div className="sales-chart-plot" data-pan={view.dragging ? 'active' : view.size < view.count ? 'ready' : undefined}>
-        {[0, 25, 50, 75, 100].filter(top => Math.abs(top - scale.zero) > 5).map(top =>
-          <div key={top} className="sales-grid-line" style={{ top: top + '%' }} aria-hidden="true" />)}
-        <div className="sales-zero-line" style={{ top: `${scale.zero}%` }} aria-hidden="true" /><div className="sales-chart-bars">
+        <ChartGrid ticks={ticks} zero={scale.zero} /><div className="sales-chart-bars">
         {days.map((day,index) => {
           const d = Number(day.date.slice(-2)), boundary = index && d === 1;
           const major = multi ? [1,6,11,16,21,26].includes(d) || (day.date === lastDay && d >= 30)
@@ -191,26 +216,21 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
 }
 
 function hoveredMonthColumn(event) {
-  const hit = event.target.closest('.sales-month-column');
-  if (hit) return hit;
-  const columns = event.currentTarget.querySelector('.sales-month-columns');
-  if (!columns?.childElementCount) return event.currentTarget;
-  // The gaps belong to the nearest evenly spaced column. The month remains the drilldown target.
-  const { left, width } = columns.getBoundingClientRect();
-  const index = Math.floor((event.clientX - left) / Math.max(1, width) * columns.childElementCount);
-  return columns.children[Math.max(0, Math.min(index, columns.childElementCount - 1))] ?? event.currentTarget;
+  return event.target.closest('[data-chart-store]') ?? event.currentTarget;
 }
 
 export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [], narrowed, onSelect, mode = 'comparison', chartWindow, onWindowChange }) {
   const root = useRef(null), width = useChartWidth(root);
   const { anchor, entryRatio, events } = useChartHover(hoveredMonthColumn);
-  const names = [...new Set(months.flatMap(month => month.monthlySegments ?? []).map(item => item.store))].filter(name => !hiddenStores.includes(salesStoreKey(name))).sort((a,b) => salesStoreKey(a).localeCompare(salesStoreKey(b)));
+  const names = [...new Map(months.flatMap(month => month.monthlySegments ?? []).map(item=>[salesStoreKey(item.store),item.store])).values()]
+    .filter(name => !hiddenStores.includes(salesStoreKey(name))).sort(compareSalesStores);
   const pin = months.findIndex(item => item.period === chartWindow?.reveal);
-  const view = useTrendWindow({ root, count: months.length, monthly: true, latestSize: 1, pin, chartWindow, onWindowChange });
+  const view = useTrendWindow({ root, count: months.length, monthly: true, latestSize:3, pin, chartWindow, onWindowChange });
   const activeKey = !view.dragging && anchor?.isConnected && anchor.closest('[data-period-key]')?.dataset.periodKey;
   const visible = months.slice(view.start, view.start + view.size), active = visible.find(month => month.ledgerId === activeKey);
   const knownMonth = active && !active.missingStore && active.coverage !== 'unknown' && active.monthTotalsExact?.revenueExact != null;
   const storeRows = (active?.monthlySegments ?? []).filter(segment => !hiddenStores.includes(salesStoreKey(segment.store)));
+  const activeStore = anchor?.dataset.chartStore && storeRows.find(row=>salesStoreKey(row.store)===anchor.dataset.chartStore);
   const showBreakdown = knownMonth && active.hasDispatch && metric === 'profitExact';
   const single = visible.length === 1;
   const pitch = Math.max(1, width - 74) / Math.max(visible.length, 1);
@@ -220,18 +240,26 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
     '--sales-store-gap': Math.min(3, pitch * 0.24 / (names.length + 1)) + 'px',
     '--sales-column-zoom': view.max / (view.size || 1),
   };
-  const ticks = [...[0,25,50,75,100].filter(top => Math.abs(top - scale.zero) > 5), scale.zero].sort((a,b) => a-b);
+  const ticks = useMemo(()=>axisTicks(scale,metric),[scale,metric]);
   return <section ref={root} tabIndex={-1} className={'sales-chart-panel sales-grouped-chart' + (single ? ' is-single-month' : ' is-multi-month') + (single && mode !== 'overview' && width / Math.max(names.length, 1) < 65 ? ' is-dense-month' : '')} aria-label="月度销售图">
     <div className="sales-daily-chart" aria-label={'月度' + (metric === 'profitExact' && months.some(month => month.hasDispatch) ? '利润贡献' : metricLabel[metric])}>
-      <div className="sales-chart-axis" aria-hidden="true">{ticks.map(top => <span key={top} style={{ top: top + '%' }}>{top === scale.zero ? '0' : value(new Decimal(scale.max).minus(new Decimal(scale.range).times(top / 100)).toSignificantDigits(3))}</span>)}</div>
-      <div className="sales-chart-plot sales-month-plot" data-pan={view.dragging ? 'active' : view.size < view.count ? 'ready' : undefined}><div className="sales-month-track">{[0,25,50,75,100].map(top => <div key={top} className="sales-grid-line" style={{ top: top + '%' }} aria-hidden="true" />)}<div className="sales-zero-line" style={{ top: scale.zero + '%' }} aria-hidden="true" />
+      <ChartAxis ticks={ticks} />
+      <div className="sales-chart-plot sales-month-plot" data-pan={view.dragging ? 'active' : view.size < view.count ? 'ready' : undefined}><div className="sales-month-track"><ChartGrid ticks={ticks} zero={scale.zero} />
         <div className="sales-month-groups" style={spacing}>{visible.map((month, index) => {
           const unknown = month.missingStore || month.coverage === 'unknown';
           const actual = unknown ? [] : salesGroupedSegments({ ...month.monthTotalsExact, segments: month.monthlySegments ?? [] }, metric, scale);
-          const segments = names.map(name => actual.find(item => item.store === name) ?? { key: salesStoreKey(name), store: name, [metric]: null });
-          return <button key={month.ledgerId} type="button" data-period-key={month.ledgerId} data-trend-index={view.start + index} data-missing={month.missingLedger || undefined} className={'sales-month-group' + (active === month ? ' is-selected' : '')} aria-label={month.period + '：' + (month.missingLedger ? '未导入' : unknown ? '数据待查' : salesPair(month.monthTotalsExact, metric, month.hasDispatch))} onClick={() => onSelect(month)} {...events}>
+          const byStore = new Map(actual.map(item=>[salesStoreKey(item.store),item]));
+          const segments = names.map(name => byStore.get(salesStoreKey(name)) ?? { key: salesStoreKey(name), store: name, [metric]: null });
+          const monthLabel = month.period + '：' + (month.missingLedger ? '未导入' : unknown ? '数据待查' : salesPair(month.monthTotalsExact, metric, month.hasDispatch));
+          return <div key={month.ledgerId} role="group" data-period-key={month.ledgerId} data-trend-index={view.start + index} data-missing={month.missingLedger || undefined} className={'sales-month-group' + (active === month ? ' is-selected' : '')} aria-label={monthLabel}
+            onClick={event=>onSelect(month,event.target.closest('[data-chart-store]')?.dataset.chartStore)} {...events}>
+            <button type="button" className="sales-month-open" aria-label={monthLabel+'，查看当月店铺'}><span>{labels[index]}</span></button>
             {month.missingLedger ? <span className="sales-no-ledger">{pitch < 16 ? '' : pitch < 45 ? '缺' : '未导入'}</span> :
-            <span className="sales-month-columns">{segments.map(segment => <span className="sales-month-column" key={segment.key}>
+            <span className="sales-month-columns">{segments.map(segment => {
+              const canOpen = mode==='comparison' && segment[metric]!=null && segment.key!=='legacy-total';
+              const Column = canOpen ? 'button' : 'span';
+              return <Column className="sales-month-column" key={segment.key}
+                {...(canOpen ? {type:'button','data-chart-store':salesStoreKey(segment.store),'aria-label':month.period+' · '+segment.store+' · '+salesPair(segment,metric,month.hasDispatch)+'，查看该店商品'} : {})}>
               {segment[metric] == null
                 ? <span className="sales-unknown-mark" style={{ top: Math.min(scale.zero, 94) + '%' }}>·</span>
                 : <>
@@ -239,19 +267,19 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
                   {Number(segment[metric]) === 0 && <span className="sales-zero-tick" style={{ top: scale.zero + '%' }} />}
                 </>}
               {single && mode !== 'overview' ? <span className="sales-column-name">{segment.store}</span> : null}
-            </span>)}</span>}
+            </Column>;})}</span>}
             {unknown && !month.missingLedger && !segments.length ? <span className="sales-unknown-mark" style={{ top: Math.min(scale.zero, 94) + '%' }}>·</span> : null}
-            {single && mode !== 'overview' ? null : <small>{labels[index]}</small>}
-          </button>;
+          </div>;
         })}</div>
       </div></div>
     </div>
     <TrendChartWindow view={view} first={visible[0]?.period} last={visible.at(-1)?.period} />
     {visible.length === 1 && months.length > 1 && <MonthSummary month={visible[0]} />}
-    <p className="sales-chart-note">{metric === 'quantityExact' ? '单位 件' : '单位 元'} · {single ? visible[0]?.period + ' · ' : ''}{mode === 'overview' ? (narrowed ? '所选店铺合计' : '月度合计') : '店铺对比'} · 点击月份查看店铺</p>
+    <p className="sales-chart-note">{metric === 'quantityExact' ? '单位 件' : '单位 元'} · {single ? visible[0]?.period + ' · ' : ''}{mode === 'overview' ? (narrowed ? '所选店铺合计' : '月度合计') : '点店铺柱看商品'} · 点月份看各店合计</p>
     {active && <SalesChartTooltip anchor={anchor} entryRatio={entryRatio}><div className="sales-hover-summary" role="status">
-      <strong>{active.period}</strong>
-      {showBreakdown ? <DispatchProfitSummary totals={active.monthTotalsExact} stores={mode === 'overview' ? [] : storeRows} /> : <>
+      <strong>{active.period}{activeStore ? ' · '+activeStore.store : ''}</strong>
+      {activeStore ? <><span>{salesPair(activeStore,metric,active.hasDispatch)}</span>
+        {metric==='profitExact' && <span>{salesPair(activeStore,'revenueExact')}</span>}</> : showBreakdown ? <DispatchProfitSummary totals={active.monthTotalsExact} stores={mode === 'overview' ? [] : storeRows} /> : <>
         <span>{active.missingLedger ? '未导入账本，不计入合计。' : active.missingStore || active.coverage === 'unknown' ? '数据待查，未按零计算。' : salesPair(active.monthTotalsExact, metric)}</span>
         {mode !== 'overview' && storeRows.map(segment => <small key={segment.key}><i style={{ background: salesStoreColor(segment.store) }} />{segment.store} · {salesPair(segment, metric)}</small>)}
       </>}

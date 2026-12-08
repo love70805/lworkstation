@@ -24,13 +24,11 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); delete globalThis.IS_REACT_ACT_ENVIRONMENT; });
 
-it('defers ledger reads until expanded, releases the view on close and preserves navigation', async () => {
+it('opens on entry, releases the view when closed and preserves navigation and manual toggling', async () => {
   readTopCostProducts.mockResolvedValue([{...rows[0],specifications:['白色 / S','灰色 / M']}]);
   const navigate = vi.fn();
   await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={0} navigate={navigate} />));
-  expect(readTopCostProducts).not.toHaveBeenCalled();
-  expect(host.querySelector('details').open).toBe(false);
-  await open(true);
+  expect(host.querySelector('details').open).toBe(true);
   await waitFor('.reference-mini-row');
   expect(readTopCostProducts).toHaveBeenCalledWith('W');
   const firstRow=host.querySelector('.reference-mini-row');
@@ -43,6 +41,8 @@ it('defers ledger reads until expanded, releases the view on close and preserves
   const calls = readTopCostProducts.mock.calls.length;
   await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={1} navigate={navigate} />));
   expect(readTopCostProducts).toHaveBeenCalledTimes(calls);
+  await open(true);
+  await waitFor('.reference-mini-row');
 });
 
 it('shows loading and a retryable error without blocking overview rendering', async () => {

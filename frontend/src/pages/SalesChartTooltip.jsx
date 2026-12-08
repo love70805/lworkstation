@@ -32,13 +32,13 @@ export function useChartHover(pointerAnchor = event => event.currentTarget) {
   }
   return { anchor, entryRatio: hover?.entryRatio ?? 0.5, events: {
     onFocus: event => {
-      if (event.currentTarget.matches(':focus-visible')) {
-        keyboardAnchor.current = event.currentTarget;
-        setHover({ anchor: event.currentTarget.querySelector('.sales-month-column:only-child') ?? event.currentTarget, entryRatio: null });
+      if (event.target.matches(':focus-visible')) {
+        keyboardAnchor.current = event.target;
+        setHover({ anchor: event.target, entryRatio: null });
       }
     },
     onBlur: event => {
-      if (keyboardAnchor.current === event.currentTarget) keyboardAnchor.current = null;
+      if (event.currentTarget.contains(keyboardAnchor.current)) keyboardAnchor.current = null;
       hide(event);
     },
     // Scrolling can put a new bar under a stationary pointer during keyboard navigation.

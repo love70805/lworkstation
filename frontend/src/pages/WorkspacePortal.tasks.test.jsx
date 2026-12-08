@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({ portal: null, scope: null, month: null }));
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: (_, deps) => deps.length === 2 ? mocks.month : mocks.portal }));
 vi.mock("../components/AppShell", () => ({ default: ({ children }) => <main>{children}</main> }));
 vi.mock("./SalesAnalytics", () => ({ default: () => null }));
+vi.mock("../components/WorkspaceCostObservation", () => ({ default: () => null }));
 vi.mock("../lib/useWorkspaceLedgerScope", () => ({ useWorkspaceLedgerScope: () => mocks.scope ?? ({ ready: true, context: { selected: null, query: "" }, retry: vi.fn() }) }));
 vi.mock("../data/database", () => ({ db: {}, getActiveMemberContext: vi.fn(), getSelectionReferenceSnapshot: vi.fn(), getWorkspaceOperationalSummary: vi.fn() }));
 vi.mock("../data/repositories/ledgerOverviewRepository", () => ({ withCurrentLedgerResults: vi.fn() }));
