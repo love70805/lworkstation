@@ -56,6 +56,11 @@ const sanitized = sanitizeUpdateInfo({
 });
 assert.equal(sanitized.size, 2048);
 assert.equal(sanitized.notes, "修复 详情");
+assert.equal(sanitizeUpdateInfo({ version: "3.0.0", releaseNotes: "# 3.0.0\r\n\r\n- 选择月份\r\n- 清空店铺" }).notes,
+  "• 选择月份\n• 清空店铺");
+assert.equal(sanitizeUpdateInfo({ releaseNotes: [{ note: "<ul><li>第一项</li><li>第二项</li></ul>" }] }).notes,
+  "• 第一项\n• 第二项");
+assert.equal(sanitizeUpdateInfo({ releaseNotes: "月".repeat(600) }).notes.length, 600);
 assert.match(sanitized.releaseUrl, /^https:\/\/github\.com\/love70805\/lworkstation\/releases\/tag\/v0\.2\.6$/);
 assert.doesNotMatch(sanitizeError(new Error("C:\\Users\\demo\\secret.exe failed")), /Users|secret\.exe/);
 assert.equal(sanitizeError(new Error('503 Service Unavailable "method: GET url: https://example.invalid/latest.yml"')), "更新服务暂时不可用，请稍后重试");
@@ -224,6 +229,8 @@ assert.equal(runtime.snapshot().status, "canceled");
 const retryDownload = await runtime.download();
 assert.equal(retryDownload.ok, true);
 assert.equal(runtime.snapshot().status, "downloaded");
+assert.equal(runtime.snapshot().release.notes, "beta 测试更新链验证", "a download notification containing only the version keeps its description");
+assert.equal(runtime.snapshot().release.size, 4096);
 assert.equal(runtime.snapshot().progress, 100);
 assert.equal(updater.downloadCalls, 2);
 assert.equal(runtime.canInstall(), true);

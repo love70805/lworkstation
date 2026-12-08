@@ -29,12 +29,12 @@
       </div>
 
       <details id="notes-section" class="notes-section" hidden>
-        <summary>更新详情</summary>
+        <summary id="notes-title">更新详情</summary>
+        <div id="release-notes" role="region" aria-labelledby="notes-title" tabindex="0" hidden></div>
         <dl class="release-details">
           <div id="size-row" hidden><dt>安装包</dt><dd id="package-size">--</dd></div>
           <div id="date-row" hidden><dt>发布日期</dt><dd id="release-date">--</dd></div>
         </dl>
-        <p id="release-notes"></p>
         <button id="release-notes-action" class="link-button" type="button">查看完整说明</button>
       </details>
 
@@ -46,7 +46,7 @@
         <button data-update-action="install" class="primary-button" type="button" hidden>重启安装</button>
         <button data-update-action="postpone" class="secondary-button" type="button" hidden>稍后</button>
       </div>
-      <p class="update-help">关闭此浮窗不会取消下载；“稍后”保留已下载的更新。</p>
+      <p class="update-help" hidden></p>
     </main>
     <script src="./update-popover.js"></script>
   </body>

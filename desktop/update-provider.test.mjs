@@ -24,7 +24,7 @@ function fixture(current, { edition, channel = versionChannel(current, edition),
     if (missing) throw new Error("404 missing channel metadata");
     const tag = /\/download\/(?:beta-sidecar-)?v([^/]+)\//.exec(request)?.[1];
     assert.ok(tag, `unexpected request: ${request}`);
-    const data = yaml(metadata ?? tag);
+    const data = yaml(metadata ?? tag) + "releaseNotes: |-\n  - 按月选择店铺\n  - 保留已选范围\n";
     return channel === "beta-sidecar" && !wrongAsset ? data.replaceAll("Lworkstation-", "Lworkstation-Beta-Setup-") : data;
   } };
   let downloads = 0;
@@ -37,6 +37,25 @@ function fixture(current, { edition, channel = versionChannel(current, edition),
   const runtime = createUpdateRuntime({ updater, CancellationToken, currentVersion: current, enabled, edition,
     feedConfig: { ...PRODUCTION_FEED_CONFIG, channel } });
   return { updater, runtime, requests, downloads: () => downloads };
+}
+
+{
+  const version = require("./package.json").version;
+  const { runtime } = fixture(version, { latest: version });
+  const installed = runtime.snapshot().release;
+  assert.ok(installed?.notes.length > 0, "installed notes are available before a network check");
+  assert.equal(installed.version, version);
+  assert.equal((await runtime.check()).available, false);
+  assert.equal(runtime.snapshot().release.notes, installed.notes);
+  const offline = fixture(version, { latest: version, missing: true }).runtime;
+  assert.equal((await offline.check()).ok, false);
+  assert.equal(offline.snapshot().release.notes, installed.notes);
+  const olderFeed = fixture(version, { latest: "0.1.0" }).runtime;
+  await olderFeed.check();
+  assert.equal(olderFeed.snapshot().release.version, version, "a lower feed version cannot replace installed notes");
+  const upgrade = fixture("0.2.4").runtime;
+  await upgrade.check();
+  assert.equal(upgrade.snapshot().release.notes, "• 按月选择店铺\n• 保留已选范围");
 }
 
 // Exercise the installed upstream branch: beta currently selects a newer stable.

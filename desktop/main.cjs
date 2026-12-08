@@ -70,8 +70,8 @@ const {
 const SHELL_TOP_HEIGHT = 80;
 const DESKTOP_ICON_PATH = path.join(__dirname, "assets", desktopEdition.iconFile);
 const UPDATE_POPOVER_MIN_HEIGHT = 132;
-const UPDATE_POPOVER_MAX_HEIGHT = 340;
-const UPDATE_POPOVER_WIDTH = 296;
+const UPDATE_POPOVER_MAX_HEIGHT = 440;
+const UPDATE_POPOVER_WIDTH = 376;
 const DEV_URL = process.env.SHOPEERS_DESKTOP_DEV_URL;
 const VISUAL_SMOKE = process.env.SHOPEERS_DESKTOP_VISUAL_SMOKE === "1";
 const visualDimension = (name, fallback, min, max) => VISUAL_SMOKE
@@ -149,7 +149,7 @@ const smokeRequiresUpdateCheck = process.env.SHOPEERS_DESKTOP_SMOKE_REQUIRE_UPDA
 const smokeRequiresErpV2 = process.env.SHOPEERS_DESKTOP_SMOKE_ERP_V2 === "1";
 const updateSmokeReportPath = process.env.SHOPEERS_DESKTOP_UPDATE_SMOKE_REPORT;
 let updateRuntime = null;
-let updateState = createInitialUpdateState({ currentVersion: app.getVersion(), enabled: app.isPackaged });
+let updateState = createInitialUpdateState({ currentVersion: app.getVersion(), enabled: app.isPackaged, edition });
 let updateInstallInvocationCount = 0;
 let updateInstallPromise = null;
 let updateInstaller = createUpdateInstaller({ executable: process.execPath, userDataPath: app.getPath('userData'), edition });

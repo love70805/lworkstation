@@ -1,6 +1,6 @@
 {
   "name": "shopeers-desktop",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "private": true,
   "description": "Lworkstation Windows desktop shell",
   "author": "Lworkstation Team",
@@ -31,6 +31,9 @@
   "build": {
     "appId": "com.shopeers.workstation",
     "productName": "Lworkstation",
+    "releaseInfo": {
+      "releaseNotesFile": "release-notes.md"
+    },
     "directories": {
       "output": "release"
     },
@@ -64,6 +67,7 @@
       "shell-state.cjs",
       "shell.js",
       "update-runtime.cjs",
+      "release-notes.md",
       "update-policy.cjs",
       "update-provider.cjs",
       "update-popover.html",

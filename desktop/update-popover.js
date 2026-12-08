@@ -12,12 +12,15 @@ const progressRow = document.querySelector("#progress-row");
 const progressBar = document.querySelector("#progress-bar");
 const progressValue = document.querySelector("#progress-value");
 const notesSection = document.querySelector("#notes-section");
+const notesTitle = document.querySelector("#notes-title");
 const releaseNotes = document.querySelector("#release-notes");
 const releaseNotesAction = document.querySelector("#release-notes-action");
+const updateHelp = document.querySelector(".update-help");
 const actions = [...document.querySelectorAll("[data-update-action]")];
 let latestState = null;
 const pendingActions = new Set();
 let actionError = '';
+let displayedNotes = "";
 
 const statusLabels = {
   disabled: "未启用",
@@ -51,6 +54,33 @@ function requestResize() {
   if (height > 0) void window.updatePopover.resize(height);
 }
 
+function renderNotes(notes) {
+  releaseNotes.hidden = !notes;
+  if (notes === displayedNotes) return;
+  displayedNotes = notes;
+  releaseNotes.replaceChildren();
+  let list;
+  for (const line of notes.split("\n")) {
+    if (line.startsWith("• ")) {
+      if (!list) {
+        list = document.createElement("ul");
+        releaseNotes.append(list);
+      }
+      const item = document.createElement("li");
+      item.textContent = line.slice(2);
+      list.append(item);
+    } else {
+      list = null;
+      if (line) {
+        const paragraph = document.createElement("p");
+        paragraph.textContent = line;
+        releaseNotes.append(paragraph);
+      }
+    }
+  }
+  releaseNotes.scrollTop = 0;
+}
+
 function render(state) {
   if (!state?.update) return;
   latestState = state;
@@ -76,9 +106,12 @@ function render(state) {
   progressValue.textContent = `${Math.round(progress)}%`;
 
   notesSection.hidden = !release.notes && !release.releaseUrl && !release.size && !release.releaseDate;
-  releaseNotes.hidden = !release.notes;
-  releaseNotes.textContent = release.notes || "";
+  notesTitle.textContent = release.version ? `v${release.version} 更新详情` : "更新详情";
+  renderNotes(release.notes || "");
   releaseNotesAction.hidden = !release.releaseUrl;
+  releaseNotesAction.textContent = release.notes ? "查看完整说明" : "在发布页查看更新说明";
+  updateHelp.hidden = !["downloading", "downloaded"].includes(update.status);
+  updateHelp.textContent = update.status === "downloading" ? "关闭浮窗后会继续下载。" : "选择「稍后」后，可从左上角版本号继续安装。";
 
   const disabled = name => name === 'cancel' ? pendingActions.has('cancel') : pendingActions.size > 0;
   actions.forEach((button) => { button.hidden = true; button.disabled = disabled(button.dataset.updateAction); });
