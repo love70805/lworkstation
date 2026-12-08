@@ -20,10 +20,11 @@ import { readObservationEvidence, readTopCostProducts, readWorkspaceCostObservat
 it('reads live SKU prices and sums product profit across stores without any saved profit lines', async () => {
   expect(await db.profitLines.count()).toBe(0);
   const scope = {workspaceId:'W', ledgerId:'L', store:'乙', platformSku:'SKU'};
-  await db.salesRows.add({...scope,platformSkc:'SKC',quantity:3,amount:40,penalty:0});
+  await db.salesRows.add({...scope,platformSkc:'SKC',attribute:'白色 / 2 件',quantity:3,amount:40,penalty:0});
+  await db.salesRows.add({...scope,platformSkc:'SKC',attribute:'白色双件装',quantity:0,amount:0,penalty:0});
   await saveManualCostOverride({...scope,unitCost:4.239,reason:'已复核'});
   const read = async () => (await readTopCostProducts('W'))[0];
-  expect(await read()).toMatchObject({sku:'SKU',period:'2026-08',mode:'weighted',
+  expect(await read()).toMatchObject({sku:'SKU',specifications:['白色 / 2 件','白色双件装'],period:'2026-08',mode:'weighted',
     recentRevenue:'80',minUnit:'4.23',maxUnit:'9',profit:'45.81'});
   await toggleAccountingMode('W');
   expect(await read()).toMatchObject({mode:'historical_lowest',minUnit:'2',maxUnit:'2',profit:'66.5'});

@@ -8,6 +8,8 @@ import { requestErpInboxRefresh } from '../lib/erpInboxEvents';
 
 export function revealErpCollectionProgress() {
   const panel = document.getElementById('erp-collection-progress');
+  const record = panel?.closest('details');
+  if (record) record.open = true;
   panel?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   panel?.focus({ preventScroll: true });
 }

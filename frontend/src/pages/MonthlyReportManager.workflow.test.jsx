@@ -70,7 +70,10 @@ it('does not close a source editor when a prior report exists',async()=>{
 it('keeps the monthly summary source entry editable for the operating workflow',async()=>{
  await mount();const onEdit=vi.fn(),target={...ledger,status:'ready',operationWorkflow:2};
  const summary=monthlyProfitSummary({ledger:target,missingCostCount:0,productProfitExact:'93',reportState:{ledgerId:'L',workspaceId:'W',data:{ledger:target,stores:['甲'],dispatch,deduction,reports:[formal]}}});
- await act(async()=>root.render(<MonthlyProfitSummary summary={summary} ledger={target} onEdit={onEdit}/>));
+ const onShowRates=vi.fn();
+ await act(async()=>root.render(<MonthlyProfitSummary summary={summary} ledger={target} onEdit={onEdit} onShowRates={onShowRates}/>));
+ expect(button('店铺利润率').closest('.profit-summary-total')).toBeTruthy();
+ await act(async()=>button('店铺利润率').click());expect(onShowRates).toHaveBeenCalledOnce();
  expect(button('更新扣款')).toBeDefined();await act(async()=>button('更新扣款').click());expect(onEdit).toHaveBeenCalledWith('deduction');
 });
 it('reports a stale snapshot without downloading a file or claiming success',async()=>{

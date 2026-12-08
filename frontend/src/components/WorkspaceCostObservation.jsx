@@ -10,10 +10,13 @@ import { Button } from './UI';
 function ObservationRow({ row, navigate }) {
   const range = row.minUnit !== row.maxUnit;
   const pending = row.profit == null;
+  const specification = row.specifications?.join('、');
   return <button type="button" className="reference-mini-row"
-    title={`查看 ${row.period} 商品核算 · ${row.skc || row.sku} · 排名销售额 ${groupedCurrency(row.recentRevenue)}`}
+    title={[specification, row.sku, row.period+' 商品核算', '排名销售额 '+groupedCurrency(row.recentRevenue)].filter(Boolean).join(' · ')}
     onClick={() => navigate(productProfitHref(row))}>
-    <span><strong className="mono">{row.sku}</strong><small>{row.period} · {row.stores.length} 家店</small></span>
+    <span><strong className={specification ? 'observation-spec' : 'mono'}>{specification || row.sku}</strong>
+      {specification && <small className="mono">{row.sku}</small>}
+      <small>{row.period} · {row.stores.length} 家店</small></span>
     <span title={range ? '各店采用单价的最低值和最高值' : undefined}>
       {row.minUnit == null ? '待核' : groupedCurrency(row.minUnit)}
       {range && <span className="reference-price-end">至 {groupedCurrency(row.maxUnit)}</span>}
@@ -38,7 +41,7 @@ function ObservationRows({ workspaceId, refresh, navigate }) {
   const mode = result.rows[0].mode === LOWEST_ACCOUNTING ? '最低成本核算' : '常规核算';
   return <div className="reference-mini-table">
     <p>全部店铺 · {mode} · 显示各商品最近销售月</p>
-    <div className="reference-mini-head"><span>平台 SKU</span><span>采用单价</span><span>商品利润</span></div>
+    <div className="reference-mini-head"><span>台账规格 / SKU</span><span>采用单价</span><span>商品利润</span></div>
     {result.rows.map(row => <ObservationRow key={row.key} row={row} navigate={navigate} />)}
     <p>按各 SKU 最近三个有销售记录月份的销售额排名。点击一行可核对各店明细。</p>
   </div>;

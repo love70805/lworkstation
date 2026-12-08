@@ -7,6 +7,9 @@ import { db, DEFAULT_WORKSPACE_ID, createOrGetMonthlyLedger, setActiveMemberCont
 import { createCurrentProfitReport, readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplement } from './repositories/profitReportRepository';
 import { toggleAccountingMode } from './repositories/inventoryAccountingRepository';
 import { readWorkspaceScopeSummary } from './repositories/ledgerOverviewRepository';
+import { readSalesProfitAnalysis } from './repositories/salesProfitAnalysisRepository';
+import { readLedgerPeriodSalesDetails } from './repositories/salesAnalyticsRepository';
+import { withDetailProfit } from '../domain/salesProfitAnalysis';
 import { procurementFileStore, procurementItem } from '../domain/storeProcurement';
 import { createSalesSourceCoverage } from '../domain/selectionSalesLabels';
 import { readProcurementWorkbook } from '../lib/storeProcurementImport';
@@ -86,6 +89,30 @@ it('keeps procurement sources independent of full sales replacements, retries an
   expect((await confirm({workspaceId,period,items:[ordinary(20)]})).items[0].status).toBe('skipped_duplicate');
   await setActiveMemberContext({workspaceId:'different-workspace',memberId:'other',role:'finance'});
   await expect(previewSalesImports(data)).rejects.toThrow('权限');
+});
+
+it('keeps one trend series per shop and reconciles main and procurement for a day and month', async () => {
+  const date = '2026-11-03', sale = ordinary(20);
+  sale.rows[0].sourceAddedDate = date;
+  await confirm({workspaceId,period,items:[sale]});
+  await confirm(inputs([item(first,'甲'),item(second,'乙')]));
+  await manual('甲',2.999);
+  const scope = {workspaceId,ledgerId:ledger.id};
+  const analysis = await readSalesProfitAnalysis({...scope,daily:true});
+  for (const selectedDate of [null,date]) {
+    const detail = withDetailProfit(await readLedgerPeriodSalesDetails({...scope,date:selectedDate}),analysis,selectedDate);
+    expect(detail.stores).toHaveLength(2);
+    expect(detail.stores.find(s => s.store === '甲')).toMatchObject({
+      revenueExact:'62',profitExact:'39.86',salesSources:{
+        main:{quantityExact:'2',revenueExact:'20',profitExact:'12.62'},
+        procurement:{quantityExact:'4',revenueExact:'42',profitExact:'27.24'},
+      },
+    });
+    const childOnly = detail.stores.find(s => s.store === '乙');
+    expect(Object.keys(childOnly.salesSources)).toEqual(['procurement']);
+    expect(childOnly.salesSources.procurement).toMatchObject({revenueExact:'30',profitExact:null});
+    expect(detail.totalsExact).toMatchObject({quantityExact:'8',revenueExact:'92',profitExact:null});
+  }
 });
 
 it('prices each store once, groups bills by SKU in adjacent store sheets and freezes the source on recalculation',async()=>{

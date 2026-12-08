@@ -1,7 +1,14 @@
 import { isProcurement } from './procurementIdentity';
 import { canonicalPlatformSku } from './identifiers';
 import { exactSum } from './profitReports';
-import { CostFraction } from './profitAmounts';
+import { CostFraction, Exact } from './profitAmounts';
+
+export const shopTotalLabel = store => (/店(?:铺)?$/.test(store) ? store : store+' 店')+'合计';
+
+export function shopProfitRate(profit, revenue) {
+  if (profit == null || revenue == null || new Exact(revenue).isZero()) return '—';
+  return new Exact(profit).div(revenue).times(100).toFixed(2, Exact.ROUND_HALF_UP)+'%';
+}
 
 function shopSection(store, label, kind, lines, deduction) {
   const missing = new Set(lines.filter(row => row.profitExact == null).map(row => canonicalPlatformSku(row.platformSku))).size;
@@ -24,8 +31,7 @@ export function shopProfitBreakdown(products, stores = []) {
     if (regular.length || !procurement.length || (deduction != null && CostFraction.from(deduction).n !== 0n))
       sections.push(shopSection(store, store, 'main', regular, deduction));
     if (procurement.length) sections.push(shopSection(store, store+'代采', 'procurement', procurement, deduction == null ? null : '0'));
-    const totalLabel = (/店(?:铺)?$/.test(store) ? store : store+' 店')+'合计';
-    const total = procurement.length ? shopSection(store, totalLabel, 'total', [...regular,...procurement], deduction) : sections[0];
+    const total = procurement.length ? shopSection(store, shopTotalLabel(store), 'total', [...regular,...procurement], deduction) : sections[0];
     return {store, sections, total, hasProcurement:Boolean(procurement.length)};
   });
 }

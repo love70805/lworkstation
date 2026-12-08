@@ -68,7 +68,20 @@ describe("automatic ERP request lifecycle", () => {
     const scope = input(); const deps = dependencies(); let current = true;
     deps.register.mockImplementationOnce(async () => { current = false; return { accepted: true }; });
     expect(await ensureAutoErpRequest(scope, { ...deps, isCurrent: () => current })).toBeNull();
-    expect(deps.register.mock.calls.at(-1)[0].request.cancel).toBe(true);
+    expect(deps.register.mock.calls.at(-1)[0].request).toMatchObject({cancel:true,replaceLedgerScope:false});
+  });
+  it('releases only its own registration when a newer request exists on the same ledger', async () => {
+    const scope = input(), deps = dependencies();
+    const owned = await ensureAutoErpRequest(scope,deps);
+    const other = {...owned,id:'newer-request'};
+    await deps.save(other);
+    deps.latest.mockClear();
+    await cancelAutoErpRequest(scope.ledger,{...deps,request:owned});
+    expect(deps.latest).not.toHaveBeenCalled();
+    expect(deps.register.mock.calls.at(-1)[0].request).toMatchObject({id:owned.id,cancel:true,replaceLedgerScope:false});
+    deps.register.mockClear();
+    await cancelAutoErpRequest({...scope.ledger,id:'other-ledger'},{...deps,request:owned});
+    expect(deps.register).not.toHaveBeenCalled();
   });
   it("cancels the previous ledger association explicitly", async () => {
     const scope = input(); const deps = dependencies();

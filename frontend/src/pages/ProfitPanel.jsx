@@ -83,6 +83,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   const [warehouseRate, setWarehouseRate] = useState(0.7);
   const [rateDraft, setRateDraft] = useState("0.7");
   const [rateDialog, setRateDialog] = useState(false);
+  const [shopRatesLedger, setShopRatesLedger] = useState(null);
 
   useEffect(() => {
     const next = readProfitFilter(searchParams, requestedLedgerId || snapshot?.ledger?.id, { workspaceId: snapshot?.ledger?.workspaceId });
@@ -345,8 +346,11 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
         {nextStep.action ? <Button disabled={Boolean(calculation.loading || calculation.error)} onClick={() => navigate(nextStep.key === 'cost' ? allMissingCostsHref : buildProfitHref({ ledgerId: snapshot.ledger.id, view: 'detail' }))}>{nextStep.action}</Button> : null}
       </section> : null}
       {!suppliedSnapshot && missing ? <CostAttention missing={missing} /> : null}
-      {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} onEdit={onEditSupplement} /> : null}
-      <ShopProfitRates rows={calculated} store={storeFilter} state={reportState} ledger={snapshot.ledger} pending={Boolean(calculation.loading || calculation.error)} />
+      {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} onEdit={onEditSupplement}
+        onShowRates={() => setShopRatesLedger(snapshot.ledger.id)} /> : null}
+      <Modal open={shopRatesLedger === snapshot.ledger.id} size="large" title={snapshot.ledger.period+' · 店铺利润率'} onClose={() => setShopRatesLedger(null)}>
+        <ShopProfitRates rows={calculated} store={storeFilter} state={reportState} ledger={snapshot.ledger} pending={Boolean(calculation.loading || calculation.error)} />
+      </Modal>
       <p className="profit-subtotal-label">商品小计 · 当前筛选范围</p>
       <div className="profit-summary-strip profit-summary-products">
         <div className="profit-summary-item"><span>销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small></div>

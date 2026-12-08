@@ -5,6 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { holdsErpCostRequest } from '../integrations/contracts/erp-cost-attempt.mjs';
 import { handleCollectionTaskRequest, recoverCollectionTasks, validateCollectionDelivery, recordCollectionDelivery, collectionCatalogSeed, collectionCostsSettled, normalizeWorkbookLimit } from './erp-collection-tasks.mjs';
 import {createInboxStorage, cloneInboxMetadata} from './erp-inbox-storage.mjs';
 import {DESKTOP_INBOX_BACKUP_FORMAT,INBOX_RUNTIME_KINDS,INBOX_CLEAR_MAINTENANCE_ACTION,validateDesktopInboxBackup} from '../integrations/contracts/desktop-inbox-backup.mjs';
@@ -1293,8 +1294,7 @@ const server = http.createServer(async (req, res) => {
       const replaceLedgerScope = payload?.request?.replaceLedgerScope === true;
       if (replaceLedgerScope && (!requestId || !workspaceId || !String(ledgerId ?? "").trim())) return json(res, 400, { error: "INVALID_ERP_REQUEST", message: "替换账本关联必须提供工作区、账本与请求标识。" });
       const assertTaskNotActive = (targetRequestId) => {
-        if (records.some(item => item.kind === 'collection-task' && item.requestId === targetRequestId && item.status !== 'stopped'
-          && !(item.status === 'cost_complete' && !item.runnerId && (item.catalogMode === 'on_demand' || item.batches.every(batch => batch.catalogStatus === 'completed'))))) {
+        if (records.some(item => item.kind === 'collection-task' && item.requestId === targetRequestId && holdsErpCostRequest(item))) {
           throw Object.assign(new Error('该请求有未完成的采集任务，请先停止任务；展示筛选不能更改采集范围。'), { status: 409, code: 'ERP_TASK_ACTIVE' });
         }
       };

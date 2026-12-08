@@ -11,7 +11,7 @@ export const salesFields = [
   { key: "supplierNumber", label: "供方货号", description: "与平台 SKC 共同组成旧利润工具的一级分组。", required: false, aliases: ["供方货号", "货号", "商家编码", "suppliernumber", "supplier_number", "merchantcode"] },
   { key: "platformSkc", label: "平台 SKC", description: "ERP v8.0 查询使用的父级标识；缺失时仅保留供方货号分组，不能用于 ERP 查询。", required: false, aliases: ["skc", "商品skc", "平台skc", "platformskc", "platform_skc"] },
   { key: "platformSku", label: "平台 SKU", description: "成本匹配和利润计算的全局唯一标识。", required: true, aliases: ["平台sku", "商家sku", "sku", "platformsku", "platform_sku", "seller_sku"] },
-  { key: "attribute", label: "属性/规格", description: "与平台 SKU 共同组成利润明细分组。", required: false, aliases: ["属性集", "属性", "规格", "颜色", "attribute", "variant"] },
+  { key: "attribute", label: "属性/规格", description: "与平台 SKU 共同组成利润明细分组。", required: false, aliases: ["属性集", "属性", "规格", "规格名称", "商品规格名称", "颜色", "attribute", "variant"] },
   { key: "movementType", label: "变动类型", description: "识别盘亏、扣款、罚款和违约记录。", required: false, aliases: ["变动类型", "movementtype", "movement_type", "type"] },
   { key: "quantity", label: "数量", description: "主数量字段；为 0 时回退到客单发货与平台客单之和。", required: false, aliases: ["数量", "计数", "件数", "购买数量", "quantity", "qty", "units", "soldquantity"] },
   { key: "unitPrice", label: "单价", description: "标准台账报表的单价；可与数量相乘得到销售原额。", required: false, aliases: ["单价", "unitprice", "unit_price", "price"] },

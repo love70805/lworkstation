@@ -7,7 +7,7 @@ import { revealErpCollectionProgress } from '../components/ErpBackgroundNotice';
 import { registerCostCatalogCompanion } from "../data/repositories/erpCatalogRepository";
 import { erpLedgerVersion } from '../domain/erpLedgerVersion';
 import { runDerivedComputation } from '../data/repositories/derivedComputationService';
-import { canReviewErpCostRound, currentLedgerCollectionTask, erpCollectionPresentation, hasFinishedCostAttemptWithIssues, isActiveErpCollection } from '../domain/erpCollectionStatus';
+import { canReviewErpCostRound, currentLedgerCollectionTask, erpCollectionPresentation, hasFinishedCostAttemptWithIssues, holdsErpCostRequest, isActiveErpCollection } from '../domain/erpCollectionStatus';
 import { useErpCollectionTasks } from '../hooks/useErpCollectionTasks';
 import ErpCollectionProgress from '../components/ErpCollectionProgress';
 import { formatAccountingUnitCost } from "../lib/profitPrecision";
@@ -192,7 +192,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
   // Keep the finished request available for a targeted retry or optional material lookup.
   const optionalCatalog = collectionTask?.catalogMode === 'on_demand' && collectionTask.status === 'cost_complete'
     && collectionTask.batches.some(batch => batch.catalogStatus !== 'completed');
-  const keepRequest = finishedWithIssues || progressTask !== collectionTask || optionalCatalog;
+  const keepRequest = finishedWithIssues || progressTask !== collectionTask || optionalCatalog || holdsErpCostRequest(collectionTask);
   const scopeCollection = activeCollection ?? (keepRequest ? progressTask : null);
   const collectionRequest = scopeCollection ? requestRecords.find(request => request.id === scopeCollection.requestId) ?? null : null;
   const ledgerVersion = useMemo(() => erpLedgerVersion(snapshot?.batches), [snapshot?.batches]);
@@ -418,9 +418,12 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
         .catch(error => setCollectionError(error.message));
       return;
     }
-    if (scopeCollection && !collectionRequest) return;
     if (scopeCollection) {
-      previousRegistrationRef.current = { ledger: snapshot.ledger, scope: registrationScope };
+      previousRegistrationRef.current = null;
+      if (!collectionRequest) {
+        setRegistrationState({ status:'task_active', message:'原采集任务保留原有范围，正在核对任务记录。' });
+        return;
+      }
       setRegistrationState({ status: 'registered', scope: registrationScope, message: '原任务范围已固定；查看筛选不改变采集范围。' });
       if (!sourceText.trim() && !loadedInboxId) { setCostRequestId(scopeCollection.requestId); setCostRequest(collectionRequest); }
       return;
@@ -428,34 +431,42 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
     const previous = previousRegistrationRef.current;
     const noScope = !registrationSkcs.length;
     const conflict = !activeCollection && scopeHasIdentityConflict;
-    const cancelledLedger = previous && previous.ledger.id === snapshot?.ledger?.id && (previous.scope !== registrationScope || locked || conflict || noScope)
-      ? previous.ledger
-      : snapshot?.ledger && (locked || conflict || noScope) ? snapshot.ledger : null;
-    if (cancelledLedger) {
+    let cancelled = false;
+    const handleError = (error, label) => {
+      if (cancelled) return;
+      if (error.code === 'ERP_TASK_ACTIVE') {
+        setRegistrationState({ status:'task_active', scope:registrationScope, message:'已有采集任务使用原范围，可以在任务记录里查看进度。' });
+        collection.refresh();
+      } else setRegistrationState({ status:'failed', scope:registrationScope, message:label+'：'+error.message });
+    };
+    if (previous?.request && previous.ledger.id === snapshot?.ledger?.id && (previous.scope !== registrationScope || locked || conflict || noScope)) {
       previousRegistrationRef.current = null;
-      void cancelAutoErpRequest(cancelledLedger, { latest: getLatestErpCostRequest, register: registerErpBridgeRequest }).catch((error) => setRegistrationState({ status: "failed", message: `旧回传关联取消失败：${error.message}` }));
+      if (!collection.tasks.some(task => task.requestId === previous.request.id && holdsErpCostRequest(task))) {
+        void cancelAutoErpRequest(previous.ledger, { request:previous.request, register:registerErpBridgeRequest,
+          isCurrent:() => !recollectionBusyRef.current && currentRegistrationScopeRef.current !== previous.scope })
+          .catch(error => handleError(error,'取消旧关联失败'));
+      }
     }
     if (!snapshot?.ledger || locked || conflict || noScope) {
       if (!sourceText.trim() && !loadedInboxId) { setCostRequestId(null); setCostRequest(null); }
       setRegistrationState({ status: "idle", message: "" });
-      return;
+      return () => { cancelled = true; };
     }
-    let cancelled = false;
     setRegistrationState({ status: "registering", scope: registrationScope, message: "正在准备当前范围的 ERP 回传关联" });
     const registerScope = () => {
       registrationStartedRef.current = true;
-      previousRegistrationRef.current = { ledger: snapshot.ledger, scope: registrationScope };
       void ensureAutoErpRequest({ ledger: snapshot.ledger, platformSkcs: registrationSkcs, expectedSkus: registrationExpected, ledgerVersion }, {
         latest: getLatestErpCostRequest, save: saveErpCostRequest, register: registerErpBridgeRequest, prepareHistory: readErpHistoryMappings,
         activeRequest: collectionRequest,
         isCurrent: () => !cancelled && !recollectionBusyRef.current && currentRegistrationScopeRef.current === registrationScope,
       }).then((request) => {
         if (!request || cancelled || currentRegistrationScopeRef.current !== registrationScope) return;
+        previousRegistrationRef.current = { ledger: snapshot.ledger, scope: registrationScope, request };
         setRecollectionTarget(previous => previous ? request : null);
         if (!sourceText.trim() && !loadedInboxId) { setCostRequestId(request.id); setCostRequest(request); }
         setRegistrationState({ status: "registered", scope: registrationScope, message: "回传关联已登记，可在已选范围内分批查询" });
         void registerCostCatalogCompanion(request).catch(() => { /* Cost registration remains usable; explicit catalog supplement can retry. */ });
-      }).catch((error) => { if (!cancelled) setRegistrationState({ status: "failed", scope: registrationScope, message: `登记失败：${error.message}` }); });
+      }).catch(error => handleError(error,'登记失败'));
     };
     const timer = registrationStartedRef.current ? window.setTimeout(registerScope, 300) : null;
     if (timer === null) registerScope();
@@ -514,7 +525,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
           onPrepared: request => {
             setRecollectionTarget(request); setCostRequestId(request.id); setCostRequest(request);
             const scope = erpRequestScopeKey(intent.input);
-            previousRegistrationRef.current = { ledger: intent.input.ledger, scope };
+            previousRegistrationRef.current = null;
             setRegistrationState({ status: 'registered', scope, message: '已准备新的采购总价采集请求。' });
             void registerCostCatalogCompanion(request).catch(() => {});
           },
@@ -1265,6 +1276,8 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
   const taskActions = { retryScope, onRecollect: recollectionLauncherProps.onRecollect, recollectReady: recollectionLauncherProps.recollectReady,
     reviewReady, onRefresh: collection.refresh };
   const recollectionChanged = recollectionIntent && !isRecollectionCurrent(recollectionIntent);
+  const taskRegistrationNotice = registrationState.status === 'task_active' && <p role="status">{registrationState.message}
+    <Button onClick={() => collectionTask ? revealErpCollectionProgress() : collection.refresh()}>{collectionTask ? '查看采集任务' : '刷新任务状态'}</Button></p>;
   const recollectionDialog = <ErpCostRecollectionDialog intent={recollectionIntent} task={collectionTask} editingGuard={costGuard} busy={recollectionBusy} changed={recollectionChanged} error={recollectionError}
     onScope={choice => { setRecollectionError(''); setRecollectionIntent(value => ({ ...value, choice, input: value.scopes[choice] })); }}
     onClose={() => { if (!recollectionBusyRef.current) setRecollectionIntent(null); }} onConfirm={confirmRecollection} />;
@@ -1289,6 +1302,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
       <ErpCollectionProgress {...taskActions} onRecollect={quietRecollection ? undefined : taskActions.onRecollect} costScopeEmpty={costScopeEmpty} retryScopeEmpty={retryScopeEmpty} editingGuard={costGuard} task={progressTask} inboxes={workspaceInboxRecords} onControl={controlCollection} busy={collectionBusy}
         locked={locked} error={collectionError || collection.error} statusError={collection.error} />
     </details> : collection.error ? <ErpCollectionProgress error={collection.error} onRefresh={collection.refresh} /> : null}
+    {taskRegistrationNotice}
     {registrationState.status === 'failed' ? <p role="alert">{registrationState.message}<Button onClick={() => setRegistrationRetry(value => value + 1)}>重试连接</Button></p> : null}
     {scopeHasIdentityConflict ? <p role="alert">部分 SKU 的台账归属有冲突，请先检查导入映射。</p> : null}
     {reviewTarget && !targetRow ? <p role="status">正在读取此商品的成本证据…</p> : null}
@@ -1297,7 +1311,8 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
 
   return (
     <>
-      {!locked && platformSkcs.length > 0 && registrationState.message ? <p className="cost-registration-status" role="status">{registrationState.message}{registrationState.status === "failed" ? <Button onClick={() => setRegistrationRetry((value) => value + 1)}>重试登记</Button> : null}</p> : null}
+      {taskRegistrationNotice}
+      {!locked && platformSkcs.length > 0 && registrationState.message && !taskRegistrationNotice ? <p className="cost-registration-status" role="status">{registrationState.message}{registrationState.status === "failed" ? <Button onClick={() => setRegistrationRetry((value) => value + 1)}>重试登记</Button> : null}</p> : null}
       {usePersistedReconciliation && !persistedReconciliationReady ? <p role="status" className="cost-correction-help">正在后台更新成本证据列表，当前保留上次列表；已保存成本按最新结果核算。</p> : null}
       {viewedEvidenceBatch ? <Panel className="erp-review-current-batch"><div><strong>当前采购证据 · 第 {viewedEvidenceBatch.index} / {inboxReview.batches.length} 批</strong><p>当前核对草稿保留。全部批次与待处理 SKU可随时返回查看。</p></div><Button onClick={openInboxOverview}>返回全部 {inboxReview.batches.length} 批次</Button></Panel> : null}
       {!desktop ? <div className="page-back-row cost-page-toolbar"><Button icon={PlugZap} onClick={() => setErpAssistantOpen(true)}>安装 ERP 助手</Button></div> : null}

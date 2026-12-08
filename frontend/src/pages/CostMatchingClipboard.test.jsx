@@ -76,6 +76,43 @@ it('renews a rejected stopped task in the displayed scope and starts again on th
   expect(container.textContent).not.toContain('登录已变化');
 });
 
+it.each(['completed','invalidated','paused'])('keeps a %s task intact on opening an already priced month',async status=>{
+  const task={workspaceId:'W',ledgerId:'L',ledgerPeriod:'2026-08',ledgerVersion:'[]',taskId:'TASK',requestId:'OLD',status,batches:[]};
+  mocks.tasks=[task];
+  mocks.requests=[{id:'OLD',workspaceId:'W',ledgerId:'L',platformSkcs:['SKC-A'],expectedSkus:[{platformSku:'SKU-0',platformSkc:'SKC-A',store:'甲'}]}];
+  const manual={id:'M',workspaceId:'W',ledgerId:'L',platformSku:'SKU-0',status:'approved',currency:'CNY',approvedAmount:0,
+    approvedBy:'finance',approvedAt:'2026-08-31T00:00:00Z',reason:'确认',referenceCost:{kind:'manual_override',store:'甲'}};
+  await render(['SKC-A'],'ready',{compact:true,approvals:[manual]});
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  expect(mocks.controlTask).not.toHaveBeenCalled();
+  expect(mocks.register).not.toHaveBeenCalled();
+  expect(button('重试连接')).toBeUndefined();
+});
+
+it('shows task ownership and connection failures with their own recovery actions',async()=>{
+  mocks.register.mockRejectedValueOnce(Object.assign(Error('任务正在采集'),{code:'ERP_TASK_ACTIVE'}));
+  await render(['SKC-A'],'ready',{compact:true});
+  expect(button('刷新任务状态')).toBeTruthy();
+  expect(button('重试连接')).toBeUndefined();
+  mocks.register.mockRejectedValueOnce(Error('连接失败'));
+  await render(['SKC-A'],'ready',{compact:true,ledgerId:'NEW'});
+  await vi.waitFor(()=>expect(button('重试连接')).toBeTruthy());
+  expect(button('刷新任务状态')).toBeUndefined();
+});
+
+it('discards a late cancellation warning when a newer filter is already priced',async()=>{
+  let rejectCancellation;
+  mocks.cancel.mockImplementationOnce(()=>new Promise((_resolve,reject)=>{rejectCancellation=reject;}));
+  await render(['SKC-A','SKC-B'],'ready',{compact:true});
+  const search = container.querySelector('[aria-label="测试查询范围"]');
+  await act(async()=>Simulate.change(search,{target:{value:'SKC-B'}}));
+  expect(mocks.cancel.mock.calls[0][1].request.id).toBe('REG-L');
+  await act(async()=>Simulate.change(search,{target:{value:'nothing'}}));
+  await act(async()=>rejectCancellation(Object.assign(Error('任务仍在运行'),{code:'ERP_TASK_ACTIVE'})));
+  expect(button('重试连接')).toBeUndefined();
+  expect(button('刷新任务状态')).toBeUndefined();
+});
+
 function completedCostTask() {
   mocks.latestRequest.mockResolvedValue({id:'OLD'});
   mocks.tasks=[{workspaceId:'W',ledgerId:'L',requestId:'OLD',taskId:'OLD-TASK',status:'cost_complete',catalogMode:'on_demand',ledgerPeriod:'2026-08',ledgerVersion:'[]',batches:[{deliveryId:'OLD-RECEIPT',catalogStatus:'pending'}]}];
