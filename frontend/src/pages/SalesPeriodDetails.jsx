@@ -35,7 +35,9 @@ function matchesProductView(row, view) {
   if (view === 'earning') return row.profitExact != null && new Exact(row.profitExact).gt(0);
   return true;
 }
-function margin(row) {
+const salesProductProfit = row => row?.dispatchAmountExact == null ? row?.profitExact : row.salesProfitExact;
+function margin(row, product) {
+  if (!product) return shopProfitRate(salesProductProfit(row),row.revenueExact);
   return row?.profitExact != null && new Exact(row.revenueExact).gt(0)
     ? new Exact(row.salesProfitExact ?? row.profitExact).div(row.revenueExact).times(100).toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed() + '%' : '—';
 }
@@ -130,7 +132,7 @@ function StoreTrendRates({row, profit}) {
     ...(sources.main ? [{...sources.main, kind:'main', label:store}] : []),
     {...sources.procurement, kind:'procurement', label:store+'代采'},
   ];
-  return <ShopProfitTable profitLabel="商品利润" groups={[{store,hasProcurement:true,sections,total}]}/>;
+  return <ShopProfitTable initiallyExpanded profitLabel="商品利润" groups={[{store,hasProcurement:true,sections,total}]}/>;
 }
 
 export default function SalesPeriodDetails({ selection, data, error, metric, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
@@ -142,7 +144,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, cho
   const selectedTotals = chosenStore && data?.status !== 'unknown' ? data?.stores.find(item => salesStoreKey(item.store) === chosenStore) : null;
   const hasShopSales = selectedTotals?.hasPriced != null && !selectedTotals.dispatchOnly;
   const splitShop = hasShopSales && Boolean(selectedTotals.salesSources?.procurement);
-  const salesProfit = selectedTotals?.dispatchAmountExact == null ? selectedTotals?.profitExact : selectedTotals.salesProfitExact;
+  const salesProfit = salesProductProfit(selectedTotals);
   const loading = !data && !error;
   const periodTotalLabel = chosenStore ? '店铺合计' : (date ? '当日' : '当月') + (data?.hasStoreSelection ? '所选店铺合计' : '全部店铺合计');
   const totals = data?.status === 'unknown' ? null : chosenStore ? selectedTotals : data?.totalsExact;
@@ -337,7 +339,7 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
                 </> : data.hasProfitAnalysis ? <>
                   <td>¥{showSalesValue(row.revenueExact)}<small>{showSalesValue(row.quantityExact)} 件{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + showSalesValue(row.averagePriceExact)}</span>}</small></td>
                   <td>{money(row.purchaseCostExact)}<small>{money(row.warehouseCostExact)}</small></td>
-                  <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}<small>{margin(row)}</small></td>
+                  <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}<small>{margin(row,chosenStore)}</small></td>
                 </> : <>
                   <td>{showSalesValue(row.quantityExact)}</td><td>¥{showSalesValue(row.revenueExact)}</td>
                   {chosenStore && <td title={row.averagePriceExact ?? '待查'}>{showSalesValue(row.averagePriceExact)}</td>}
