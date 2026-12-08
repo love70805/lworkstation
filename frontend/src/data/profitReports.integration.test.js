@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
-import { createCurrentProfitReport, readProfitReportFreshness } from './repositories/profitReportRepository';
+import { createCurrentProfitReport, readProfitReportFreshness, setReportHistoryDeleted } from './repositories/profitReportRepository';
+import { updateLedgerWarehouseRate } from './repositories/profitRepository';
 import { readWorkspaceScopeSummary } from './repositories/ledgerOverviewRepository';
 import { readTrendDeductions } from './repositories/trendDeductions';
 import { salesStoreKey } from '../domain/salesChartModel';
@@ -39,6 +40,65 @@ beforeEach(async()=>{
  await saveManualCostOverride({ledgerId:'L',store:'乙',platformSku:'SKU2',unitCost:0.0000001,reason:'微小成本'});
 });
 afterEach(async()=>{vi.restoreAllMocks();await db.delete();});
+it('isolates two settlement months for the same shop and SKU across overview, exports, edits and archived originals',async()=>{
+  const specs = [
+    {id:'T10',period:'2026-10',rate:0.5,unit:5,main:[2,40],procurement:[1,15],dispatch:'2',deduction:'2'},
+    {id:'T11',period:'2026-11',rate:1.2,unit:8,main:[3,75],procurement:[2,44],dispatch:'4',deduction:'3'},
+  ];
+  for(const spec of specs) {
+    const ledgerId=spec.id, common={workspaceId:'W', ledgerId, period:spec.period};
+    await db.ledgers.add({id:ledgerId,workspaceId:'W',period:spec.period,status:'draft',warehouseRate:spec.rate});
+    for(const [numbers,kind] of [[spec.main,{}],[spec.procurement,{sourceKind:'store_procurement'}]]) {
+      const [quantity,amount]=numbers;
+      await db.salesRows.add({...common,...kind,store:'甲',platformSkc:'SC',platformSku:'P',supplierNumber:'S',quantity,amount});
+    }
+    await saveManualCostOverride({ledgerId,store:'甲',platformSku:'P',unitCost:spec.unit,reason:'当月核价'});
+    for(const input of [{...common,kind:'dispatch',mode:'manual',adoptedQuantityExact:spec.dispatch,rows:[]},
+      {...common,kind:'deduction',mode:'manual',rows:[{kind:'deduction',manual:true,store:'甲',signedAmountExact:spec.deduction,sourceRow:1}]}]) {
+      await adoptMonthlySupplement(input,await previewMonthlySupplement(input));
+    }
+  }
+  const exportMonth=ledgerId=>createCurrentProfitReport({ledgerId,kind:'financial'});
+  const overview=async()=> (await withCurrentLedgerResults(await db.ledgers.bulkGet(['T10','T11']))).map(item=>item.currentResult.profitExact);
+  const october=await exportMonth('T10'),november=await exportMonth('T11');
+  expect(october.totalsExact).toMatchObject({revenueExact:'55',quantityExact:'3',purchaseCostExact:'15',warehouseCostExact:'1.5',profitExact:'37.5'});
+  expect(november.totalsExact).toMatchObject({revenueExact:'119',quantityExact:'5',purchaseCostExact:'40',warehouseCostExact:'6',profitExact:'74.8'});
+  expect(await overview()).toEqual(['37.5','74.8']);
+  await saveManualCostOverride({ledgerId:'T11',store:'甲',platformSku:'P',unitCost:9,reason:'本月更正'});
+  await updateLedgerWarehouseRate('T11',1);
+  expect(await overview()).toEqual(['37.5','70']);
+  expect((await exportMonth('T11')).totalsExact.profitExact).toBe('70');
+  for(const archived of [october,november]) {
+    const original=(await readProfitReportDownload(archived.id)).report;
+    expect(original.fileBase64).toBe(archived.fileBase64);
+    expect(original.totalsExact).toEqual(archived.totalsExact);
+  }
+});
+
+it('restores hidden report history after a backup without changing originals, references, or later revision numbers',async()=>{
+  const first=await report(),latest=await report();
+  const change=(id,deleted)=>setReportHistoryDeleted({ledgerId:'L',workspaceId:'W',mode:'weighted',reportId:id,deleted});
+  await Promise.all([change(latest.id,true),change(latest.id,true)]);
+  await change(first.id,true);
+  expect(new Set((await readMonthlyReportState('L')).deletedReportIds)).toEqual(new Set([first.id,latest.id]));
+  expect(await db.auditEvents.filter(event=>event.action==='report_history_deleted').count()).toBe(2);
+  const backup=await createWorkspaceBackupPayload();
+  await restoreWorkspaceBackupPayload(backup);
+  expect((await readMonthlyReportState('L')).deletedReportIds).toHaveLength(2);
+  const next=await report();
+  expect(next).toMatchObject({revision:3,supersedesReportId:latest.id});
+  await change(first.id,false);
+  expect((await readMonthlyReportState('L')).deletedReportIds).toEqual([latest.id]);
+  expect((await readProfitReportDownload(first.id)).report.fileBase64).toBe(first.fileBase64);
+  expect((await readProfitReportDownload(latest.id)).report.payloadHash).toBe(latest.payloadHash);
+  await expect(setReportHistoryDeleted({ledgerId:'L',workspaceId:'other',mode:'weighted',reportId:next.id,deleted:true})).rejects.toThrow();
+  await db.ledgers.put({id:'other',workspaceId:'W',period:'2026-09',status:'draft'});
+  await expect(setReportHistoryDeleted({ledgerId:'other',workspaceId:'W',mode:'weighted',reportId:next.id,deleted:true})).rejects.toThrow();
+  await expect(setReportHistoryDeleted({ledgerId:'L',workspaceId:'W',mode:'historical_lowest',reportId:next.id,deleted:true})).rejects.toThrow();
+  await setActiveMemberContext({workspaceId:'W',memberId:'viewer',role:'operations'});
+  expect((await readMonthlyReportState('L')).canManageHistory).toBe(false);
+  await expect(change(latest.id,false)).rejects.toThrow(/权限/);
+});
 it('reconciles adopted deductions with the financial report and handles refunds, missing and partial coverage',async()=>{
  const month={monthlySegments:[{store:'甲'},{store:'乙'},{store:'未分配',dispatchOnly:true}],hasDispatch:true,
    monthTotalsExact:{profitExact:'69.318',dispatchAmountExact:'70'}};
@@ -70,6 +130,7 @@ it('reads only adopted batches and preserves the old ordering of interleaved leg
     row('AA:12','AA',{signedAmountExact:'0.25'}), row('AA:2','AA',{signedAmountExact:'-3'}),
     row('A-man','ZZ',{manual:true, workspaceId:undefined}), row('B-man','AA',{manual:true}),
     row('hidden','OLD'), row('orphan','absent'), row('foreign','ZZ',{ledgerId:'OTHER'}),
+    row('different-workspace','AA',{workspaceId:'OTHER'}), row('different-month','AA',{period:'2026-09'}),
   ]);
   const read = () => readMonthlyReportState('L', {includeReports:false});
   const originalIds = ['A-man','AA:2','AA:12','B-man','ZZ:2','ZZ:10'];
@@ -77,6 +138,7 @@ it('reads only adopted batches and preserves the old ordering of interleaved leg
   expect(state.adoptedRows.map(item=>item.id)).toEqual(originalIds);
   expect(state.adoptedRows.filter(item=>item.signedAmountExact).map(item=>item.signedAmountExact)).toEqual(['-3','0.25']);
   expect(state.deduction.signedAmountExact).toBe('-2.75');
+  await expect(previewProfitReport({ledgerId:'L',kind:'financial'})).rejects.toThrow(/与本月账本不一致/);
   expect(state.dispatch.adoptedQuantityExact).toBe('3');
   await db.monthlySupplementBatches.update('AA', {status:'superseded'});
   expect((await read()).adoptedRows.map(item=>item.id)).toEqual(['A-man','ZZ:2','ZZ:10']);

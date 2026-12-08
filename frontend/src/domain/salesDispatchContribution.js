@@ -41,7 +41,7 @@ export function buildSalesDispatch(batch, rows, ledger, selectedStore = 'all') {
     }
   }
   for (const row of rows) {
-    if (row.workspaceId !== ledger.workspaceId || row.ledgerId !== ledger.id || row.batchId !== batch.id || row.kind !== 'dispatch')
+    if (row.workspaceId !== ledger.workspaceId || row.ledgerId !== ledger.id || row.batchId !== batch.id || row.kind !== 'dispatch' || (row.period != null && row.period !== ledger.period))
       throw new Error('代发行与本月采用来源不一致。');
     const quantity = new Exact(row.quantityExact);
     if (!quantity.isInteger() || quantity.isNegative()) throw new Error('代发件数无效。');

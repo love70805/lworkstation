@@ -32,13 +32,21 @@ async function scope(ledgerId,write=false) {
   return {ledger,member};
 }
 const adopted=readAccountingSupplement;
-async function readAdoptedRows(ledgerId, dispatch, deduction) {
+async function readSupplementRows(ledger, batch, strict = false) {
+  if (!batch) return [];
+  const rows = await db.monthlySupplementRows.where('batchId').equals(batch.id).toArray();
+  const owned = rows.filter(row => row.ledgerId === ledger.id
+    && (row.workspaceId == null || row.workspaceId === ledger.workspaceId)
+    && (row.period == null || row.period === ledger.period) && (row.kind == null || row.kind === batch.kind));
+  if (strict && rows.length !== owned.length) throw new Error('补充来源明细与本月账本不一致，请核对代发或扣款来源。');
+  return owned;
+}
+async function readAdoptedRows(ledger, dispatch, deduction) {
   const batches = [dispatch, deduction].filter(Boolean);
-  const groups = await Promise.all(batches.map(batch =>
-    db.monthlySupplementRows.where('batchId').equals(batch.id).toArray()));
+  const groups = await Promise.all(batches.map(batch => readSupplementRows(ledger,batch)));
   // The former ledger index returned primary-key order across both batches,
   // including legacy IDs that do not encode the adoption position.
-  return groups.flat().filter(row => row.ledgerId === ledgerId).sort((a, b) => Dexie.cmp(a.id, b.id));
+  return groups.flat().sort((a, b) => Dexie.cmp(a.id, b.id));
 }
 async function sourceContext(ledgerId,write=false,forReport=false,{freshnessOnly=false}={}){
   const {ledger,member}=await scope(ledgerId,write);
@@ -50,6 +58,35 @@ async function sourceContext(ledgerId,write=false,forReport=false,{freshnessOnly
   return {ledger,member,salesRows,erpCosts:forReport?await accountingCosts(ledger,erpCosts,mode,salesRows):erpCosts,approvals:accountingApprovals(approvals,mode),dispatch,deduction};
 }
 const localAudit = (context,action,objectId,after,before=null) => db.auditEvents.add({workspaceId:context.ledger.workspaceId,objectType:'local_profit_report',objectId,action,actorId:context.member.memberId,createdAt:new Date().toISOString(),localOnly:true,syncState:'local_only',before,after});
+
+// Visibility is local history metadata. Report headers, their hashes and revision chains stay immutable.
+const historyKey = (ledger, mode) => 'report-history:'+JSON.stringify([ledger.workspaceId,ledger.id,mode]);
+async function deletedReportIds(ledger, mode) {
+  const ids = new Set();
+  await db.auditEvents.where('objectId').equals(historyKey(ledger, mode)).each(event => {
+    if (event.workspaceId !== ledger.workspaceId || event.objectType !== 'local_profit_report') return;
+    if (event.action === 'report_history_deleted') ids.add(event.after.reportId);
+    else if (event.action === 'report_history_restored') ids.delete(event.after.reportId);
+  });
+  return ids;
+}
+
+export async function setReportHistoryDeleted({ workspaceId, ledgerId, mode, reportId, deleted }) {
+  return db.transaction('rw', db.settings, db.ledgers, db.profitReports, db.auditEvents, async () => {
+    const context = await scope(ledgerId,true);
+    const { ledger } = context;
+    const activeMode = await readAccountingMode(ledger.workspaceId);
+    const report = profitReportHeader(await db.profitReports.get(reportId));
+    if (typeof deleted !== 'boolean' || ledger.workspaceId !== workspaceId || activeMode !== accountingMode(mode)
+      || !report || report.workspaceId !== workspaceId || report.ledgerId !== ledgerId
+      || report.period !== ledger.period || accountingMode(report.accountingMode) !== activeMode) {
+      throw new Error('导出记录不属于当前账本或核算方式，请刷新后重试。');
+    }
+    if ((await deletedReportIds(ledger,activeMode)).has(reportId) === deleted) return;
+    await localAudit(context, deleted ? 'report_history_deleted' : 'report_history_restored',
+      historyKey(ledger,activeMode), { reportId, revision:report.revision });
+  });
+}
 
 export async function readMonthlyReportState(ledgerId,{includeReports=true}={}){
   return retrySourceRead(() => readMonthlyReportStateOnce(ledgerId,includeReports));
@@ -65,16 +102,16 @@ async function readStoreProcurement(ledger) {
 async function readMonthlyReportStateOnce(ledgerId,includeReports){
     await observeSourceRevision();
     const revision = sourceRevision();
-    const {ledger}=await scope(ledgerId);
+    const {ledger, member}=await scope(ledgerId);
     ledger.accountingMode=await readAccountingMode(ledger.workspaceId);
     Object.assign(ledger, await projectAccountingLedger(ledger, ledger.accountingMode));
     // The source editor needs stores and adopted batches, not ERP cost rows or
     // a complete calculation context. Keep those reads for actual previews.
-    const [stores,dispatch,deduction,reports,procurement]=await Promise.all([readLedgerStoreNames(ledger.workspaceId,ledgerId),adopted(ledger,'dispatch'),adopted(ledger,'deduction'),includeReports?readLedgerReportHeaders(ledger,revision):[],readStoreProcurement(ledger)]);
+    const [stores,dispatch,deduction,reports,procurement,deleted]=await Promise.all([readLedgerStoreNames(ledger.workspaceId,ledgerId),adopted(ledger,'dispatch'),adopted(ledger,'deduction'),includeReports?readLedgerReportHeaders(ledger,revision):[],readStoreProcurement(ledger),includeReports?deletedReportIds(ledger,ledger.accountingMode):[]]);
     const batches=await db.monthlySupplementBatches.where('ledgerId').equals(ledgerId).toArray();
-    const adoptedRows=orderSupplementPresentation(await readAdoptedRows(ledgerId, dispatch, deduction));
+    const adoptedRows=orderSupplementPresentation(await readAdoptedRows(ledger, dispatch, deduction));
     assertSourceRevision(revision);
-    return {ledger,stores,dispatch,deduction,procurement,batches,adoptedRows,reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+    return {ledger,stores,dispatch,deduction,procurement,batches,adoptedRows,deletedReportIds:[...deleted],canManageHistory:['admin','finance'].includes(member.role),reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.revision-a.revision)};
 }
 export async function readSavedProfitReport(reportId){
   return db.transaction('r',tables(),async()=>{
@@ -146,7 +183,7 @@ export async function adoptMonthlySupplement(input,{expectedBatchId,inputSignatu
 // tell the user to export again. Historical reports are never backfilled.
 async function reportSourceInput(context) {
   const { ledger, salesRows, erpCosts, approvals, dispatch, deduction } = context;
-  const rows = await readAdoptedRows(ledger.id, dispatch, deduction);
+  const rows = await readAdoptedRows(ledger, dispatch, deduction);
   return { ledger, salesRows, erpCosts, approvals, dispatch, deduction, supplementRows: rows };
 }
 export async function readProfitReportFreshness(reportId) {
@@ -184,8 +221,8 @@ async function reportSources(input,write,{includeFreshness=false}={}){
   if(!['pre_deduction','financial'].includes(input.kind))throw new Error('报告类型无效。');
   if(input.expectedLegacyLines?.some(line=>!line.finalizable))throw new Error('仍有平台 SKU 缺少正式成本。');
   if(input.expectedLegacyLines&&input.legacyFormulaVersion===PROFIT_FORMULA_VERSION&&canonicalJson(comparableProfitLines(input.expectedLegacyLines))!==canonicalJson(comparableProfitLines(calculateFormalLedgerRows(context))))throw new Error('成本或台账已变化，请刷新后重新导出。');
-  const dispatchRows=dispatch?orderSupplementPresentation(await db.monthlySupplementRows.where('batchId').equals(dispatch.id).toArray(),{rememberAdoptedOrdinal:true}):[];
-  const deductionRows=input.kind==='financial'&&deduction?await db.monthlySupplementRows.where('batchId').equals(deduction.id).toArray():[];
+  const dispatchRows=orderSupplementPresentation(await readSupplementRows(ledger,dispatch,true),{rememberAdoptedOrdinal:true});
+  const deductionRows=input.kind==='financial'?await readSupplementRows(ledger,deduction,true):[];
   const previous=await db.profitReports.where('[ledgerId+revision]')
     .between([ledger.id, Dexie.minKey], [ledger.id, Dexie.maxKey]).reverse()
     .filter(row=>row.workspaceId===ledger.workspaceId && row.kind===input.kind && accountingMode(row.accountingMode)===ledger.accountingMode)

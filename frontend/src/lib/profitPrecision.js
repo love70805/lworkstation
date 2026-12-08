@@ -37,6 +37,7 @@ export function summarizeProfitRows(rows, costBySku = new Map()) {
     warehouseFees: money(warehouseCost),
     penalties: money(penalty),
     matchedProfit: money(profit),
+    hasConfirmedCosts: rows.some(row => row.finalizable),
     profitRate: revenue.isZero() ? null : money(profit.div(revenue).times(100)),
     missing: missing.size,
     missingErp: missingErp.size,

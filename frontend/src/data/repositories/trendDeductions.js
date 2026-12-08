@@ -22,7 +22,7 @@ export async function readTrendDeductions(workspaceId, ids) {
       const covered = new Set((batch.coveredStores ?? []).map(salesStoreKey));
       let total = new Exact(0), count = 0;
       await db.monthlySupplementRows.where('batchId').equals(batch.id).each(row => {
-        if (row.kind !== 'deduction' || row.ledgerId !== id || row.workspaceId !== workspaceId || !row.store)
+        if (row.kind !== 'deduction' || row.ledgerId !== id || row.workspaceId !== workspaceId || !row.store || (row.period != null && row.period !== ledger.period))
           throw new Error('扣款明细与所选账本不一致，请核对扣款来源。');
         const key = salesStoreKey(row.store);
         total = total.plus(row.signedAmountExact);

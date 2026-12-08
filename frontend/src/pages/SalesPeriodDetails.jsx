@@ -19,6 +19,17 @@ const pair = totals => `销售原额 ${totals?.revenueExact == null ? '待查' :
 const tieKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 const loss = row => row.profitExact != null && new Exact(row.profitExact).lt(0);
 const money = amount => amount == null ? '待核' : '¥' + showSalesValue(amount);
+const shopName = store => /店(?:铺)?$/.test(store) ? store : store+'店';
+function periodName(value) {
+  const [year,month,day] = value.split('-');
+  return year+'年'+Number(month)+'月'+(day ? Number(day)+'日' : '');
+}
+function averagePriceText(value) {
+  if (value == null) return '待查';
+  const price = new Exact(value);
+  const rounded = price.toDecimalPlaces(4, Exact.ROUND_HALF_UP);
+  return (rounded.isZero() && !price.isZero() ? price.toSignificantDigits(2) : rounded).toFixed();
+}
 export function DispatchSummary({ totals, undated, multiple = false, grouped = false }) {
   const sales = totals?.dispatchAmountExact == null ? totals?.profitExact : totals.salesProfitExact;
   const amount = v => grouped && v != null ? '¥' + groupedSalesValue(v) : money(v);
@@ -110,7 +121,7 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
       : '含负值、合计非正或构成不完整，不绘制扇形占比。'}</p>}
     {(products || storePreview || lossTotal != null) && <div className="sales-composition-notes">
       {storePreview && <div className="sales-store-preview">
-        <div role="status"><strong>{storePreview.store} 店</strong><br />
+        <div role="status"><strong>{shopName(storePreview.store)}</strong><br />
           {metric === 'quantityExact' ? showSalesValue(storePreview[metric]) + ' 件' : money(storePreview[metric])}{selectedSlice && ' · 占' + metricName + ' ' + selectedSlice.percent + '%'}
         </div>
         <div className="sales-composition-links"><button type="button" data-store-key={salesStoreKey(storePreview.store)} onClick={() => activateStore(storePreview)}>查看商品明细<ChevronRight size={14} aria-hidden="true" /></button></div>
@@ -173,7 +184,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, cho
       </div>
     </div>
     <div className="sales-details-heading"><div>
-      <h3 id={headingId} ref={headingRef} tabIndex={-1} aria-live="polite">{label} {chosenStore ? `${selectedTotals?.store ?? chosenStore} 商品明细` : '店铺明细'}</h3>
+      <h3 id={headingId} ref={headingRef} tabIndex={-1} aria-live="polite">{periodName(label)} · {chosenStore ? shopName(selectedTotals?.store ?? chosenStore)+'商品明细' : '店铺明细'}</h3>
       {data ? <p className={chosenStore ? 'sales-selected-store-totals' : undefined}>{periodTotalLabel} · {metric === 'profitExact' ? `${data.hasDispatch ? '利润贡献' : '商品利润'} ${money(totals?.profitExact)} · ` : ''}{pair(totals)}
         {hasShopSales && !splitShop && ' · 商品利润率 '+shopProfitRate(salesProfit,selectedTotals.revenueExact)}</p> : null}
       {data?.hasDispatch && <DispatchSummary totals={totals ?? (chosenStore ? data.dispatchStores?.find(row => salesStoreKey(row.store) === chosenStore) : data.totalsExact)} undated={chosenStore ? data.undatedDispatchByStore?.[chosenStore] : data.undatedDispatchQuantity} />}
@@ -191,7 +202,7 @@ function BreakdownAmount({ row, mode, activateStore }) {
   const count = earning ? summary?.earned : summary?.lost;
   const amount = earning ? summary?.earningExact : summary?.lossExact;
   return count ? <button className={'sales-amount-link' + (earning ? '' : ' sales-loss')} type="button"
-    aria-label={row.store + ' 店，查看' + productViews[mode] + '，' + count + ' 个'}
+    aria-label={shopName(row.store) + '，查看' + productViews[mode] + '，' + count + ' 个'}
     aria-description={money(amount)}
     onClick={event => { event.stopPropagation(); activateStore(row, mode); }}>
     <span>{money(amount)}</span><small>{count} 个 SKU</small>
@@ -293,7 +304,7 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
       </StoreComposition>
       <div className="sales-period-products">
         <div className="sales-list-heading">
-          <h3>{chosenStore ? (selectedTotals?.store ?? chosenStore) + ' · ' + (skuView ? productViews[productView] : '该店商品明细') : (data.hasStoreSelection ? '当期所选店铺' : '当期全部店铺')}</h3>
+          <h3>{chosenStore ? shopName(selectedTotals?.store ?? chosenStore) + ' · ' + (skuView ? productViews[productView] : '商品明细') : (data.hasStoreSelection ? '当期所选店铺' : '当期全部店铺')}</h3>
           {data.status !== 'unknown' && <output className="sales-result-count">{isFiltered ? `匹配 ${filtered.length}/${storeRows.length}` : `共 ${storeRows.length}`} {countUnit}</output>}
         </div>
         {scopeBreakdown && <p className="sales-list-scope">{scopeBreakdown.pending > 0 && '已核部分 · '}盈利 SKU 合计 {money(scopeBreakdown.earningExact)} · 亏损 SKU 合计 <b className="sales-loss">{money(scopeBreakdown.lossExact)}</b>{scopeBreakdown.pending > 0 && ' · ' + scopeBreakdown.pending + ' 个 SKU 待核'}</p>}
@@ -335,14 +346,14 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
                   <td><BreakdownAmount row={row} mode="earning" activateStore={activateStore} /></td>
                   <td><BreakdownAmount row={row} mode="loss" activateStore={activateStore} /></td>
                   <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}
-                    {row.breakdown?.pending ? <small><button className="sales-amount-link" type="button" aria-label={row.store + ' 店，查看待核 SKU'} onClick={event => { event.stopPropagation(); activateStore(row, 'pending'); }}>{row.breakdown.pending} 个待核</button></small> : <small>{margin(row)}</small>}</td>
+                    {row.breakdown?.pending ? <small><button className="sales-amount-link" type="button" aria-label={shopName(row.store) + '，查看待核 SKU'} onClick={event => { event.stopPropagation(); activateStore(row, 'pending'); }}>{row.breakdown.pending} 个待核</button></small> : <small>{margin(row)}</small>}</td>
                 </> : data.hasProfitAnalysis ? <>
-                  <td>¥{showSalesValue(row.revenueExact)}<small>{showSalesValue(row.quantityExact)} 件{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + showSalesValue(row.averagePriceExact)}</span>}</small></td>
+                  <td>¥{showSalesValue(row.revenueExact)}<small>{showSalesValue(row.quantityExact)} 件{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + averagePriceText(row.averagePriceExact)}</span>}</small></td>
                   <td>{money(row.purchaseCostExact)}<small>{money(row.warehouseCostExact)}</small></td>
                   <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}<small>{margin(row,chosenStore)}</small></td>
                 </> : <>
                   <td>{showSalesValue(row.quantityExact)}</td><td>¥{showSalesValue(row.revenueExact)}</td>
-                  {chosenStore && <td title={row.averagePriceExact ?? '待查'}>{showSalesValue(row.averagePriceExact)}</td>}
+                  {chosenStore && <td title={row.averagePriceExact ?? '待查'}>{averagePriceText(row.averagePriceExact)}</td>}
                 </>}
               </tr>)}</tbody>
             </table>

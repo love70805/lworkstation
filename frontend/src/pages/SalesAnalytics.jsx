@@ -38,8 +38,9 @@ function filterChartMonth(month, hidden, includeDays) {
     daily: includeDays ? month.daily.map(day => {
       if (day.status !== 'data') {
         if (!day.dispatchStores) return day;
-        const selected = storeTotals(day.dispatchStores.filter(visible));
-        return { ...day, dispatchQuantityExact:selected.dispatchQuantityExact ?? '0', dispatchAmountExact:selected.dispatchAmountExact ?? '0' };
+        const dispatchStores = day.dispatchStores.filter(visible);
+        const selected = storeTotals(dispatchStores);
+        return { ...day, dispatchStores, dispatchQuantityExact:selected.dispatchQuantityExact ?? '0', dispatchAmountExact:selected.dispatchAmountExact ?? '0' };
       }
       const selected = day.segments.filter(visible);
       // A filtered day only carries dispatch amounts from the stores still in view.
@@ -214,7 +215,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     const unknownTotals = knownDispatch ? { ...detail.totalsExact, dispatchAmountExact: storeTotals(knownDispatch).dispatchAmountExact ?? '0', dispatchQuantityExact: storeTotals(knownDispatch).dispatchQuantityExact ?? '0' } : detail.totalsExact;
     const missingStores = [...keys].filter(key => !selected.some(item => salesStoreKey(item.store) === key));
     const knownZero = detail.status === 'known_zero';
-    return { ...detail, stores: selected, rows: detail.rows.filter(item => keys.has(salesStoreKey(item.store))),
+    return { ...detail, stores: selected, dispatchStores:knownDispatch, rows: detail.rows.filter(item => keys.has(salesStoreKey(item.store))),
       undatedDispatchQuantity:undated.toFixed(), totalsExact: detail.status === 'unknown' ? unknownTotals : knownZero ? detail.totalsExact : totalsExact,
       unlocatedCount: [...keys].reduce((sum, key) => sum + (detail.unlocatedByStore?.[key] ?? 0), 0),
       hasStoreSelection: true, missingStores: knownZero ? [] : missingStores };

@@ -312,6 +312,13 @@
 .approval-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .approval-reason { grid-column: 1 / -1; }
 .approval-reason textarea { min-height: 84px; resize: vertical; }
+.report-history-list { list-style: none; margin: 4px 0; padding: 0; }
+.report-history-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; font-variant-numeric: tabular-nums; }
+.report-history-row + .report-history-row { border-top: 1px solid var(--border); }
+.report-history-row time { color: var(--text-muted); }
+.report-history-profit { margin-inline-start: auto; }
+.report-history-actions { display: inline-flex; gap: 8px; }
+.report-history-deleted { margin-inline-start: 12px; }
 
 /* Profit panel v2: output-first monthly statement layout */
 .profit-page .page-heading { align-items: flex-start; }
