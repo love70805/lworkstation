@@ -69,13 +69,6 @@
   --info-bg: var(--primary-soft);
   --selection-bg: #e9f0f6;
   --selection-border: #899fb6;
-  --nav-bg: #192f44;
-  --nav-text: #c7d5e3;
-  --nav-hover: #263f56;
-  --nav-selected: #304f6c;
-  --nav-active-text: #fafcff;
-  --nav-marker: #92c3ff;
-  --nav-divider: #395064;
   --focus-ring: color-mix(in srgb, var(--primary-bright) 26%, transparent);
   --shadow-sm: 0 1px 2px rgb(16 35 54 / 6%);
   --shadow-md: 0 12px 32px rgb(16 35 54 / 18%);
@@ -113,10 +106,6 @@ html[data-appearance="dark"] {
   --danger-border: #78434d;
   --selection-bg: #273b4e;
   --selection-border: #7791a7;
-  --nav-bg: #102030;
-  --nav-hover: #21384c;
-  --nav-selected: #29465f;
-  --nav-divider: #304355;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 20%);
   --shadow-md: 0 16px 36px rgb(0 0 0 / 40%);
 }

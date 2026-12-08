@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.4.7",
+  "version": "2.4.8",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/unified-workstation-ui-2-4-7",
+  "integrationBranch": "codex/restore-workspace-sidebar-2-4-8",
   "requiredCommits": [
     {
-      "module": "release-2.4.6",
-      "commit": "83855faf2b96185a70cd2c9a62ecd6dbe9448a8e"
+      "module": "release-2.4.7",
+      "commit": "6c7d7378d45940f427c725f5a6aa5a3cd3b6f8a7"
     }
   ]
 }
