@@ -6,6 +6,7 @@ import { readProfitPageSales } from './profitPageSalesRepository';
 import { retrySourceRead, assertSourceRevision, sourceRevision, observeSourceRevision } from '../db/derivedCache';
 import { adoptedCostEvidence, selectedPurchaseBasis } from '../../domain/erpPurchaseEvidence';
 import { CostFraction, Exact, sumCostAmounts } from '../../domain/profitAmounts';
+import { canonicalPlatformSku } from '../../domain/identifiers';
 
 // Rank on sales only. Older months count for a SKU until it has three
 // recorded months, even when another SKU sold more recently.
@@ -35,16 +36,25 @@ async function rankProducts(workspaceId) {
     || b.period.localeCompare(a.period) || a.key.localeCompare(b.key)).slice(0,5);
 }
 
-function latestProduct({key, ledgerId, period, revenue}, {ledger, products}) {
+function latestProduct({key, ledgerId, period, revenue}, {ledger, products, identities}) {
   const rows = products.filter(row => row.canonicalPlatformSku === key);
   if (!rows.length) throw new Error('账本商品已变化，请刷新总览。');
   const units = [...new Set(rows.map(row => row.unitCostExact).filter(value => value != null))]
     .sort((a,b) => new Exact(a).cmp(b));
   const complete = rows.every(row => row.unitCostExact != null && row.profitExact != null);
+  const stores = new Set(rows.map(row => row.store));
+  const specifications = new Set();
+  for (const row of identities) {
+    if (stores.has(row.store) && canonicalPlatformSku(row.platformSku ?? row.sku) === key) {
+      const label = String(row.attribute ?? '').trim();
+      if (label) specifications.add(label);
+    }
+  }
   return {
     key, ledgerId, period, mode:ledger.accountingMode, recentRevenue:revenue.toFixed(),
     sku:rows[0].platformSku, skc:rows[0].platformSkc || rows[0].groupSkc || '',
-    stores:[...new Set(rows.map(row => row.store))].sort(),
+    specifications:[...specifications],
+    stores:[...stores].sort(),
     minUnit:units[0] ?? null, maxUnit:units.at(-1) ?? null,
     profit:complete ? sumCostAmounts(rows,'profitExact').decimal() : null,
   };
@@ -65,7 +75,7 @@ export function readTopCostProducts(workspaceId) {
     for (const ledgerId of new Set(top.map(row => row.ledgerId))) {
       const snapshot = await getLedgerSnapshot(ledgerId, {summaryOnly:true, profitPage:true});
       if (snapshot?.ledger.workspaceId !== workspaceId) throw new Error('账本已变化，请刷新总览。');
-      prices.set(ledgerId, {ledger:snapshot.ledger, products:await readCachedReportProducts({snapshot})});
+      prices.set(ledgerId, {ledger:snapshot.ledger, products:await readCachedReportProducts({snapshot}), identities:snapshot.rows});
     }
     await checkWorkspace();
     assertSourceRevision(revision);

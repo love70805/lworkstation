@@ -1,6 +1,7 @@
 import { hasFinishedCostAttemptWithIssues } from '../../../integrations/contracts/erp-cost-attempt.mjs';
 
 export { hasFinishedCostAttemptWithIssues };
+export { holdsErpCostRequest } from '../../../integrations/contracts/erp-cost-attempt.mjs';
 
 export function hasPendingErpCatalog(task) {
   return (task?.batches ?? []).some(batch => batch.deliveryId && batch.catalogStatus !== 'completed');

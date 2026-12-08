@@ -7,6 +7,7 @@ import { salesProductKey } from './salesPeriodDetails';
 import { salesStoreKey } from './salesChartModel';
 import { parseSalesAddedDate } from './salesAnalytics';
 import { canonicalPlatformSkc, canonicalPlatformSku } from './identifiers';
+import { isProcurement, PROCUREMENT } from './procurementIdentity';
 
 const zero = () => new CostFraction(0n);
 const bucket = () => ({ revenue: new Exact(0), quantity: new Exact(0), warehouse: new Exact(0), purchase: zero(), profit: zero(), missing: false, priced: false });
@@ -15,10 +16,16 @@ function get(map, key, create) {
   if (!map.has(key)) map.set(key, create());
   return map.get(key);
 }
-function addLine(period, line) {
+function addLine(period, line, splitStores) {
   const skc = String(line.platformSkc ?? '').normalize('NFKC').trim();
   const productKey = salesProductKey(line.store, skc, line.canonicalPlatformSku);
-  const targets = [period.total, get(period.stores, salesStoreKey(line.store), bucket), get(period.products, productKey, bucket)];
+  const storeKey = salesStoreKey(line.store);
+  const shop = get(period.stores, storeKey, bucket);
+  const targets = [period.total, shop, get(period.products, productKey, bucket)];
+  if (splitStores.has(storeKey)) {
+    shop.sources ??= new Map();
+    targets.push(get(shop.sources, isProcurement(line) ? 'procurement' : 'main', bucket));
+  }
   for (const target of targets) {
     target.revenue = target.revenue.plus(line.revenueExact);
     target.quantity = target.quantity.plus(line.quantityExact);
@@ -37,6 +44,7 @@ function finish(bucket) {
     revenueExact: bucket.revenue.toFixed(), quantityExact: bucket.quantity.toFixed(), warehouseCostExact: bucket.warehouse.toFixed(),
     purchaseCostExact: ready ? bucket.purchase.decimal() : null, profitExact: ready ? bucket.profit.decimal() : null,
     profitFraction: ready ? bucket.profit.pair() : null, hasPriced: bucket.priced,
+    ...(bucket.sources ? {salesSources:mapValues(bucket.sources, finish)} : {}),
   };
 }
 const mapValues = (map, fn) => Object.fromEntries([...map].map(([key, value]) => [key, fn(value)]));
@@ -57,9 +65,10 @@ export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals,
   const inScope = name => store === 'all' || salesStoreKey(name) === salesStoreKey(store);
   const month = periodBucket(), days = new Map(), prices = new Map(), costSources = new Map();
   const warehouseRate = ledger.warehouseRate ?? '0.7';
+  const splitStores = new Set(lines.filter(isProcurement).map(line => salesStoreKey(line.store)));
   for (const line of lines) {
     if (!inScope(line.store)) continue;
-    addLine(month, line);
+    addLine(month, line, splitStores);
     const key = storeSkuKey(line.store, line.platformSku);
     prices.set(key, line.unitCostFraction ?? line.unitCostExact);
     costSources.set(key, line.costSource);
@@ -72,19 +81,20 @@ export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals,
       if (dateStatus !== 'valid') continue;
       const sku = sale.platformSku ?? sale.sku;
       const identity = storeSkuKey(sale.store, sku);
-      const key = JSON.stringify([date, identity, sale.platformSkc]);
+      const sourceKind = isProcurement(sale) ? PROCUREMENT : null;
+      const key = JSON.stringify([date, identity, sale.platformSkc, sourceKind]);
       const group = get(byDaySku, key, () => ({
-        date, skc: sale.platformSkc, store: sale.store, sku: canonicalPlatformSku(sku),
+        date, skc: sale.platformSkc, store: sale.store, sku: canonicalPlatformSku(sku), sourceKind,
         revenue: new Exact(0), quantity: new Exact(0), unitCost: prices.get(identity),
       }));
       group.revenue = group.revenue.plus(sale.amountExact ?? sale.amount);
       group.quantity = group.quantity.plus(sale.quantityExact ?? sale.quantity);
     }
-    for (const { date, store, sku, skc, revenue, quantity, unitCost } of byDaySku.values()) {
+    for (const { date, store, sku, skc, revenue, quantity, unitCost, sourceKind } of byDaySku.values()) {
       addLine(get(days, date, periodBucket), {
-        store, platformSkc: skc, canonicalPlatformSku: sku, revenueExact: revenue, quantityExact: quantity,
+        store, platformSkc: skc, canonicalPlatformSku: sku, sourceKind, revenueExact: revenue, quantityExact: quantity,
         ...priceSku(revenue, quantity, unitCost, warehouseRate),
-      });
+      }, splitStores);
     }
   }
   return { accountingMode: ledger.accountingMode, warehouseRate, unitCosts: Object.fromEntries(prices), costSources: Object.fromEntries(costSources), month: finishPeriod(month), days: mapValues(days, finishPeriod) };

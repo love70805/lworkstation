@@ -6,7 +6,7 @@ import { procurementFields, procurementDecimal } from '../domain/storeProcuremen
 const normalize = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, '').toUpperCase();
 const text = value => String(value ?? '').trim();
 const aliases = { supplierNumber: ['供方货号'], platformSkc: ['平台SKC'], quantity: ['件数','数量'],
-  sourceAddedAt: ['实际结算时间'], attribute: ['属性','规格'], orderId: ['报帐单号'] };
+  sourceAddedAt: ['实际结算时间'], attribute: ['属性','规格','规格名称','商品规格名称'], orderId: ['报帐单号'] };
 const extra = { business: '业务单号', reference: '来源单号', currency: '币种', direction: '收支类型', expenseType: '费用类型' };
 const required = ['orderId','supplierNumber','platformSkc','platformSku','quantity','amount','sourceAddedAt'];
 

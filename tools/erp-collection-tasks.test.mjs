@@ -305,7 +305,24 @@ try {
   assert.equal(resumedUnified.batches[0].platformSkcs.length,10);
   assert.equal(resumedUnified.batches[1].sourceMode,'legacy');
   await request(`${unifiedUrl}/control`,{action:'stop'});
-  console.log('ERP task persistence, whole-scope partition, restart, batching compatibility, receipts, adoption, lease, scope, pause and attempt-fencing tests passed');
+  // Old persisted history can still point at a registered request after the task ended.
+  await stop();
+  const history = await readInboxRecords(spool);
+  const template = history.find(record => record.kind === 'collection-task' && record.taskId === unified.taskId);
+  const binding = history.find(record => record.kind === 'request' && record.requestId === 'R-unified');
+  for (const status of ['completed','invalidated','paused']) {
+    const id = 'history-' + status;
+    history.push({...template,taskId:id,requestId:id,status,runnerId:null},
+      {...binding,requestId:id,status:'registered',registeredAt:new Date().toISOString()});
+  }
+  await fs.writeFile(spool,JSON.stringify(history));
+  await start();
+  for (const status of ['completed','invalidated','paused']) {
+    const result = await request('requests',{request:{...scope,id:'history-'+status,cancel:true}},status === 'paused' ? 409 : 200);
+    if (status === 'paused') assert.equal(result.error,'ERP_TASK_ACTIVE');
+    else assert.equal(result.status,'superseded');
+  }
+  console.log('ERP task persistence, completed and active request ownership, whole-scope partition, restart, batching compatibility, receipts, adoption, lease, scope, pause and attempt-fencing tests passed');
 } finally {
   if(child?.exitCode===null) await stop();
   await fs.rm(dir,{recursive:true,force:true});

@@ -205,6 +205,7 @@
 .reference-mini-row:hover { background: var(--surface-soft); }
 .reference-mini-row > span:first-child { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .reference-mini-row strong { overflow-wrap: anywhere; font-size: 12px; }
+.reference-mini-row .observation-spec { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.45; }
 .reference-mini-row small { overflow-wrap: anywhere; color: var(--text-muted); font-size: 11px; }
 .reference-mini-row > span:nth-child(n + 2) { font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 

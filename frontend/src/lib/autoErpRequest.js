@@ -26,7 +26,7 @@ export function ensureAutoErpRequest(input, { latest, save, register, prepareHis
     if (!isCurrent()) return null;
     let response = await register({ request, expectedSkus: input.expectedSkus });
     if (!response?.accepted) throw new Error("本机服务尚未确认登记请求");
-    if (!isCurrent()) { await register({ request: { ...request, cancel: true } }); return null; }
+    if (!isCurrent()) { await register({ request: { ...request, cancel: true, replaceLedgerScope: false } }); return null; }
     if (response.status && response.status !== "registered") {
       request = { ...await freshRequest(request.id), replaceLedgerScope: true };
       if (!isCurrent()) return null;
@@ -34,7 +34,7 @@ export function ensureAutoErpRequest(input, { latest, save, register, prepareHis
       if (!isCurrent()) return null;
       response = await register({ request, expectedSkus: input.expectedSkus });
       if (!response?.accepted || (response.status && response.status !== "registered")) throw new Error("ERP 请求未能续期");
-      if (!isCurrent()) { await register({ request: { ...request, cancel: true } }); return null; }
+      if (!isCurrent()) { await register({ request: { ...request, cancel: true, replaceLedgerScope: false } }); return null; }
     }
     return request;
   });
@@ -43,11 +43,12 @@ export function ensureAutoErpRequest(input, { latest, save, register, prepareHis
   return run;
 }
 
-export function cancelAutoErpRequest(ledger, { latest, register }) {
+export function cancelAutoErpRequest(ledger, { request: ownedRequest, latest, register, isCurrent = () => true }) {
   const key = `${ledger.workspaceId}:${ledger.id}`;
   const run = (chains.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
-    const request = await latest(ledger.id);
-    if (request?.workspaceId === ledger.workspaceId) return register({ request: { ...request, cancel: true, replaceLedgerScope: true } });
+    const request = ownedRequest ?? await latest(ledger.id);
+    if (isCurrent() && request?.workspaceId === ledger.workspaceId && request.ledgerId === ledger.id)
+      return register({ request: { ...request, cancel: true, replaceLedgerScope: !ownedRequest } });
     return null;
   });
   chains.set(key, run);

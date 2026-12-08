@@ -11,6 +11,8 @@ import { readPageSaleChunks } from './ledgerPageSalesRepository';
 import { runDerivedComputation } from './derivedComputationService';
 import { REPORT_FORMULA_VERSION } from '../../domain/profitReports';
 
+const trendFormula = REPORT_FORMULA_VERSION + ':shop-sources@1';
+
 const localCostTables = ['erpCostRows', 'erpCostBatches'];
 const sharedEvidence = [...localCostTables, 'erpCostInbox', 'erpCostRequests'].map(tableRevisionReader);
 const visibleMonthVersions = new WeakMap();
@@ -42,7 +44,7 @@ export function readSalesProfitAnalysis(options, previousMonth) {
     // The chart already holds the visible months, even when the general cache
     // has evicted some of their large product breakdowns.
     const result = previousMonth && visibleMonthVersions.get(previousMonth) === visibleVersion ? previousMonth : await cachedDerived({
-      scope, formula: REPORT_FORMULA_VERSION + ':monthly-trend', revision, revisionReader, boundedMemory: options.daily,
+      scope, formula: trendFormula + ':monthly-trend', revision, revisionReader, boundedMemory: options.daily,
       compute: () => calculateSalesProfit(options),
     });
     assertSourceRevision(opening);
@@ -60,7 +62,7 @@ function calculateSalesProfit({ workspaceId, ledgerId, store = 'all', daily = tr
     const revisionReader = ledger.accountingMode === 'historical_lowest' ? inventoryLowestRevision : inventoryCalculationRevision;
     const result = await cachedDerived({
       scope: [workspaceId, ledgerId, store, daily, ledger.accountingMode, ledger.warehouseRate],
-      formula: REPORT_FORMULA_VERSION + ':sales-product', revision: dataVersion, revisionReader, boundedMemory: true,
+      formula: trendFormula + ':sales-product', revision: dataVersion, revisionReader, boundedMemory: true,
       compute: async () => {
         const pageChunks = daily ? await readPageSaleChunks(workspaceId, ledgerId, { parent: ledger }) : undefined;
         return runDerivedComputation('sales-profit', { ledger, identities: rows, approvals, costs, groups: pageSales.groups, store, workspaceId, pageChunks });

@@ -25,6 +25,7 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); delete globalThis.IS_REACT_ACT_ENVIRONMENT; });
 
 it('defers ledger reads until expanded, releases the view on close and preserves navigation', async () => {
+  readTopCostProducts.mockResolvedValue([{...rows[0],specifications:['白色 / S','灰色 / M']}]);
   const navigate = vi.fn();
   await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={0} navigate={navigate} />));
   expect(readTopCostProducts).not.toHaveBeenCalled();
@@ -32,6 +33,9 @@ it('defers ledger reads until expanded, releases the view on close and preserves
   await open(true);
   await waitFor('.reference-mini-row');
   expect(readTopCostProducts).toHaveBeenCalledWith('W');
+  const firstRow=host.querySelector('.reference-mini-row');
+  expect(firstRow.querySelector('strong').textContent).toBe('白色 / S、灰色 / M');
+  expect(firstRow.querySelector('small.mono').textContent).toBe('S');
   await act(async () => host.querySelector('.reference-mini-row').click());
   expect(navigate.mock.calls[0][0]).toContain('/profit?ledger=L%2F1&view=detail');
   expect(navigate.mock.calls[0][0]).toContain('focusSku=S&fromMode=weighted');
@@ -64,6 +68,7 @@ it('shows applied prices and separates real zero and loss from incomplete costs'
   await open(true);
   await waitFor('.reference-mini-row');
   expect(host.textContent).toContain('2026-08');
+  expect(host.querySelector('.reference-mini-row strong').textContent).toBe('S');
   expect(host.textContent).toContain('¥0.00');
   expect(host.textContent).toContain('待核成本');
   expect(host.textContent).toContain('部分待核');
