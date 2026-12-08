@@ -435,7 +435,7 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
     saveProfitFilter(snapshot.ledger.id, next);
   };
   const ledger = snapshot?.ledger ?? selectedLedger;
-  const header = ledger && <PageHeader title="利润核算" eyebrow={ledger.period} description="按当前台账与成本核算，导出本月利润表。"
+  const header = ledger && <PageHeader title="利润核算" context={ledger.period} description="按当前台账与成本核算，导出本月利润表。"
     actions={<div className="profit-workspace-controls">{monthControl}{snapshot?.ledger && <label>店铺 <select className="select-input" aria-label="查看店铺" value={store} onChange={event => changeScope({storeFilter:event.target.value})}><option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}</select></label>}<Button icon={CalendarDays} onClick={() => navigate('/ledger')}>月度账本</Button></div>} />;
   if (snapshot === undefined) return <>{header}{selectedLedger ? <OpeningProfitTask ledger={selectedLedger} /> : <Panel role="status">正在读取月度账本…<progress aria-label="读取账本" /></Panel>}</>;
   if (snapshot?.error) return <Panel><p role="alert">账本读取失败：{snapshot.error}</p><Button onClick={() => setRetry(value => value + 1)}>重新读取</Button></Panel>;

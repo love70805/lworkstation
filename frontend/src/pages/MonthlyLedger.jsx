@@ -1,4 +1,4 @@
-import MetricAmount from '../components/MetricAmount';
+import SummaryMetric from '../components/SummaryMetric';
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -157,11 +157,16 @@ export default function MonthlyLedger() {
         <span className="ledger-filter-count">{!result ? '正在读取账本…' : result.error ? '读取失败' : `显示 ${filteredItems.length} / ${items.length} 个账本`}</span>
       </div>
 
-      {result && !result.error && items.length > 0 ? <div className="ledger-stat-grid">
-        <Panel className="ledger-stat"><CalendarDays size={18} /><span>已建立月份</span><strong>{items.length}</strong></Panel>
-        <Panel className="ledger-stat"><TrendingUp size={18} /><span>{currentYear} 年当前利润</span><MetricAmount>{loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : "--"}</MetricAmount><small>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}</small>{!loadingResults && yearResults.some(result => result.profit == null) ? <small>不含成本未齐月份</small> : null}</Panel>
-        <Panel className="ledger-stat"><BarChart3 size={18} /><span>{currentYear} 年导入销量</span><strong>{groupedAmount(yearQuantity)}</strong></Panel>
-        <Panel className="ledger-stat pending"><CalendarDays size={18} /><span>当前待处理</span><strong>{loadingResults ? '正在核对…' : pending ? formatLedgerPeriod(pending.period) : "无"}</strong><small>{loadingResults ? '正在检查成本与扣款' : pending ? pendingLabel : "成本与扣款均已齐全"}</small></Panel>
+      {result && !result.error && items.length > 0 ? <div className="summary-metrics ledger-stat-grid">
+        <SummaryMetric className="ledger-stat" icon={CalendarDays} label="已建立月份" value={items.length} />
+        <SummaryMetric className="ledger-stat" icon={TrendingUp} label={currentYear + ' 年当前利润'}
+          value={loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : '--'}
+          detail={<>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}
+            {!loadingResults && yearResults.some(result => result.profit == null) && <><br />不含成本未齐月份</>}</>} />
+        <SummaryMetric className="ledger-stat" icon={BarChart3} label={currentYear + ' 年导入销量'} value={groupedAmount(yearQuantity)} />
+        <SummaryMetric className="ledger-stat pending" icon={CalendarDays} label="当前待处理" tone={pending ? 'warning' : undefined}
+          value={loadingResults ? '正在核对…' : pending ? formatLedgerPeriod(pending.period) : '无'}
+          detail={loadingResults ? '正在检查成本与扣款' : pending ? pendingLabel : '成本与扣款均已齐全'} />
       </div> : null}
 
       {!result ? <Panel><p role="status">正在读取月度账本与报告结果…</p></Panel> : result.error ? <Panel><p role="alert">账本读取失败：{result.error}</p><Button onClick={() => setRefresh(value => value + 1)}>重试</Button></Panel> : items.length === 0 ? (
@@ -187,7 +192,7 @@ export default function MonthlyLedger() {
                   <small>{current.label}{current.state === 'deduction_pending' ? ' · 当前金额为未扣款基础' : ''}</small>
                   <ProgressBar value={progress} tone={progress === 100 ? "success" : "warning"} label={`成本确认进度 ${progress}%`} />
                 </div>
-                <div className="ledger-card-footer"><Button icon={BarChart3} onClick={() => openProfit(ledger.id)}>继续核算</Button><Button onClick={() => setSourceLedger(ledger)}>台账来源</Button></div>
+                <div className="ledger-card-footer"><Button icon={BarChart3} onClick={() => openProfit(ledger.id)}>继续核算</Button><Button variant="ghost" onClick={() => setSourceLedger(ledger)}>台账来源</Button></div>
               </Panel>
             );
           })}

@@ -120,7 +120,7 @@ function MonthSummary({ month }) {
   </div>;
 }
 
-export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, chartWindow, onWindowChange }) {
+export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, chartWindow, onWindowChange, showRangeShortcuts }) {
   const root = useRef(null);
   const id = useId();
   const { anchor, entryRatio, events } = useChartHover();
@@ -192,7 +192,7 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
         })}
       </div></div>
     </div>
-    <TrendChartWindow view={view} first={firstDay} last={lastDay} />
+    <TrendChartWindow view={view} showRangeShortcuts={showRangeShortcuts} first={firstDay} last={lastDay} />
     {!multi && source.length > 1 && <MonthSummary month={source.find(item => item.period === groups[0]?.period)} />}
     {pinnedSummary && <div className="sales-pin-line">
       <p id={id} className="sales-chart-note" aria-live="polite">
@@ -218,7 +218,7 @@ function hoveredMonthColumn(event) {
   return event.target.closest('[data-chart-store]') ?? event.currentTarget;
 }
 
-export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [], onSelect, mode = 'comparison', chartWindow, onWindowChange }) {
+export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [], onSelect, mode = 'comparison', chartWindow, onWindowChange, showRangeShortcuts }) {
   const root = useRef(null), width = useChartWidth(root);
   const { anchor, entryRatio, events } = useChartHover(hoveredMonthColumn);
   const names = [...new Map(months.flatMap(month => month.monthlySegments ?? []).map(item=>[salesStoreKey(item.store),item.store])).values()]
@@ -273,7 +273,7 @@ export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [
         })}</div>
       </div></div>
     </div>
-    <TrendChartWindow view={view} first={visible[0]?.period} last={visible.at(-1)?.period} />
+    <TrendChartWindow view={view} showRangeShortcuts={showRangeShortcuts} first={visible[0]?.period} last={visible.at(-1)?.period} />
     {visible.length === 1 && months.length > 1 && <MonthSummary month={visible[0]} />}
     {active && <SalesChartTooltip anchor={anchor} entryRatio={entryRatio}><div className="sales-hover-summary" role="status">
       <strong>{active.period}{activeStore ? ' · '+activeStore.store : ''}</strong>

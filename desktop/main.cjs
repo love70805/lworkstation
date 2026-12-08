@@ -1334,7 +1334,7 @@ async function createWindow() {
     minHeight: 700,
     title: productName,
     icon: DESKTOP_ICON_PATH,
-    backgroundColor: shellAppearance === "dark" ? "#0e1319" : "#eef2f6",
+    backgroundColor: shellAppearance === "dark" ? "#121821" : "#f6f7f9",
     show: false,
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
@@ -1597,7 +1597,7 @@ ipcMain.on("workspace:appearance", (event, appearance) => {
       color: shellAppearance === "dark" ? "#161c24" : "#f7f9fc",
       symbolColor: shellAppearance === "dark" ? "#d7e0ea" : "#566273",
     });
-    mainWindow.setBackgroundColor(shellAppearance === "dark" ? "#0e1319" : "#eef2f6");
+    mainWindow.setBackgroundColor(shellAppearance === "dark" ? "#121821" : "#f6f7f9");
   }
   if (updatePopoverWindow && !updatePopoverWindow.isDestroyed()) {
     updatePopoverWindow.setBackgroundColor(shellAppearance === "dark" ? "#18212c" : "#ffffff");

@@ -312,7 +312,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     <header className="sales-analytics-heading">
       <h2>销售与利润趋势</h2>
       {selection ? <div className="sales-range-fields is-detail">{metricPicker}</div> :
-        <div className="sales-period-switch" role="group" aria-label="趋势周期">
+        <div className="segmented-control sales-period-switch" role="group" aria-label="趋势周期">
           {[['daily','按日'],['monthly','按月']].map(([id,label])=><button type="button" key={id} value={id} aria-pressed={view===id}
             onClick={()=>{if(view!==id){setView(id);setChartWindow(null);setPinnedDate(null);setEmptyLayout(null);}}}>{label}</button>)}
         </div>}
@@ -369,9 +369,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       </div>}
     <div ref={chartRef} className="sales-analysis-body">
       {!selection && noStores ? <div className="sales-empty-chart" role="status">暂无数据</div> : !selection && waitingForProfit ? <div className="sales-chart-loading" role="status">正在核对各月成本和代发…</div> : !selection ? <div className="sales-charts-area">
-        {daily ? <SalesMonthChart key={rangeLabel} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
+        {daily ? <SalesMonthChart key={rangeLabel} showRangeShortcuts={activeRange !== 'all'} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
           chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />
-          : <SalesGroupedMonthChart key={rangeLabel + monthMode} mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={plottedMonths} metric={metric} scale={scale}
+          : <SalesGroupedMonthChart key={rangeLabel + monthMode} showRangeShortcuts={activeRange !== 'all'} mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={plottedMonths} metric={metric} scale={scale}
             onSelect={(item,shop) => select({ ledgerId:item.ledgerId, period:item.period,
               ...(narrowed ? {storeKeys:visibleStoreKeys} : {}), ...(shop ? {directStore:shop} : {}) })} />}
         {profitData && <SalesReconciliation workspaceId={workspaceId} months={knownMonths} />}

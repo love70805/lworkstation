@@ -1,4 +1,4 @@
-import MetricAmount from '../components/MetricAmount';
+import SummaryMetric from '../components/SummaryMetric';
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -178,17 +178,17 @@ export default function WorkspacePortal() {
       {portalData?.error ? <div className="workspace-load-state" role="alert">总览读取失败：{portalData.error}<Button onClick={runHealthCheck}>重试</Button></div> : null}
       {currentMonth?.error ? <div className="workspace-load-state" role="alert">利润摘要读取失败：{currentMonth.error}<Button onClick={runHealthCheck}>重试利润摘要</Button></div> : null}
 
-      {summary ? <div className="dashboard-metric-grid">
-        <Panel className="dashboard-metric-card"><span className="overview-icon primary"><PackageCheck size={19} /></span><span><small>已登记商品</small><strong>{summary?.productCount ?? 0}</strong><em>{summary?.platformSkuCount ?? 0} 个平台 SKU（含草稿）</em></span></Panel>
-        <Panel className="dashboard-metric-card"><span className="overview-icon warning"><Hourglass size={19} /></span><span><small>待核算账本</small><strong>{summary?.pendingLedgerTasks?.length ?? 0}</strong><em>{summary?.pendingLedgerTasks?.length ? "进入当前月份继续处理" : "当前账本均已处理"}</em></span></Panel>
-        <Panel className="dashboard-metric-card"><span className="overview-icon info"><ShoppingCart size={19} /></span><span>
-          <small>{monthLabel} 销售额</small><MetricAmount>{sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}</MetricAmount>
-          <em>{workflowLedger ? sales?.quantity != null ? `全部店铺 · ${groupedAmount(sales.quantityExact ?? sales.quantity)} 件` : '暂无销量' : noMonthLabel}</em>
-        </span></Panel>
-        <Panel className="dashboard-metric-card"><span className="overview-icon success"><CircleDollarSign size={19} /></span><span>
-          <small>{monthLabel} 利润</small><MetricAmount>{profit?.profit != null ? money(profit.profitExact ?? profit.profit) : '--'}</MetricAmount>
-          <em>{workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel}</em>
-        </span></Panel>
+      {summary ? <div className="summary-metrics dashboard-metric-grid">
+        <SummaryMetric className="dashboard-metric-card" icon={PackageCheck} label="已登记商品" value={summary.productCount ?? 0}
+          detail={`${summary.platformSkuCount ?? 0} 个平台 SKU（含草稿）`} />
+        <SummaryMetric className="dashboard-metric-card" icon={Hourglass} label="待核算账本" value={summary.pendingLedgerTasks?.length ?? 0}
+          tone={summary.pendingLedgerTasks?.length ? 'warning' : undefined} detail={summary.pendingLedgerTasks?.length ? '进入当前月份继续处理' : '当前账本均已处理'} />
+        <SummaryMetric className="dashboard-metric-card" icon={ShoppingCart} label={monthLabel + ' 销售额'}
+          value={sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}
+          detail={workflowLedger ? sales?.quantity != null ? `全部店铺 · ${groupedAmount(sales.quantityExact ?? sales.quantity)} 件` : '暂无销量' : noMonthLabel} />
+        <SummaryMetric className="dashboard-metric-card" icon={CircleDollarSign} label={monthLabel + ' 利润'}
+          value={profit?.profit != null ? money(profit.profitExact ?? profit.profit) : '--'}
+          detail={workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel} />
       </div> : null}
 
       {ledgerScope.context?.error ? <div className="workspace-load-state" role="alert">{ledgerScope.context.error}<Button onClick={() => navigate('/ledger')}>前往月度账本</Button><Button onClick={ledgerScope.retry}>重试</Button></div> : null}

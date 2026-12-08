@@ -1,6 +1,6 @@
 {
   "name": "shopeers-desktop",
-  "version": "2.4.6",
+  "version": "2.4.7",
   "private": true,
   "description": "Lworkstation Windows desktop shell",
   "author": "Lworkstation Team",
@@ -64,6 +64,7 @@
       "workspace-system-ipc.cjs",
       "shell.html",
       "shell.css",
+      "workstation-theme.css",
       "shell-state.cjs",
       "shell.js",
       "update-runtime.cjs",

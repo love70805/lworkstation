@@ -213,7 +213,7 @@ export function useTrendWindow({ root, count, monthly = false, latestSize = coun
     latestSize:Math.min(count,latestSize), showLatest:()=>onWindowChange?.({size:Math.min(count,latestSize),offset:0}), showAll:()=>onWindowChange?.({size:count,offset:0}) };
 }
 
-export default function TrendChartWindow({ view, first, last }) {
+export default function TrendChartWindow({ view, first, last, showRangeShortcuts = true }) {
   const { count, size, start, enabled, pan, monthly } = view;
   const partial = size < count;
   if (!count) return null;
@@ -224,7 +224,7 @@ export default function TrendChartWindow({ view, first, last }) {
       style={{ '--visible-share': (size / count * 100) + '%' }}
       min={0} max={count - size} value={start} step={1} onChange={event => pan(Number(event.target.value))} />}
     <span>图中 {range} · {size} {monthly ? '个月' : '天'}</span>
-    {enabled && (partial || view.latestSize<count) && <div className="sales-window-actions">
+    {showRangeShortcuts && enabled && (partial || view.latestSize<count) && <div className="sales-window-actions">
       {view.latestSize<count && <button type="button" disabled={start+size===count && size===view.latestSize}
         onClick={view.showLatest}>{monthly?'最近三个月':'最近一个月'}</button>}
       {partial && <button type="button" onClick={view.showAll}>显示全段</button>}

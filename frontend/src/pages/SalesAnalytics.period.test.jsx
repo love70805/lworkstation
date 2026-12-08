@@ -507,7 +507,7 @@ it('opens absent months as unknown without sending synthetic ledger IDs to the r
   mocks.months.mockResolvedValue([{ ...buildSalesMonth({ period:'2026-05', sourceRows:source('2026-05') }), ledgerId:'P' }]);
   await withHistory([{id:'P', period:'2026-05'}]);
   await change(byLabel('趋势月份'), 'all');
-  await click(button('最近一个月'));
+  expect(button('最近一个月')).toBeUndefined();
   expect(container.querySelector('.sales-month-labels').textContent).toContain('前有缺月');
   expect(container.textContent).toContain('期间有 2 个月未导入');
   await change(byLabel('趋势周期'), 'monthly');
@@ -660,6 +660,9 @@ it('changes only the day width around the pointer, keeping an off-screen pin and
   const date = atPointer();
   expect(await wheel(plot, { clientX:550 })).toBe(true);
   expect(bars().length).toBeLessThan(62);
+  expect(byLabel('日期显示范围')).toBeTruthy();
+  expect(button('最近一个月')).toBeUndefined();
+  expect(button('显示全段')).toBeUndefined();
   expect(atPointer()).toBe(date);
   expect(container.querySelector('.sales-pin-line').textContent).toContain('2026-07-01（已固定，图外）');
   expect(container.querySelector('.sales-month-totals').textContent).toBe(totals);
@@ -897,7 +900,7 @@ it('starts on the latest calendar month and drags dates or months without openin
   expect(first().dataset.date).toBe('2026-08-01');
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
   expect(container.querySelector('.sales-summary-scope').textContent).toBe('2026-08 合计');
-  await change(byLabel('趋势月份'),'all');
+  await change(byLabel('趋势月份'),'recent3');
   await click(button('最近一个月'));
   const totals = container.querySelector('.sales-month-totals').textContent;
   expect(summary().textContent).toContain('2026-08 月度合计');
@@ -926,6 +929,11 @@ it('starts on the latest calendar month and drags dates or months without openin
   plot().getBoundingClientRect = () => ({left:0,width:620});
   await wheel(plot(),{clientX:620,deltaY:-100});
   expect(first().dataset.periodKey).toBe('L');
+  expect(button('显示全段')).toBeTruthy();
+  await change(byLabel('趋势月份'), 'all');
+  await wheel(plot(), {clientX:620, deltaY:-100});
+  expect(byLabel('月份显示范围')).toBeTruthy();
+  expect(button('显示全段')).toBeUndefined();
   plot().getBoundingClientRect = () => ({left:0,width:620});
   await pointer('pointerdown',100);
   await pointer('pointermove',180);

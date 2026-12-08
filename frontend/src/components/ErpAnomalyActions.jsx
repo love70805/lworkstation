@@ -292,7 +292,7 @@ function LedgerAnomalyActions({ ledgerId, locked = false, blockedReason = '', on
         {bulk && tab === 'ignored' && groups.length > 0 ? <Button loading={busy?.kind === 'all'} disabled={locked || Boolean(busy)} onClick={() => apply(false, groups, 'all')}>恢复本月全部店铺 {groups.length} 项提醒</Button> : null}
         {!summaryMode && (chosen.length > 0 || bulk) && ['pending', 'ignored'].includes(tab) ? <Button variant="primary" loading={busy?.kind === 'selected'} disabled={locked || Boolean(busy) || !chosen.length} onClick={() => apply(tab === 'pending', chosen, 'selected')}>{tab === 'pending' ? '忽略选中' : '恢复选中'}（{busy?.kind === 'selected' ? busy.count : chosen.length} 项）</Button> : null}</>}>
       {editing ? renderEditor(editing, () => setEditing(null), savedManual, setEditingBusy) : <>
-      <div className="anomaly-tabs" role="tablist" aria-label="异常处理状态">
+      <div className="section-tabs anomaly-tabs" role="tablist" aria-label="异常处理状态">
         <Button role="tab" aria-selected={tab === 'pending'} disabled={Boolean(busy)} onClick={() => show('pending')}>待核对 · {tabCount(summaryMode ? summaryGroups.length : pendingGroups.length)}</Button>
         <Button role="tab" aria-selected={tab === 'missing'} disabled={Boolean(busy)} onClick={() => show('missing')}>没有成本 · {tabCount(missingRows.length)}</Button>
         <Button role="tab" aria-selected={tab === 'manual'} disabled={Boolean(busy)} onClick={() => show('manual')}>已人工更正 · {tabCount(manualCount)}</Button>

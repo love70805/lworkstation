@@ -75,12 +75,9 @@ export function useToast() {
 }
 
 export function Button({ children, variant = "secondary", icon: Icon, className = "", loading = false, ...props }) {
-  return (
-    <button className={`button button-${variant} ${className}`} aria-busy={loading || undefined} {...props}>
-      {loading ? <LoaderCircle className="spin" size={17} /> : Icon ? <Icon size={17} /> : null}
-      <span>{children}</span>
-    </button>
-  );
+  return <BoardButton variant={variant} leadingIcon={loading ? LoaderCircle : Icon} loading={loading} className={className} {...props}>
+    {children}
+  </BoardButton>;
 }
 
 export const IconButton = forwardRef(function IconButton({ label, icon: Icon, className = "", ...props }, ref) {
@@ -104,12 +101,11 @@ export function Panel({ children, className = "", ...props }) {
   return <section className={`panel ${className}`} {...props}>{children}</section>;
 }
 
-export function PageHeader({ eyebrow, title, description, actions, className = "" }) {
+export function PageHeader({ context, title, description, actions, className = "" }) {
   return (
     <div className={`page-heading ${className}`}>
       <div className="page-heading-copy">
-        {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
-        <h1>{title}</h1>
+        <div className="page-title-line"><h1>{title}</h1>{context && <span>{context}</span>}</div>
         {description ? <p>{description}</p> : null}
       </div>
       {actions ? <div className="page-actions">{actions}</div> : null}

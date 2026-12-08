@@ -219,7 +219,6 @@ export default function ErpAssistantSetup({ compact = false, diagnostics = false
   return (
     <>
       <PageHeader
-        eyebrow="系统连接"
         title="ERP 助手"
         description="安装并检查卓麟 ERP 成本采集扩展。助手可在卓麟 ERP 内启动，采购上下文下只读采集并回传本机；通过校验的正常成本自动采用，异常单独处理。"
         actions={<Button icon={RefreshCw} onClick={checkService} loading={serviceStatus === "checking"}>检查连接</Button>}
