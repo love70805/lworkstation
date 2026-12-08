@@ -10,12 +10,6 @@
 @media (max-width:760px) { .product-archive-entry { align-items:stretch; flex-direction:column; } .product-archive-action > .button { width:100%; } }
 .product-collection-tools .panel { margin-top:8px; padding:16px 18px; }
 .product-collection-tools .panel > p { font-size:13px; line-height:1.6; color:var(--text-muted); }
-.product-view-tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border-strong); }
-.product-view-tabs button { position: relative; display: inline-flex; min-height: 44px; align-items: center; gap: 8px; padding: 8px 14px; border: 0; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 600; }
-.product-view-tabs button::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: transparent; content: ""; }
-.product-view-tabs button:hover { color: var(--primary); }
-.product-view-tabs button.active { color: var(--primary); }
-.product-view-tabs button.active::after { background: var(--primary); }
 .product-view-tabs small { display: grid; min-width: 22px; height: 20px; padding: 0 6px; place-items: center; border-radius: var(--radius-pill); background: var(--surface-muted); color: var(--text-muted); font-size: 12px; }
 .product-view-tabs button.active small { background: var(--primary-soft); color: var(--primary); }
 
@@ -296,10 +290,6 @@
 .library-active-filters button:hover { border-color: var(--primary); background: var(--primary-soft); }
 .library-filter-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-left: auto; }
 .library-filter-tools .button, .library-filter-meta > .button { min-height: 32px; padding: 4px 8px; font-size: 12px; }
-.library-column-switch { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; }
-.library-column-switch button { min-height: 32px; padding: 5px 9px; border: 0; background: var(--surface); color: var(--text-muted); font-size: 12px; }
-.library-column-switch button + button { border-left: 1px solid var(--border); }
-.library-column-switch button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
 .library-filter-tools .sort-control { font-size: 12px; }
 .library-filter-tools .sort-control select { min-width: 110px; min-height: 34px; max-width: 190px; border: 1px solid var(--control-border); border-radius: var(--radius-md); color: var(--text); }
 .product-library-page .product-table-panel .data-table > thead { position: sticky; top: 0; z-index: 4; }
@@ -353,7 +343,6 @@
 @media (max-width: 760px) { .library-filter-tools .sort-control { flex: 1 1 100%; order: 1; justify-content: space-between; } .library-filter-tools .sort-control select { width: auto; max-width: none; flex: 0 1 220px; } }
 
 /* Historical captures appear only when there is something to recover. */
-.product-view-tabs { flex-wrap: wrap; }
 .product-incoming-link { text-align: left; white-space: normal; }
 .product-related-drafts { white-space: normal; font-size: 12px; color: var(--text-muted); }
 .product-related-drafts summary { cursor: pointer; }

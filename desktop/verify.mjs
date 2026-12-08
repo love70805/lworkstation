@@ -236,7 +236,11 @@ assert.doesNotMatch(read("shell.html"), /Lworkstation 内部工作站/);
 assert.doesNotMatch(read("shell.js"), /activeTabState\?\.title \|\| "工作站就绪"/);
 assert.doesNotMatch(read("shell.html"), /外部 Chrome/);
 assert.match(read("shell.css"), /-webkit-app-region:\s*drag/);
-assert.match(read("shell.css"), /html\[data-appearance="dark"\]/);
+for (const sheet of ["shell.css", "update-popover.css"]) {
+  assert.ok(read(sheet).includes('@import "./workstation-theme.css"'));
+}
+assert.ok(pkg.build.files.includes("workstation-theme.css"));
+assert.match(read("workstation-theme.css"), /html\[data-appearance="dark"\]/);
 assert.ok(pkg.build.files.includes("shell-state.cjs"));
 assert.ok(pkg.build.files.includes("desktop-preferences.cjs"));
 assert.ok(pkg.build.files.includes("assets/lworkstation.ico"));

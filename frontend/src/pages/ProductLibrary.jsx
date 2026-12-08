@@ -694,7 +694,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       />
 
       <ProductCollectionTools workspaceId={workspaceId} />
-      <div className="product-view-tabs" role="tablist" aria-label="商品管理视图">
+      <div className="section-tabs product-view-tabs" role="tablist" aria-label="商品管理视图">
         <button role="tab" aria-selected={view === "official"} className={view === "official" ? "active" : ""} onClick={() => changeView("official")}><CheckCircle2 size={17} /><span>选品商品库</span><small>{catalogState.status === "ready" ? catalogProducts.length : catalogState.status === "loading" ? headers?.length ?? "—" : "—"}</small></button>
         <button role="tab" aria-selected={view === "reference"} className={view === "reference" ? "active" : ""} onClick={() => changeView("reference")}><BarChart3 size={17} /><span>预存区</span><small>{referenceRead.status === "ready" && catalogState.status === "ready" ? pendingGroupCount : "—"}</small></button>
         {pendingCount > 0 || view === "pending" ? <button role="tab" aria-selected={view === "pending"} className={view === "pending" ? "active" : ""} onClick={() => changeView("pending")}><Inbox size={17} /><span>历史采集</span><small>{captureRead.status === "ready" ? pendingCount : "—"}</small></button> : null}
@@ -761,7 +761,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
             </>}
             activeFilters={officialActiveFilters} onClear={resetOfficialFilters}
             result={catalogState.status === "ready" ? `匹配 ${filteredProducts.length} / ${catalogProducts.length} 条` : visibleHeaders ? `${visibleHeaders.length} 件商品档案可打开，正在读取参考成本与销量` : "正在读取商品档案"}
-            tools={<><div className="library-column-switch" role="group" aria-label="商品表格字段"><button aria-pressed={columnView === "compact"} onClick={() => setColumnView("compact")}>常用列</button><button aria-pressed={columnView === "all"} onClick={() => setColumnView("all")}>全部字段</button></div><label className="sort-control">排序<select value={productSort} onChange={event => setProductSort(event.target.value)}><option value="updated">最后更新</option><option value="coverage">成本覆盖情况</option><option value="lowestCost">最低 SKU 参考成本</option><option value="name">商品名称</option></select></label><Button variant="ghost" icon={Settings2} disabled={statusRead.status !== "ready"} onClick={() => setStatusManagerOpen(true)}>管理状态</Button>{duplicateSkcGroups.length ? <Button variant="ghost" icon={GitMerge} onClick={openMergeManager}>整理重复 SKC</Button> : null}</>}
+            tools={<><div className="segmented-control library-column-switch" role="group" aria-label="商品表格字段"><button aria-pressed={columnView === "compact"} onClick={() => setColumnView("compact")}>常用列</button><button aria-pressed={columnView === "all"} onClick={() => setColumnView("all")}>全部字段</button></div><label className="sort-control">排序<select value={productSort} onChange={event => setProductSort(event.target.value)}><option value="updated">最后更新</option><option value="coverage">成本覆盖情况</option><option value="lowestCost">最低 SKU 参考成本</option><option value="name">商品名称</option></select></label><Button variant="ghost" icon={Settings2} disabled={statusRead.status !== "ready"} onClick={() => setStatusManagerOpen(true)}>管理状态</Button>{duplicateSkcGroups.length ? <Button variant="ghost" icon={GitMerge} onClick={openMergeManager}>整理重复 SKC</Button> : null}</>}
           />
           <Panel className="product-table-panel">
             {selectedProductIds.length ? (

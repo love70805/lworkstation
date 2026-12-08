@@ -1,37 +1,8 @@
-:root,
-html[data-appearance="light"] {
-  color-scheme: light;
-  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
-  --surface: #ffffff;
-  --surface-muted: #e8ecf1;
-  --border: #dce1e7;
-  --border-strong: #c5cdd8;
-  --text: #182230;
-  --text-muted: #5b6573;
-  --primary: #2563eb;
-  --focus: #2563eb;
-  --success: #138a5b;
-  --warning: #b76e00;
-  --danger: #c73737;
-  --chrome-surface: rgba(255, 255, 255, 0.98);
-  --shadow: rgba(24, 34, 48, 0.16);
-}
+@import "./workstation-theme.css";
 
-html[data-appearance="dark"] {
-  color-scheme: dark;
-  --surface: #18212c;
-  --surface-muted: #263544;
-  --border: #334252;
-  --border-strong: #46586b;
-  --text: #f2f5f8;
-  --text-muted: #bac5d1;
-  --primary: #5a9cff;
-  --focus: #5a9cff;
-  --success: #44c48d;
-  --warning: #f0ae43;
-  --danger: #f26e6e;
-  --chrome-surface: rgba(24, 33, 44, 0.98);
-  --shadow: rgba(0, 0, 0, 0.38);
+:root {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 * { box-sizing: border-box; }
@@ -43,7 +14,7 @@ button:disabled { cursor: default; }
 [hidden] { display: none !important; }
 button:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--primary-bright);
   outline-offset: 2px;
 }
 
@@ -66,9 +37,7 @@ input:focus-visible {
   height: 80px;
   overflow: visible;
   border-bottom: 1px solid var(--border-strong);
-  background: var(--chrome-surface);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--shadow) 32%, transparent);
-  backdrop-filter: blur(18px) saturate(140%);
+  background: var(--surface);
 }
 
 .titlebar {
@@ -181,7 +150,7 @@ input:focus-visible {
 .tab.active {
   color: var(--primary);
   background: var(--surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow) 42%, transparent), 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .toolbar-divider { width: 1px; height: 22px; flex: none; background: var(--border-strong); }
 .browser-actions { height: 36px; display: flex; align-items: center; gap: 2px; }
@@ -213,8 +182,8 @@ input:focus-visible {
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 .address-shell:focus-within {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 22%, transparent);
+  border-color: var(--primary-bright);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-bright) 22%, transparent);
 }
 .address-shell svg { width: 14px; height: 14px; flex: none; color: var(--text-muted); stroke-width: 1.8; }
 .address-shell.internal { background: var(--surface-muted); }
@@ -252,15 +221,23 @@ input:focus-visible {
     animation-iteration-count: 1 !important;
   }
 }
-#startup { position: fixed; inset: 80px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #eef2f6; color: #273449; }
+#startup { position: fixed; inset: 80px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface-bg); color: var(--text); }
 #startup[hidden], #startup-actions[hidden], #lifecycle-notice[hidden] { display: none; }
 #startup img { border-radius: 12px; animation: startup-breathe 1.4s ease-in-out infinite alternate; }
 #startup h1 { font-size: 20px; margin: 20px 0 0; }
 #startup p { font-size: 13px; max-width: 80%; text-align: center; }
 #startup-actions { display: flex; gap: 12px; }
-#startup-actions button { padding: 10px 16px; border-radius: 6px; cursor: pointer; }
+#startup-actions button {
+  min-height: var(--control-height);
+  padding: 6px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+}
+#startup-retry { font-weight: 600; }
+#startup-actions button:hover { background: var(--surface-hover); }
 #startup[data-status=error] img { animation: none; }
-#lifecycle-notice { position: fixed; top: 36px; right: 12px; z-index: 10; padding: 6px 12px; background: #fff2d4; color: #684300; font-size: 12px; }
-html[data-appearance=dark] #startup { background: #0e1319; color: #d7e0ea; }
+#lifecycle-notice { position: fixed; top: 36px; right: 12px; z-index: 10; padding: 6px 12px; background: var(--warning-bg); color: var(--warning); font-size: 12px; }
 @keyframes startup-breathe { from { opacity: .6; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { #startup img { animation: none; } }

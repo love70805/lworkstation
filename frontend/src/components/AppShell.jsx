@@ -379,8 +379,7 @@ export default function AppShell({ children, pageClass = "" }) {
             title={mobileOpen ? "关闭导航" : effectiveSidebarCollapsed ? "展开导航" : "折叠导航"}
           >
             <span className="brand-assets" aria-hidden="true">
-              <img className="brand-logo brand-logo-light" src="/assets/brand/lworkstation-wordmark-light.svg" alt="" aria-hidden="true" draggable="false" />
-              <img className="brand-logo brand-logo-dark" src="/assets/brand/lworkstation-wordmark-dark.svg" alt="" aria-hidden="true" draggable="false" />
+              <img className="brand-logo" src="/assets/brand/lworkstation-wordmark-dark.svg" alt="" aria-hidden="true" draggable="false" />
               <img className="brand-mark" src="/assets/brand/l7-app-icon-master.svg" alt="" aria-hidden="true" draggable="false" />
             </span>
           </button>
@@ -413,6 +412,7 @@ export default function AppShell({ children, pageClass = "" }) {
           {trendOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(trendOrigin.href,trendReturnLocation(trendOrigin))}><ArrowLeft size={17} />返回趋势明细</button>
             : productOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(productOrigin,{replace:true})}><ArrowLeft size={17} />返回商品资料</button>
             : backTarget ? <IconButton icon={ArrowLeft} label="返回上一级" className="global-back" onClick={goBack} /> : null}
+          <span className="topbar-location">{navigation.find(item => isActive(pathname, item))?.label}</span>
         </div>
         {desktopRuntime?.edition === "beta" && <span className="edition-indicator" title={APP_VERSION_LABEL}>Beta 独立工作区</span>}
         <div className="topbar-actions" ref={menuRef} onKeyDown={menuKeys}>

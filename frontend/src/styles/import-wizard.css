@@ -8,8 +8,8 @@
 .wizard-space { flex: 1; }
 .wizard-avatar { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 50%; background: var(--primary-bright); color: var(--on-primary); font-weight: 700; }
 .wizard-content { width: min(1120px, calc(100% - 48px)); margin: 48px auto; }
-.wizard-intro h1 { font-size: 22px; line-height: 30px; font-weight: 600; }
-.wizard-intro p { margin-top: 6px; color: var(--text-muted); font-size: 14px; }
+.wizard-intro h1 { font-size: var(--page-title-size); line-height: var(--page-title-leading); font-weight: 650; }
+.wizard-intro p { margin-top: 4px; max-width: 76ch; color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .stepper { display: flex; align-items: center; gap: 14px; margin: 32px 0 34px; color: var(--text-muted); font-size: 14px; }
 .stepper span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .stepper span.done { color: var(--success); font-weight: 600; }
@@ -18,7 +18,7 @@
 .stepper i:first-of-type { background: var(--success); }
 .wizard-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
 .wizard-card-title { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 28px; border-bottom: 1px solid var(--border); }
-.wizard-card-title h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.wizard-card-title h2 { font-size: var(--text-lg); line-height: 24px; font-weight: 600; }
 .wizard-card-title p { margin-top: 5px; color: var(--text-muted); font-size: 14px; }
 .wizard-card-title code, .mapping-row code { padding: 2px 7px; background: var(--surface-muted); color: var(--text); font-size: 13px; }
 .mapping-preview-title { align-items: center; }
@@ -200,10 +200,7 @@
 .batch-import { color: var(--text); background: var(--surface-bg); }
 .batch-import .wizard-content { width: min(1080px, calc(100% - 48px)); margin: 32px auto; }
 .batch-import .wizard-topbar button, .batch-import .button { min-height: 44px; }
-.batch-import .wizard-intro { margin-bottom: 24px; }
-.batch-import .batch-eyebrow { color: var(--primary); font-size: 12px; font-weight: 600; }
-.batch-import .wizard-intro h1 { margin-top: 6px; font-size: 24px; font-weight: 600; line-height: 1.35; }
-.batch-import .wizard-intro p { font-size: 14px; line-height: 1.7; }
+.batch-import .wizard-intro { padding-bottom: var(--space-4); margin-bottom: var(--space-4); border-bottom: 1px solid var(--border); }
 .import-flow-guide { display: grid; gap: 12px; margin-bottom: 18px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-sm); }
 .import-flow-guide-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
 .import-flow-guide-heading strong { font-size: 13px; }
@@ -382,9 +379,7 @@ fieldset:disabled .import-supplier-option { cursor: default; opacity: .6; }
 /* Shared supplier table: page selection and draft changes stay visible. */
 .batch-import .wizard-content { width: min(1480px, calc(100% - 40px)); margin: 20px auto; }
 .has-supplier-files .wizard-intro { margin-bottom: 12px; }
-.has-supplier-files .wizard-intro .batch-eyebrow, .has-supplier-files .wizard-intro > p { display: none; }
-.has-supplier-files .wizard-intro h1 { margin: 0; font-size: 22px; }
-.has-supplier-files .wizard-intro p { font-size: 12px; }
+.has-supplier-files .wizard-intro > p { display: none; }
 .has-supplier-files .import-flow-guide { padding: 10px 14px; gap: 8px; margin-bottom: 12px; }
 .has-supplier-files .import-flow-guide-steps span { padding: 5px 8px; }
 .has-supplier-files .batch-action-bar { padding: 10px 14px; margin-bottom: 12px; }
@@ -449,7 +444,7 @@ fieldset:disabled .import-supplier-option { cursor: default; opacity: .6; }
 .supplier-table-bulk > div { display: flex; margin-left: auto; }
 .supplier-table-bulk .button { font-size: 11px; min-height: 32px; padding: 4px 6px; }
 .supplier-filter-table .data-table { min-width: 860px; font-size: 12px; }
-.supplier-filter-table .data-table th { white-space: nowrap; position: sticky; top: 0; z-index: 1; background: var(--surface-muted); }
+.supplier-filter-table .data-table th { white-space: nowrap; position: sticky; top: 0; z-index: 1; background: var(--surface-soft); }
 .supplier-filter-table .data-table th, .supplier-filter-table .data-table td { padding: 10px; height: 44px; }
 .supplier-filter-table .data-table td:nth-child(2) { min-width: 180px; }
 .supplier-filter-table input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }

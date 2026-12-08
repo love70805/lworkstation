@@ -44,7 +44,7 @@
 .restore-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .restore-summary span { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid var(--border); background: var(--surface-bg); color: var(--text-muted); font-size: 11px; }
 .restore-summary strong { color: var(--text); font-size: 13px; }
-.support-log-panel { display:flex; align-items:center; flex-wrap:wrap; gap:12px 20px; padding:16px 20px; }
+.support-log-panel { margin-bottom: var(--space-4); display:flex; align-items:center; flex-wrap:wrap; gap:12px 20px; padding:16px 20px; }
 .support-log-panel > div { flex:1 1 420px; min-width:0; }
 .support-log-panel h2 { font-size:16px; }
 .support-log-panel p { margin-top:4px; line-height:1.55; overflow-wrap:anywhere; color:var(--text-muted); }
@@ -114,7 +114,7 @@
 
 @media (max-width: 1120px) {
   .diagnostic-card-grid.system-local-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ledger-stat-grid, .ledger-card-grid, .diagnostic-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ledger-card-grid, .diagnostic-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .diagnostic-extension-grid { grid-template-columns: 1fr; }
 }
 
@@ -122,7 +122,7 @@
   .diagnostic-card-grid.system-local-cards { grid-template-columns: 1fr; }
   .desktop-close-preference { flex-wrap: wrap; }
   .desktop-close-preference .select-input { width: 100%; }
-  .ledger-stat-grid, .ledger-card-grid, .diagnostic-card-grid { grid-template-columns: 1fr; }
+  .ledger-card-grid, .diagnostic-card-grid { grid-template-columns: 1fr; }
   .danger-action { align-items: flex-start; flex-direction: column; }
   .danger-action .button { width: 100%; }
   .restore-summary { grid-template-columns: 1fr; }

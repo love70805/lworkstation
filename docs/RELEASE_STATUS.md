@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.4.7 稳定版
+
+工作区统一导航、标题、表单和汇总布局。首页趋势选择全部月份后隐藏图下的范围快捷按钮。[2.4.7 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.7)
+
 ## 2.4.6 稳定版
 
 点左上角版本号，展开「更新详情」，可在下载前查看新版改动，安装后可离线回看当前版本说明。[2.4.6 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.6)

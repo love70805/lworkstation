@@ -3,18 +3,25 @@
 @supports (appearance: base-select) {
   select:not([multiple]):not([size]):not([tabindex="-1"]),
   select:not([multiple]):not([size]):not([tabindex="-1"])::picker(select) { appearance: base-select; }
-  select:not([multiple]):not([size]):not([tabindex="-1"]) { align-items: center; }
+  select:not([multiple]):not([size]):not([tabindex="-1"]) { align-items: center; justify-content: space-between; }
   select:not([multiple]):not([size]):not([tabindex="-1"])::picker(select) {
     /* Keep the preferred downward placement; flip only when it overflows. */
     position-try-order: normal;
     margin-block: 4px; padding: 4px; max-height: min(320px, 55vh);
     max-width: calc(100vw - 24px); overflow: auto;
     color: var(--text); background: var(--surface);
-    border: 1px solid var(--control-border); border-radius: 8px;
-    box-shadow: 0 6px 20px rgb(20 34 50 / 16%);
+    border: 1px solid var(--control-border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
   }
-  select:not([multiple]):not([size]):not([tabindex="-1"])::picker-icon { color: var(--text-muted); margin-inline-start: 8px; }
-  select:not([multiple]):not([size]):not([tabindex="-1"]):open::picker-icon { rotate: 180deg; }
+  select:not([multiple]):not([size]):not([tabindex="-1"])::picker-icon {
+    content: "";
+    width: 7px; height: 7px; flex: none;
+    margin: -3px 4px 0 8px;
+    border: solid var(--text-muted);
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+  }
+  select:not([multiple]):not([size]):not([tabindex="-1"]):open::picker-icon { rotate: 225deg; }
   select:not([multiple]):not([size]):not([tabindex="-1"]) option {
     min-height: 34px; padding: 6px 10px; gap: 8px; border-radius: 4px;
     white-space: normal; overflow-wrap: anywhere; cursor: pointer;
