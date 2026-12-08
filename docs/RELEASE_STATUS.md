@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.4.9 稳定版
+
+修正趋势日期覆盖、旧账本汇总、店铺筛选和月度对账。成本观察从商品资料进入利润明细，返回首页时保留趋势范围。[2.4.9 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.9)
+
 ## 2.4.8 稳定版
 
 左侧导航恢复明暗两套原版配色、紧凑间距和选中标记。[2.4.8 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.8)

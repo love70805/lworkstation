@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildSalesMonth, salesScale, salesSegments, salesStoreColor, salesDayDifference, salesGroupedScale, salesGroupedSegments, salesMonthRange, salesOverviewMonths, assignSalesStoreColors } from './salesChartModel';
+import { buildSalesMonth, salesScale, salesSegments, salesStoreColor, salesDayDifference, salesGroupedScale, salesGroupedSegments, salesMonthRange, salesOverviewMonths, assignSalesStoreColors, salesMonthToDateChange } from './salesChartModel';
 const row = (store, date, amount, quantity = '1') => ({ store, sourceAddedDate: date, amountExact: amount, quantityExact: quantity });
-const model = (rows, period = '2026-08', store = 'all') => buildSalesMonth({ period, sourceRows: rows }, { store, today: '2026-09-14' });
+const model = (rows, period = '2026-08', store = 'all') => buildSalesMonth({
+  period, sourceRows: rows.map(row => ({...row,batchId:row.store})),
+}, { store, today:'2026-09-14', fullBatches:[...new Set(rows.map(row=>row.store))].map(key=>({
+  id:key,storeKey:key,count:rows.filter(row=>row.store===key).length,
+})) });
 describe('sales chart semantic model', () => {
   it('keeps stable store colors independent of row ordering and store filters', () => {
     expect(salesStoreColor(' 甲 ')).toBe(salesStoreColor('甲'));
@@ -39,6 +43,14 @@ describe('sales chart semantic model', () => {
     expect(salesDayDifference(a.daily[0], b.daily[0], 'revenueExact')).toBe('-9.991');
     expect(salesDayDifference(a.daily[30], b.daily[30], 'revenueExact')).toBeNull();
     expect(salesScale([a,b], 'revenueExact').max).toBe(10.8);
+  });
+  it('compares matching days up to the cutoff, excluding later sales and incomplete coverage', () => {
+    const thisMonth = model([row('甲','2026-09-04','25')],'2026-09');
+    const previous = model([row('甲','2026-08-01','10'),row('甲','2026-08-20','90')]);
+    expect(salesMonthToDateChange(thisMonth,previous,'revenueExact')).toEqual({end:4,change:'15'});
+    expect(salesMonthToDateChange(thisMonth,{...previous,coverage:'partial'},'revenueExact')).toEqual({end:4,change:null});
+    expect(salesMonthToDateChange(thisMonth,{...previous,period:'2026-07'},'revenueExact')).toBeNull();
+    expect(salesMonthToDateChange({...thisMonth,hasDispatch:true},previous,'profitExact')).toEqual({end:4,change:null});
   });
   it('includes undated and out-of-period rows in exact per-store monthly totals', () => {
     const month = model([row('甲', '2026-08-01', '0.009', '0.1'), row('甲', null, '0.001', '0.2'), row('乙', '2026-07-31', '5'), { ...row('乙', null, '100'), isDeduction: true }]);

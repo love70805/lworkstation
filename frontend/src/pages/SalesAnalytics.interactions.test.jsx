@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import SalesAnalytics from './SalesAnalytics';
 import { aggregateDailySales } from '../domain/salesAnalytics';
+import { buildSalesMonth } from '../domain/salesChartModel';
 import { aggregatePeriodSalesDetails as aggregateDailySalesDetails } from '../domain/salesPeriodDetails';
 const mocks=vi.hoisted(()=>({month:vi.fn(),day:vi.fn()}));
 vi.mock('../data/repositories/salesAnalyticsRepository',()=>({readLedgerSalesAnalytics:mocks.month,readLedgerPeriodSalesDetails:mocks.day,readWorkspaceSalesMonths:vi.fn(async()=>[])}));
@@ -25,7 +26,11 @@ async function render(extra={}){await act(async()=>root.render(<SalesAnalytics {
 async function click(node){await act(async()=>node.click());await settle();}
 beforeEach(async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;vi.resetAllMocks();
- mocks.month.mockImplementation(async()=>aggregateDailySales(rows,{period}));
+ mocks.month.mockImplementation(async()=>{
+   const sourceRows = [...rows,{store:'乙',platformSku:'OTHER-STORE',amount:0,quantity:0,sourceAddedDate:'2026-08-02'}].map(row=>({...row,batchId:row.store}));
+   const fullBatches = [{id:'甲',storeKey:'甲',count:rows.length},{id:'乙',storeKey:'乙',count:1}];
+   return {...aggregateDailySales(sourceRows,{period,includeSkuStats:false}),chartMonth:buildSalesMonth({period,sourceRows},{fullBatches})};
+ });
  mocks.day.mockImplementation(async scope=>aggregateDailySalesDetails(rows,{period,date:scope.date}));
  container=document.createElement('div');document.body.append(container);root=createRoot(container);await render();
 });

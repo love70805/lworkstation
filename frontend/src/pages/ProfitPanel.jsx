@@ -65,9 +65,9 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   const requestedLedgerId = searchParams.get("ledger");
   const focus = useMemo(() => {
     const skc = searchParams.get('focusSkc')?.trim();
-    if (!skc) return null;
     const sku = searchParams.get('focusSku')?.trim();
-    return { skc, skcKey:canonicalPlatformSkc(skc), skuKey:sku ? canonicalPlatformSku(sku) : null,
+    if (!skc && !sku) return null;
+    return { label:skc || sku, skcKey:skc ? canonicalPlatformSkc(skc) : null, skuKey:sku ? canonicalPlatformSku(sku) : null,
       stores:searchParams.getAll('focusStore').map(storeIdentity), mode:searchParams.get('fromMode') };
   }, [searchParams]);
   const handledFocus = useRef(null);
@@ -176,7 +176,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   const scopedRows = useMemo(() => filterProfitRowsByScope(calculated, { storeFilter, supplierSelection, supplierStoreSelection, missingOnly }), [calculated, storeFilter, supplierSelection, supplierStoreSelection, missingOnly]);
   const filtered = useMemo(() => {
     if (!focus) return searchProfitRows(scopedRows, deferredQuery);
-    return scopedRows.filter(row => String(row.platformSkc ?? '').trim() && canonicalPlatformSkc(row.platformSkc) === focus.skcKey
+    return scopedRows.filter(row => (!focus.skcKey || (String(row.platformSkc ?? '').trim() && canonicalPlatformSkc(row.platformSkc) === focus.skcKey))
       && (!focus.skuKey || (String(row.platformSku ?? '').trim() && canonicalPlatformSku(row.platformSku) === focus.skuKey))
       && (!focus.stores.length || focus.stores.includes(storeIdentity(row.store))));
   }, [scopedRows, deferredQuery, focus]);
@@ -373,7 +373,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
 
       <div className="profit-detail-area" ref={detailsPanel}>
       {focus && <div className="profit-product-context" tabIndex={-1} data-profit-focus>
-        <strong>{snapshot.ledger.period} 月度利润明细 · {focus.skc}</strong>
+        <strong>{snapshot.ledger.period} 月度利润明细 · {focus.label}</strong>
         <span>{focus.stores.length ? '店铺 ' + focus.stores.join('、') : '全部店铺'}</span>
         <button type="button" className="inline-link" onClick={() => changeFilter({query:'',storeFilter:'all'})}>查看全部商品</button>
       </div>}

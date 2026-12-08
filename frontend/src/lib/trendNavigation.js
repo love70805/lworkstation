@@ -33,7 +33,8 @@ export function trendReturnLocation(origin) {
 }
 
 export function productProfitHref({ ledgerId, skc, sku, stores = [], mode }) {
-  const params = new URLSearchParams({ ledger:ledgerId, view:'detail', focusSkc:skc, q:sku || skc, store:stores.length === 1 ? stores[0] : 'all', missing:'0' });
+  const params = new URLSearchParams({ ledger:ledgerId, view:'detail', q:sku || skc || '', store:stores.length === 1 ? stores[0] : 'all', missing:'0' });
+  if (skc) params.set('focusSkc',skc);
   for (const store of stores) params.append('focusStore',store);
   if (sku) params.set('focusSku',sku);
   if (mode) params.set('fromMode',mode);

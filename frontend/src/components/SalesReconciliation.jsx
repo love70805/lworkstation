@@ -31,7 +31,7 @@ function MonthlyRows({workspaceId, months}) {
   },[workspaceId,ids,attempt]);
   if (result?.ids !== ids) return <p role="status">正在读取月度扣款…</p>;
   if (result.error) return <p role="alert">{result.error}<Button onClick={() => retry(v => v+1)}>重试</Button></p>;
-  const rows = months.map(month => ({period:month.period,...reconciliationRow(month,result.byMonth.get(month.ledgerId))}));
+  const rows = months.map(month => ({period:month.period,cutoff:month.isCurrent && month.cutoff,incomplete:month.incompleteSource,...reconciliationRow(month,result.byMonth.get(month.ledgerId))}));
   const sum = key => {
     const amounts = rows.map(row => row[key]);
     if (amounts.every(item => item == null) || (key !== 'dispatch' && amounts.some(item => item == null))) return '—';
@@ -43,13 +43,13 @@ function MonthlyRows({workspaceId, months}) {
       <table className="ledger-check-table">
         <thead><tr>{['月份','商品利润','代发节省','月度扣款','扣款后利润'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.period}>
-          <th scope="row">{row.period}</th>
+          <th scope="row">{row.period}{row.cutoff && <small>截至 {row.cutoff.slice(5)}</small>}{row.incomplete && <small>按已导入记录</small>}</th>
           <td>{row.sales ? show(row.sales) : '待核'}</td>
           <td>{row.dispatch ? show(row.dispatch) : '未录入'}</td>
           <td>{row.charge ? show(row.charge) : '未录入'}{row.partial && <small>未录齐</small>}</td>
           <td className={row.net?.n < 0n ? 'danger-text' : ''}>{row.net ? show(row.net) : row.status}</td>
         </tr>)}</tbody>
-        {rows.length>1 && <tfoot><tr><th scope="row">已知月份</th><td>{sum('sales')}</td><td>{sum('dispatch')}</td>
+        {rows.length>1 && <tfoot><tr><th scope="row">已知月份</th><td>{sum('sales')}</td><td>{sum('dispatch')}<small>已录 {rows.filter(row=>row.dispatch != null).length}/{rows.length} 个月</small></td>
           <td>{rows.some(row => row.partial) ? '未录齐' : sum('charge')}</td><td>{sum('net')}</td></tr></tfoot>}
       </table>
     </div>

@@ -1,5 +1,5 @@
 import SummaryMetric from '../components/SummaryMetric';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -85,6 +85,7 @@ export default function WorkspacePortal() {
   const location = useLocation();
   const historyEntry = location.state?.trendEntry ?? location.key;
   const ledgerScope = useWorkspaceLedgerScope();
+  const trendCheckpoint = useRef(null);
   const workflowLedger = ledgerScope.ready && !ledgerScope.context?.error ? ledgerScope.context?.selected : null;
   const [refresh, setRefresh] = useState(0);
   const [healthChecked, setHealthChecked] = useState(false);
@@ -206,7 +207,7 @@ export default function WorkspacePortal() {
         <div className="workspace-primary">
           <section className="workspace-daily-trend" aria-label="销售与利润趋势">
             {ledgerScope.ready && ledgerScope.context?.selected ? <SalesAnalytics key={`${ledgerScope.context.workspaceId}:${ledgerScope.context.selected.id}:${ledgerScope.context.store}`} workspaceId={ledgerScope.context.workspaceId} ledgerId={ledgerScope.context.selected.id} store={ledgerScope.context.store} stores={ledgerScope.context.stores}
-              ledgers={ledgerScope.context.ledgers} historyEntry={historyEntry} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
+              ledgers={ledgerScope.context.ledgers} historyEntry={historyEntry} checkpointRef={trendCheckpoint} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
               onOpenProduct={(id, scope) => {
                 const params = new URLSearchParams({ product:id, ledger:scope.ledgerId, mode:scope.mode });
                 for (const name of scope.stores) params.append('store',name);
@@ -250,7 +251,10 @@ export default function WorkspacePortal() {
             </> : <div className="task-empty"><CircleDollarSign size={20} /><span>当前没有待办事项。</span></div>}
           </Panel>
 
-          <WorkspaceCostObservation workspaceId={ledgerScope.context?.workspaceId} refresh={refresh} navigate={navigate} />
+          <WorkspaceCostObservation workspaceId={ledgerScope.context?.workspaceId} refresh={refresh} navigate={href => {
+            trendCheckpoint.current?.();
+            navigate(href,{state:{trendOrigin:{...trendOrigin,area:'observation'}}});
+          }} />
 
           <Panel className="quick-panel dashboard-widget">
             <div className="panel-header">

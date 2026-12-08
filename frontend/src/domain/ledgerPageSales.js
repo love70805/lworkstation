@@ -2,7 +2,7 @@ import { canonicalStore } from './batchSalesImport';
 import { saleFields } from './profitPageProjection';
 
 export const selectionSaleFields = ['id', 'workspaceId', 'ledgerId', 'batchId', 'platformSku', 'sku', 'platformSkc', 'attribute', 'store', 'supplierNumber', 'sourceSheet', 'sourceRow', 'sourceAddedDate', 'sourceAddedAt', 'rawAddedAt', 'sourceTimePrecision', 'movementType', 'isDeduction', 'quantityExact', 'quantity', 'qty', 'amountExact', 'amount', 'unitPriceRaw', 'unitPrice'];
-const chartFields = ['store', 'sourceAddedDate', 'isDeduction', 'movementType', 'quantityExact', 'quantity', 'amountExact', 'amount', 'sourceSheet', 'sourceRow'];
+const chartFields = ['store', 'batchId', 'sourceAddedDate', 'isDeduction', 'movementType', 'quantityExact', 'quantity', 'amountExact', 'amount', 'sourceSheet', 'sourceRow'];
 const pageFields = [...new Set([...saleFields, ...selectionSaleFields, ...chartFields])];
 const detailFields = new Set(['store', 'sourceAddedDate', 'isDeduction', 'movementType', 'quantityExact', 'quantity', 'amountExact', 'amount', 'platformSku', 'sku', 'platformSkc']);
 

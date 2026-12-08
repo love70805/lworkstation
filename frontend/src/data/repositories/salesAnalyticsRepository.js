@@ -7,10 +7,23 @@ import { readPageSaleChunks } from './ledgerPageSalesRepository';
 import { periodDetailColumns } from '../../domain/ledgerPageSales';
 import { runDerivedComputation } from './derivedComputationService';
 import { canonicalStore } from "../../domain/batchSalesImport";
+import { salesStoreKey } from '../../domain/salesChartModel';
+
+const salesRevision = id => JSON.stringify(['salesRows','importBatches'].map(table => ledgerTableRevision(table,id)));
+async function fullMonthBatches(ledger) {
+  const batches = await db.importBatches.where('ledgerId').equals(ledger.id).toArray();
+  return batches.filter(batch => {
+    const c = batch.sourceCoverage;
+    const filtered = ['supplierNumbers','platformSkcs','platformSkus','skcs','skus'].some(field=>batch.filterOptions?.[field]?.length);
+    return batch.workspaceId === ledger.workspaceId && batch.period === ledger.period && batch.status === 'completed'
+      && !filtered && !batch.errorCount && c?.scope === 'full_month' && c.period === ledger.period && c.store && salesStoreKey(c.store) === salesStoreKey(batch.store)
+      && ['import_preview','manual'].includes(c.declarationSource) && c.version === 1 && Number.isInteger(batch.validRowCount);
+  }).map(({id,store,validRowCount}) => ({id,storeKey:salesStoreKey(store),count:validRowCount}));
+}
 
 function cachedSales(ledgerId, options) {
   if (Dexie.currentTransaction?.mode === 'readwrite') return options.compute();
-  return cachedDerived({ ...options, revisionReader: () => ledgerTableRevision('salesRows', ledgerId) });
+  return cachedDerived({ ...options, revisionReader: () => salesRevision(ledgerId) });
 }
 
 function readScopedSales(scope, aggregate) {
@@ -40,11 +53,11 @@ export async function readLedgerSalesAnalytics(scope) {
     if (!workspaceId || current.workspaceId !== workspaceId || ledger?.workspaceId !== workspaceId) throw new Error('账本不属于当前工作区。');
     assertSourceRevision(revision);
     await observeSourceRevision();
-    const result = await cachedSales(ledgerId, { scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), ledger.period, today], formula: 'daily-sales@5-chart',
+    const result = await cachedSales(ledgerId, { scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), ledger.period, today], formula: 'daily-sales@6-coverage',
       compute: async () => {
         const pageChunks = await readPageSaleChunks(workspaceId, ledgerId, {parent:ledger});
         const hasStore = store === 'all' || pageChunks.some(chunk => [...chunk.stores.keys()].some(name => canonicalStore(name) === canonicalStore(store)));
-        return { hasStore, data: await runDerivedComputation('sales', { pageChunks, workspaceId, period: ledger.period, store, today }) };
+        return { hasStore, data: await runDerivedComputation('sales', { pageChunks, workspaceId, period: ledger.period, store, today, fullBatches:await fullMonthBatches(ledger) }) };
       } });
     assertSourceRevision(revision);
     if (!result.hasStore && !scope.allowMissingStore) throw new Error('店铺不属于当前账本。');
@@ -54,7 +67,18 @@ export async function readLedgerSalesAnalytics(scope) {
 
 export async function readLedgerDailySalesDetails({ workspaceId, ledgerId, store = "all", date }) {
   const scope = { workspaceId, ledgerId, store, date };
-  return readScopedSales(scope, async (rows, period) => ({ ...await cachedSales(ledgerId, { scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), period, date], formula: 'daily-details@1', compute: () => runDerivedComputation('day', { rows, period, date }) }), scope }));
+  return readScopedSales(scope, async (rows, period) => {
+    const detail = await cachedSales(ledgerId, { scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), period, date], formula: 'daily-details@1', compute: () => runDerivedComputation('day', { rows, period, date }) });
+    return { ...await applyDateCoverage(scope, detail), scope };
+  });
+}
+
+async function applyDateCoverage(scope, detail) {
+  if (!scope.date) return detail;
+  const { chartMonth } = await readLedgerSalesAnalytics({...scope,allowMissingStore:true});
+  const day = chartMonth.daily.find(item => item.date === scope.date);
+  if (day?.status === 'data' || day?.status === 'known_zero') return {...detail,status:day.status};
+  return {...detail,status:'unknown',availability:day?.status,totalsExact:{...detail.totalsExact,revenueExact:null,quantityExact:null},rows:[],stores:[],skuRows:[]};
 }
 
 export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, store = 'all', date = null }) {
@@ -73,8 +97,9 @@ export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, stor
         return runDerivedComputation('period-detail', { detailChunks: chunks.map(periodDetailColumns), workspaceId, store, period, date });
       },
     });
+    const covered = await applyDateCoverage(scope, detail);
     assertSourceRevision(revision);
-    return { ...detail, scope };
+    return { ...covered, scope };
   });
 }
 
@@ -100,7 +125,7 @@ export async function readWorkspaceSalesMonths({ workspaceId, store = 'all', led
     // transiently instead of filling the shared raw-row cache with up to 600k rows.
     for (const ledger of ledgers.sort((a, b) => a.period.localeCompare(b.period) || a.id.localeCompare(b.id))) {
       const calendar = ledger.period < today.slice(0, 7) ? 'closed' : today;
-      const version = JSON.stringify([ledger.period, calendar, ledgerTableRevision('salesRows', ledger.id)]);
+      const version = JSON.stringify([ledger.period, calendar, salesRevision(ledger.id)]);
       const prior = previous?.get(ledger.id);
       if (prior?.version === version) {
         entries.set(ledger.id, prior);
@@ -108,11 +133,11 @@ export async function readWorkspaceSalesMonths({ workspaceId, store = 'all', led
       }
       const chartMonth = await cachedSales(ledger.id, {
         scope: [workspaceId, ledger.id, storeKey, ledger.period, calendar],
-        formula: 'monthly-chart@1',
+        formula: 'monthly-chart@2-coverage',
         compute: async () => {
           const pageChunks = await readPageSaleChunks(workspaceId, ledger.id);
           assertSourceRevision(revision);
-          const data = await runDerivedComputation('sales', { pageChunks, workspaceId, requireExplicitOwner: true, period: ledger.period, store, today });
+          const data = await runDerivedComputation('sales', { pageChunks, workspaceId, period: ledger.period, store, today, fullBatches:await fullMonthBatches(ledger) });
           return data.chartMonth;
         },
       });

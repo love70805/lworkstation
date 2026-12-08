@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.4.8",
+  "version": "2.4.9",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/restore-workspace-sidebar-2-4-8",
+  "integrationBranch": "codex/trend-reconciliation-2-4-9",
   "requiredCommits": [
     {
-      "module": "release-2.4.7",
-      "commit": "6c7d7378d45940f427c725f5a6aa5a3cd3b6f8a7"
+      "module": "release-2.4.8",
+      "commit": "811771751f1f596f6a0048f438ce9310ef69a216"
     }
   ]
 }

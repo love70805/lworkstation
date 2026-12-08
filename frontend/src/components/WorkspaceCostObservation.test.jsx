@@ -35,8 +35,9 @@ it('opens on entry, releases the view when closed and preserves navigation and m
   expect(firstRow.querySelector('strong').textContent).toBe('白色 / S、灰色 / M');
   expect(firstRow.querySelector('small.mono').textContent).toBe('S');
   await act(async () => host.querySelector('.reference-mini-row').click());
-  expect(navigate.mock.calls[0][0]).toContain('/profit?ledger=L%2F1&view=detail');
-  expect(navigate.mock.calls[0][0]).toContain('focusSku=S&fromMode=weighted');
+  const target = new URL(navigate.mock.calls[0][0], 'https://example.test');
+  expect(target.pathname).toBe('/products/edit');
+  expect(Object.fromEntries(target.searchParams)).toEqual({ledger:'L/1',sku:'S',skc:'P',mode:'weighted',store:'1'});
   await open(false); expect(host.querySelector('.reference-mini-row')).toBeNull();
   const calls = readTopCostProducts.mock.calls.length;
   await act(async () => root.render(<WorkspaceCostObservation workspaceId="W" refresh={1} navigate={navigate} />));

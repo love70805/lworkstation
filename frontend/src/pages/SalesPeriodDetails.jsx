@@ -30,11 +30,11 @@ function averagePriceText(value) {
   const rounded = price.toDecimalPlaces(4, Exact.ROUND_HALF_UP);
   return (rounded.isZero() && !price.isZero() ? price.toSignificantDigits(2) : rounded).toFixed();
 }
-export function DispatchSummary({ totals, undated, multiple = false, grouped = false }) {
+export function DispatchSummary({ totals, undated, multiple = false, grouped = false, recordedMonths, totalMonths }) {
   const sales = totals?.dispatchAmountExact == null ? totals?.profitExact : totals.salesProfitExact;
   const amount = v => grouped && v != null ? '¥' + groupedSalesValue(v) : money(v);
   const quantity = totals?.dispatchQuantityExact ?? 0;
-  return <div className="sales-dispatch-summary"><span>销售商品利润 <b>{amount(sales)}</b></span><span>代发仓储节省 <b>{amount(totals?.dispatchAmountExact ?? 0)}</b> · {grouped ? groupedSalesValue(quantity) : quantity} 件</span>{Number(undated) > 0 && <small>{multiple ? '期间' : '本月'} {undated} 件缺登记日期，仅计入月度合计。</small>}</div>;
+  return <div className="sales-dispatch-summary"><span>销售商品利润 <b>{amount(sales)}</b></span><span>代发仓储节省 <b>{amount(totals?.dispatchAmountExact ?? 0)}</b> · {grouped ? groupedSalesValue(quantity) : quantity} 件{totalMonths > 1 && ' · 已录 '+recordedMonths+'/'+totalMonths+' 个月'}</span>{Number(undated) > 0 && <small>{multiple ? '期间' : '本月'} {undated} 件缺登记日期，仅计入月度合计。</small>}</div>;
 }
 const productViews = { skc: '全部商品（按 SKC）', sku: '全部 SKU', earning: '盈利 SKU', loss: '亏损 SKU', pending: '成本待核 SKU' };
 function valueTotal(rows, metric) {
@@ -169,7 +169,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, cho
   const salesProfit = salesProductProfit(selectedTotals);
   const loading = !data && !error;
   const periodTotalLabel = chosenStore ? '店铺合计' : (date ? '当日' : '当月') + (data?.hasStoreSelection ? '所选店铺合计' : '全部店铺合计');
-  const totals = data?.status === 'unknown' ? null : chosenStore ? selectedTotals : data?.totalsExact;
+  const totals = data?.status === 'unknown' ? null : chosenStore ? selectedTotals ?? (data?.status === 'known_zero' ? data.totalsExact : null) : data?.totalsExact;
   useLayoutEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [chosenStore]);
 
   function switchPeriod(next) {
@@ -225,11 +225,11 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
   const skuView = Boolean(chosenStore && productView !== 'skc');
   const isSkuSubset = skuView && ['earning', 'loss', 'pending'].includes(productView);
   const hasSkuDetail = Boolean(selectedTotals?.skuRows);
-  const comparison = !chosenStore && metric !== 'quantityExact' && data.stores?.some(item => item.breakdown);
+  const comparison = !chosenStore && metric === 'profitExact' && data.stores?.some(item => item.breakdown);
+  const quantityFirst = metric === 'quantityExact';
   const lossOnly = Boolean(chosenStore && data.hasProfitAnalysis && savedLossOnly && !skuView);
   const savedSort = state?.sort;
-  const entryMetric = useRef(metric);
-  const defaultSort = productView === 'loss' ? 'lossFirst' : entryMetric.current;
+  const defaultSort = productView === 'loss' && metric === 'profitExact' ? 'lossFirst' : metric;
   const sort = (!data.hasProfitAnalysis && ['profitExact', 'lossFirst'].includes(savedSort)) || (savedSort === 'skuLoss' && !comparison)
     ? metric : savedSort ?? (!data.hasProfitAnalysis && defaultSort === 'profitExact' ? 'revenueExact' : defaultSort);
   const searchId = useId(), sortId = useId(), searchRef = useRef(null), tableRef = useRef(null);
@@ -321,7 +321,7 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
         {scopeBreakdown && <p className="sales-list-scope">{scopeBreakdown.pending > 0 && '已核部分 · '}盈利 SKU 合计 {money(scopeBreakdown.earningExact)} · 亏损 SKU 合计 <b className="sales-loss">{money(scopeBreakdown.lossExact)}</b>{scopeBreakdown.pending > 0 && ' · ' + scopeBreakdown.pending + ' 个 SKU 待核'}</p>}
         {subsetAmounts ? <p className="sales-list-scope">{productViews[productView]} 合计 · 销售原额 {money(subsetAmounts.revenue)} · 采购成本 {money(subsetAmounts.purchase)} · 仓储费 {money(subsetAmounts.warehouse)} · 商品利润 {money(subsetAmounts.profit)}</p>
           : chosenStore && selectedTotals && data.hasProfitAnalysis && !isSkuSubset && <p className="sales-list-scope">店铺采购成本 {money(selectedTotals.purchaseCostExact)} · 仓储费 {money(selectedTotals.warehouseCostExact)}</p>}
-        {data.status === 'unknown' ? <p role="status">{data.availability === 'future' ? '该日期尚未发生，未按零计算。' : data.availability === 'unobserved' ? '该日期尚未统计，未按零计算。' : '期间数据待查，空白未按零计算。'}</p> : <>
+        {data.status === 'unknown' ? <p role="status">{data.availability === 'future' ? '该日期尚未发生，未按零计算。' : data.availability === 'unobserved' ? '该日期尚未统计，未按零计算。' : data.availability === 'uncovered' ? '该日期未覆盖，销售额与销量待查。' : '期间数据待查，空白未按零计算。'}</p> : <>
           {data.status === 'known_zero' ? <p>{data.date ? '当天' : '本月'}已知销售额与销量为 0，无商品记录。</p> : null}
           <div className="sales-details-controls">
             <div className="sales-detail-search">
@@ -339,9 +339,9 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
             <table>
               <thead><tr><th>{chosenStore ? (skuView ? 'SKU / SKC' : 'SKC / SKU') : '店铺'}</th>
                 {comparison ? <><th>盈利 SKU</th><th>亏损 SKU</th><th>{data.hasDispatch && !skuView ? '利润贡献' : '商品利润'}<small>{data.hasDispatch && !skuView ? '销售利润率' : '利润率'}</small></th></> : data.hasProfitAnalysis ? <>
-                  <th>销售原额<small>{chosenStore ? '销量 · 均价' : '销量'}</small></th>
+                  <th>{quantityFirst ? '销量' : '销售原额'}<small>{quantityFirst ? '销售原额' : '销量'}{chosenStore && ' · 均价'}</small></th>
                   <th>采购成本<small>仓储费</small></th><th>{data.hasDispatch && !skuView ? '利润贡献' : '商品利润'}<small>{data.hasDispatch && !skuView ? '销售利润率' : '利润率'}</small></th>
-                </> : <><th>销量</th><th>销售原额</th>{chosenStore && <th>均价</th>}</>}
+                </> : <><th>{quantityFirst ? '销量' : '销售原额'}</th><th>{quantityFirst ? '销售原额' : '销量'}</th>{chosenStore && <th>均价</th>}</>}
               </tr></thead>
               <tbody>{pageRows.map(row => <tr key={row.key} onClick={event => selectRow(event, row)} data-highlighted={highlighted === row.key || undefined}
                 onKeyDown={event => { if (!chosenStore && event.key === 'Enter' && event.repeat) event.preventDefault(); }}>
@@ -359,11 +359,11 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
                   <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}
                     {row.breakdown?.pending ? <small><button className="sales-amount-link" type="button" aria-label={shopName(row.store) + '，查看待核 SKU'} onClick={event => { event.stopPropagation(); activateStore(row, 'pending'); }}>{row.breakdown.pending} 个待核</button></small> : <small>{margin(row)}</small>}</td>
                 </> : data.hasProfitAnalysis ? <>
-                  <td>¥{showSalesValue(row.revenueExact)}<small>{showSalesValue(row.quantityExact)} 件{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + averagePriceText(row.averagePriceExact)}</span>}</small></td>
+                  <td>{quantityFirst ? showSalesValue(row.quantityExact)+' 件' : money(row.revenueExact)}<small>{quantityFirst ? money(row.revenueExact) : showSalesValue(row.quantityExact)+' 件'}{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + averagePriceText(row.averagePriceExact)}</span>}</small></td>
                   <td>{money(row.purchaseCostExact)}<small>{money(row.warehouseCostExact)}</small></td>
                   <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}<small>{margin(row,chosenStore)}</small></td>
                 </> : <>
-                  <td>{showSalesValue(row.quantityExact)}</td><td>¥{showSalesValue(row.revenueExact)}</td>
+                  <td>{quantityFirst ? showSalesValue(row.quantityExact) : money(row.revenueExact)}</td><td>{quantityFirst ? money(row.revenueExact) : showSalesValue(row.quantityExact)}</td>
                   {chosenStore && <td title={row.averagePriceExact ?? '待查'}>{averagePriceText(row.averagePriceExact)}</td>}
                 </>}
               </tr>)}</tbody>
