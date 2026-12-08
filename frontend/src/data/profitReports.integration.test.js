@@ -536,7 +536,7 @@ it('upgrades an actual v14 database without changing any old table row',async()=
  for(const table of legacy.tables)await table.bulkPut(before.tables[table.name]??[]);
  const originals=Object.fromEntries(await Promise.all(legacy.tables.map(async table=>[table.name,await table.toArray()])));
  legacy.close();await db.open();
- expect(db.verno).toBe(16);
+ expect(db.verno).toBe(17);
  for(const [name,rows] of Object.entries(originals))expect(await db.table(name).toArray(),name).toEqual(rows);
  for(const name of REPORT_TABLES)expect(await db.table(name).count()).toBe(0);
 });

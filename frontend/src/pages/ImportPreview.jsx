@@ -473,7 +473,7 @@ export default function ImportPreview() {
       clientRef.current = makeClient();
       activeJobsRef.current.clear();
       if (hasErrors) throw new Error("部分文件有错误行或没有有效数据。请修正或明确移除问题文件后重新校验，整批尚未写入。");
-      const input = { period, items };
+      const input = { workspaceId: importWorkspaceRef.current, period, items };
       abortRef.current = new AbortController();
       progressTaskRef.current = null;
       setProgress({ value: null, label: "正在核对重复文件与替换范围…" });
@@ -498,7 +498,8 @@ export default function ImportPreview() {
       await assertImportContext();
       if (controller.signal.aborted) throw new Error("导入已取消，尚未写入数据。");
       setProgress({ value: null, label: "正在核对并原子写入，完成前可取消" });
-      const saved = await saveSalesImports({ ...payload, preview, overwriteSignature, signal: controller.signal,
+      const sourceFiles = new Map(filesToImport.map(item => [item.itemId, item.file]));
+      const saved = await saveSalesImports({ ...payload, sourceFiles, preview, overwriteSignature, signal: controller.signal,
         onProgress: ({ completed, total }) => setProgress({ value: completed / total * 100, label: `写入 ${completed.toLocaleString("zh-CN")} / ${total.toLocaleString("zh-CN")} 行` }) });
       setResult(saved);
       warmImportedProfitSales(saved.ledgerId, importWorkspaceRef.current);
@@ -507,7 +508,7 @@ export default function ImportPreview() {
         try { rememberSupplierGroupSelection(importWorkspaceRef.current, files); }
         catch { notify("数据已导入，常用组在利润页的店铺范围保存失败。", "warning"); }
       }
-      notify("整批处理完成，来源批次已保留。");
+      notify("导入完成，可在月度账本的「台账来源」下载原件。");
       // The result contains summaries only. Release raw workbook jobs and the
       // normalized payload immediately after the atomic transaction commits.
       clientRef.current?.terminate();

@@ -1,5 +1,5 @@
 import SummaryMetric from '../components/SummaryMetric';
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BarChart3, CalendarDays, Download, FileSpreadsheet, Plus, Trash2, TrendingUp } from "lucide-react";
@@ -13,7 +13,8 @@ import { exportWorkbook } from "../lib/spreadsheetExport";
 import { withCurrentLedgerResults } from "../data/repositories/ledgerOverviewRepository";
 import { currentLedgerResult } from "../domain/ledgerWorkflow";
 import { readAccountingMode } from "../data/repositories/inventoryAccountingRepository";
-import { confirmSalesSourceCoverage, listSalesSourceConfirmations } from '../data/repositories/salesSourceCoverageRepository';
+import { confirmSalesSourceCoverage, listLedgerSalesSources } from '../data/repositories/salesSourceCoverageRepository';
+import { attachLedgerOriginal, readLedgerOriginal } from '../data/repositories/ledgerSourceFileRepository';
 
 import { CostFraction, Exact, groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
 
@@ -39,6 +40,25 @@ function ledgerProgress(ledger) {
   const expected = ledger.costSummary?.expectedCount ?? ledger.summary?.skuLineCount ?? 0;
   const matched = ledger.costSummary?.formalMatchedCount ?? ledger.costSummary?.matchedCount ?? 0;
   return expected > 0 ? Math.round((matched / expected) * 100) : 0;
+}
+
+function LedgerSourceEntry({ source, busy, onDownload, onAttach, onConfirm }) {
+  const input = useRef(null);
+  const coverage = source.procurement ? '店铺代采' : source.coverage?.scope === 'partial' ? '部分台账'
+    : source.coverage?.scope === 'full_month' ? (source.coverage.supplierNumbers?.length ? '所选货号整月台账' : '整月台账') : '覆盖范围待核实';
+  return <article className="ledger-source-entry">
+    <h3>{source.fileName || '旧批次未记录文件名'}</h3>
+    <p>{source.store || '店铺未记录'} · {coverage}{source.createdAt && <> · {new Date(source.createdAt).toLocaleDateString('zh-CN')} 导入</>}</p>
+    <p>{source.rowCount != null && <>导入 {source.rowCount} 行 · </>}当前采用 {source.activeCount} 行</p>
+    {source.hasOriginal ? <Button icon={Download} disabled={busy} onClick={onDownload}>下载原始台账</Button> : <>
+      <p>{source.canAttach ? '原件未留存，可选择当时导入的文件补回。' : '原件未留存'}{source.missingDigest ? '。旧批次缺少文件指纹，无法核验补存。' : ''}</p>
+      {source.canAttach && <><input ref={input} type="file" hidden onChange={event => {
+        const file = event.target.files[0]; event.target.value = ''; if (file) onAttach(file);
+      }} /><Button disabled={busy} onClick={() => input.current.click()}>补存原件</Button></>}
+    </>}
+    {source.eligible && <><p>如果当时导入了本店整月全部商品，可确认范围以更新销量参考。</p>
+      <Button disabled={busy} onClick={onConfirm}>确认此来源包含本店整月全部商品</Button></>}
+  </article>;
 }
 
 export default function MonthlyLedger() {
@@ -77,7 +97,7 @@ export default function MonthlyLedger() {
   const [sourceAttempt, setSourceAttempt] = useState(0);
   const sourceResult = useLiveQuery(async () => {
     if (!sourceLedger) return null;
-    try { return { ledgerId: sourceLedger.id, attempt: sourceAttempt, items: await listSalesSourceConfirmations(sourceLedger.id) }; }
+    try { return { ledgerId: sourceLedger.id, attempt: sourceAttempt, items: await listLedgerSalesSources(sourceLedger.id) }; }
     catch (error) { return { ledgerId: sourceLedger.id, attempt: sourceAttempt, error: error?.message || '本机数据读取失败。' }; }
   }, [sourceLedger?.id, sourceAttempt], null);
   const sourceState = sourceResult?.ledgerId === sourceLedger?.id && sourceResult?.attempt === sourceAttempt ? sourceResult : null;
@@ -87,6 +107,23 @@ export default function MonthlyLedger() {
     catch (error) { notify(error.message, 'error'); }
     finally { setConfirmingSource(false); }
   };
+  async function originalFile(batchId, file) {
+    setConfirmingSource(true);
+    try {
+      if (file) {
+        await attachLedgerOriginal(sourceLedger.id, batchId, file);
+        setSourceAttempt(value => value + 1);
+        notify('原文件已核验并补存。');
+      } else {
+        const { fileName, bytes } = await readLedgerOriginal(sourceLedger.id, batchId);
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        const link = document.createElement('a');
+        link.href = url; link.download = fileName || '台账原件'; link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) { notify(error.message, 'error'); }
+    finally { setConfirmingSource(false); }
+  }
 
   // The shared list is newest first for default selection and pending tasks.
   // Only the visible cards follow calendar order.
@@ -150,7 +187,7 @@ export default function MonthlyLedger() {
 
       {listResult?.items?.length > 0 && <WorkspaceLedgerControls scope={scope}
         onError={message => notify('切换失败 · ' + message, 'error')}
-        onOpenHome={search => navigate('/workspace?' + search)} />}
+        onOpenHome={() => navigate('/workspace?' + new URLSearchParams({ ledger: scope.context.selected.id }))} />}
 
       <div className="ledger-filter-bar">
         <SearchInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索月份或账本状态..." />
@@ -199,9 +236,12 @@ export default function MonthlyLedger() {
         </div>
       )}
 
-      <Modal size="small" open={Boolean(deleteTarget)} title="删除月度账本？" description="将删除该月份的销售明细、ERP 回传、成本批次、人工成本、利润结果和报告历史，其他月份不受影响。没有备份将无法恢复。" onClose={() => { if (!deleting) setDeleteTarget(null); }} footer={<><Button disabled={deleting} onClick={() => setDeleteTarget(null)}>取消</Button><Button variant="danger" loading={deleting} disabled={deleting} onClick={deleteLedger}>确认删除{deleteTarget ? formatLedgerPeriod(deleteTarget.period) : ""}</Button></>}><p className="modal-note">备份不是必需步骤。<button className="inline-link" disabled={deleting} onClick={() => { setDeleteTarget(null); navigate("/data-security"); }}>先去备份中心</button></p></Modal>
-      <Modal open={Boolean(sourceLedger)} title={sourceLedger ? `确认台账来源 · ${formatLedgerPeriod(sourceLedger.period)}` : "确认台账来源"} description="仅在原文件包含该店整月全部商品时确认。确认后更新销量参考，不修改销售明细或正式利润。" onClose={() => { if (!confirmingSource) setSourceLedger(null); }}>
-        {!sourceState ? <p role="status">正在读取本月台账来源…</p> : sourceState.error ? <div role="alert"><p>台账来源读取失败：{sourceState.error}</p><Button onClick={() => setSourceAttempt(value => value + 1)}>重试读取来源</Button></div> : sourceState.items.length ? sourceState.items.map(source => <div key={source.id}><p>{source.period} · {source.store} · {source.fileName} · {source.rowCount} 行</p>{source.eligible ? <Button disabled={confirmingSource} onClick={() => confirmSource(source.id)}>确认此来源包含本店整月全部商品</Button> : <p>存在分组重导残留、来源不足或当前只读，请核对后重导完整台账。</p>}</div>) : <p>当前来源已确认，或没有可确认的旧批次。</p>}
+      <Modal size="small" open={Boolean(deleteTarget)} title="删除月度账本？" description="将删除该月份的台账原件、销售明细、ERP 回传、成本批次、人工成本、利润结果和报告历史。删除后只能从备份恢复。" onClose={() => { if (!deleting) setDeleteTarget(null); }} footer={<><Button disabled={deleting} onClick={() => setDeleteTarget(null)}>取消</Button><Button variant="danger" loading={deleting} disabled={deleting} onClick={deleteLedger}>确认删除{deleteTarget ? formatLedgerPeriod(deleteTarget.period) : ""}</Button></>}><p className="modal-note">备份不是必需步骤。<button className="inline-link" disabled={deleting} onClick={() => { setDeleteTarget(null); navigate("/data-security"); }}>先去备份中心</button></p></Modal>
+      <Modal open={Boolean(sourceLedger)} title={sourceLedger ? `台账来源 · ${formatLedgerPeriod(sourceLedger.period)}` : '台账来源'} onClose={() => { if (!confirmingSource) setSourceLedger(null); }}>
+        {!sourceState ? <p role="status">正在读取本月台账来源…</p> : sourceState.error ? <div role="alert"><p>台账来源读取失败：{sourceState.error}</p><Button onClick={() => setSourceAttempt(value => value + 1)}>重试读取来源</Button></div> : sourceState.items.length ? sourceState.items.map(source =>
+          <LedgerSourceEntry key={source.id} source={source} busy={confirmingSource}
+            onDownload={() => originalFile(source.id)} onAttach={file => originalFile(source.id, file)} onConfirm={() => confirmSource(source.id)} />
+        ) : <p>本月没有已记录的台账导入批次。</p>}
       </Modal>
     </AppShell>
   );

@@ -59,7 +59,7 @@ export default function StoreProcurementEditor({ state, defaultStore = 'all', pr
       for (const file of selected) {
         const source = await readProcurementWorkbook(file);
         if ([...files,...next].some(f => f.source.fileHash === source.fileHash)) throw new Error(file.name + ' 已在本次选择中。');
-        next.push(fileScope(source, period, defaultStore, stores));
+        next.push({ ...fileScope(source, period, defaultStore, stores), file });
       }
       setFiles([...files,...next]); setPlan(null);
     });
@@ -69,7 +69,8 @@ export default function StoreProcurementEditor({ state, defaultStore = 'all', pr
       if (draft.issue) throw new Error(draft.issue);
       const input = { workspaceId: ledger.workspaceId, period, targetLedgerId: ledger.id, items: draft.items };
       if (!plan) { setPlan(await previewSalesImports(input)); return; }
-      const result = await saveSalesImports({ ...input, preview:plan,
+      const sourceFiles = new Map(files.map(entry => [entry.source.fileHash, entry.file]));
+      const result = await saveSalesImports({ ...input, sourceFiles, preview:plan,
         overwriteSignature:plan.requiresOverwrite ? plan.targetSignature : null });
       onImported?.({workspaceId:ledger.workspaceId, ledgerId:ledger.id, batchIds:result.items.map(item => item.batchId).filter(Boolean),
         previousVersion:result.items.some(item => item.status !== 'skipped_duplicate') ? procurement?.version : null});

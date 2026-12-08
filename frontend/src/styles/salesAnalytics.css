@@ -157,7 +157,11 @@
 .sales-period-composition:has(.sales-contribution-ranks) .sales-composition-notes { grid-column: 1 / -1; }
 .sales-period-composition:has(.sales-contribution-ranks) .sales-composition-toggle { justify-self: start; }
 .sales-contribution-ranks button { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 6px; padding: 6px 3px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
-.sales-contribution-ranks button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sales-contribution-ranks button > span { overflow-wrap: anywhere; }
+.sales-period-layout:has(.sales-contribution-ranks) { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 880px) {
+  .sales-period-layout:has(.sales-contribution-ranks) { grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); }
+}
 .sales-contribution-ranks button strong { font-variant-numeric: tabular-nums; }
 .sales-contribution-ranks button > i { grid-column: 1 / -1; background: var(--border); height: 4px; border-radius: 3px; }
 .sales-contribution-ranks button > i > i { display: block; height: 100%; min-width: 1px; border-radius: inherit; background: var(--primary); }

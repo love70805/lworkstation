@@ -144,7 +144,7 @@ export default function AppShell({ children, pageClass = "" }) {
     if (pathname.startsWith("/products") || pathname.startsWith("/capture")) return "/products";
     if (pathname.startsWith("/import-preview") || pathname.startsWith('/ledger')) return `/ledger${navigationSearch}`;
     if (pathname.startsWith("/erp-assistant")) return profitWorkspaceHref(navigationSearch, 'cost');
-    if (pathname.startsWith("/profit")) return `/workspace${navigationSearch}`;
+    if (pathname.startsWith("/profit")) return "/workspace";
     if (pathname.startsWith("/data-security")) return "/diagnostics";
     if (pathname.startsWith("/diagnostics")) return "/workspace";
     return "/workspace";
@@ -154,11 +154,13 @@ export default function AppShell({ children, pageClass = "" }) {
     if (backTarget) navigate(backTarget);
   };
 
-  const navigation = useMemo(() => baseNavigation.map((item) => (
-    item.id === "products"
-      ? { ...item, count: workspaceSummary?.pendingCaptureCount ?? 0 }
-      : ["workspace", "ledger", "profit"].includes(item.id) ? { ...item, path: `${item.path}${navigationSearch}` } : item
-  )), [workspaceSummary?.pendingCaptureCount, navigationSearch]);
+  const navigation = useMemo(() => baseNavigation.map(item => {
+    if (item.id === 'products') return { ...item, count: workspaceSummary?.pendingCaptureCount ?? 0 };
+    if (item.id === 'ledger' || (item.id === 'profit' && pathname !== '/workspace')) {
+      return { ...item, path: item.path + navigationSearch };
+    }
+    return item;
+  }), [workspaceSummary?.pendingCaptureCount, navigationSearch, pathname]);
 
   const notifications = useMemo(() => {
     if (!workspaceSummary) return [];

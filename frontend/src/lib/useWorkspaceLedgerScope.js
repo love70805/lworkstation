@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getActiveMemberContext, listLedgerSummaries } from '../data/database';
 import { readLedgerScopeRows } from '../data/repositories/ledgerReadCache';
 import { workspaceLedgerQuery } from './workspaceNavigation';
+import { readTrendCheckpoint, saveTrendCheckpoint } from './trendNavigation';
 
-export function useWorkspaceLedgerScope(listedLedgers) {
+export function useWorkspaceLedgerScope(listedLedgers, { home = false } = {}) {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const search = params.toString();
   const [revision, setRevision] = useState(0);
   const [changing, setChanging] = useState(false);
@@ -27,17 +29,24 @@ export function useWorkspaceLedgerScope(listedLedgers) {
       const requestedId = new URLSearchParams(search).get('ledger');
       const requested = ledgers.find(item => item.id === requestedId);
       if (requestedId && !requested) return { search, listedLedgers, workspaceId: member.workspaceId, ledgers, error: '指定账本不存在或不属于当前工作区，请重新选择账本。' };
-      const selected = requested || ledgers[0] || null;
+      const remembered = home && !requested && readTrendCheckpoint('home-month:' + member.workspaceId, member.workspaceId);
+      const selected = requested || (remembered && ledgers.find(item => item.id === remembered.ledgerId)) || ledgers[0] || null;
       const rows = selected ? await readLedgerScopeRows(member.workspaceId, selected.id) : [];
       if ((await getActiveMemberContext()).workspaceId !== member.workspaceId) return null;
-      const query = selected ? workspaceLedgerQuery(selected.id, search, rows, Boolean(requested), { workspaceId: member.workspaceId }) : new URLSearchParams();
-      return { search, listedLedgers, workspaceId: member.workspaceId, ledgers, selected, stores: [...new Set(rows.map(row => row.store).filter(Boolean))].sort(), store: query.get('store') || 'all', query: query.toString() };
+      const query = !selected ? new URLSearchParams() : home ? new URLSearchParams({ ledger: selected.id })
+        : workspaceLedgerQuery(selected.id, search, rows, Boolean(requested), { workspaceId: member.workspaceId });
+      return { search, listedLedgers, workspaceId: member.workspaceId, ledgers, selected, stores: [...new Set(rows.map(row => row.store).filter(Boolean))].sort(),
+        store: query.get('store') || 'all', query: query.toString(), routeQuery: home && !requested ? '' : query.toString() };
     } catch (error) { return { search, listedLedgers, error: error.message }; }
-  }, [search, revision, listedLedgers], null);
+  }, [search, revision, listedLedgers, home], null);
   const ready = result?.search === search && result?.listedLedgers === listedLedgers;
   useEffect(() => {
-    if (ready && !result.error && result.query !== search) setParams(result.query, { replace: true });
-  }, [ready, result, search, setParams]);
+    if (!ready || result.error) return;
+    if (home && result.routeQuery && result.selected) {
+      saveTrendCheckpoint('home-month:' + result.workspaceId, result.workspaceId, { ledgerId: result.selected.id });
+    }
+    if (result.routeQuery !== search) setParams(result.routeQuery, { replace: true, state: location.state });
+  }, [ready, result, search, setParams, home, location.state]);
   async function change(field, value) {
     if (!ready || result.error) return;
     const token = ++generation.current;

@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import { encodeLedgerOriginal } from './ledgerSourceFileRepository';
 import { isProcurement, PROCUREMENT } from '../../domain/procurementIdentity';
 import { erpInboxSummary, indexedErpInboxSummary } from '../../domain/erpInboxSummary';
 import { profitCostFields, profitCostWithinPeriod, packProfitSearch, unpackProfitSearch } from '../../domain/profitPageProjection';
@@ -376,6 +377,7 @@ export async function saveSalesImports({
   targetLedgerId,
   period,
   items,
+  sourceFiles,
   preview,
   overwriteSignature = null,
   importedBy = "local-user",
@@ -388,13 +390,27 @@ export async function saveSalesImports({
   // Clone the payload before any asynchronous work, so caller edits cannot change a pending write.
   const prepared = await prepareSalesImportSnapshot(items, { period: normalizedPeriod, signal });
   const auditActor = await resolveProfitAuditActor(importedBy);
-  return db.transaction("rw", db.workspaces, db.settings, db.products, db.platformSkus, db.supplierOffers, db.ledgers, db.importBatches, db.salesRows, db.erpCostBatches, db.erpCostRows, db.costApprovals, db.auditEvents, async () => {
+  return db.transaction("rw", db.workspaces, db.settings, db.products, db.platformSkus, db.supplierOffers, db.ledgers, db.importBatches, db.ledgerSourceFiles, db.salesRows, db.erpCostBatches, db.erpCostRows, db.costApprovals, db.auditEvents, async () => {
     checkCancelled();
     const { ledger, plan } = await readSalesImportPlan(workspaceId, normalizedPeriod, prepared, signal, targetLedgerId);
     if (!preview || preview.ledgerId !== plan.ledgerId || preview.inputSignature !== plan.inputSignature) {
       throw new Error("导入配置已变化，请重新校验整批文件。");
     }
-    // A successful identical retry is a no-op even though its first commit changed the target.
+    // A duplicate can still supply a previously missing original. Files share
+    // the transaction with the batch, including the cancellation/rollback path.
+    if (sourceFiles) {
+      const member = await getActiveMemberContext();
+      if (member.workspaceId !== workspaceId || (ledger && ledger.workspaceId !== workspaceId)) throw new Error('工作区已切换，请重新选择台账。');
+      for (const item of prepared) {
+        const file = sourceFiles.get(item.itemId);
+        if (!file) throw new Error(item.fileName + ' 缺少本次选择的原始文件。');
+        if (!await db.ledgerSourceFiles.where(':id').equals([plan.ledgerId, item.fileHash.toLowerCase()]).count()) {
+          const encoded = await Dexie.waitFor(encodeLedgerOriginal(file, item.fileHash));
+          await db.ledgerSourceFiles.add({ workspaceId, ledgerId: plan.ledgerId, ...encoded });
+        }
+        checkCancelled();
+      }
+    }
     if (plan.items.every((item) => item.status === "skipped_duplicate")) return plan;
     if (preview.targetSignature !== plan.targetSignature) throw new Error("账本数据已变化，预览已过期，请刷新后重新确认。");
     if (plan.requiresOverwrite && overwriteSignature !== plan.targetSignature) throw new Error("请明确确认本次预览中的覆盖范围。");
@@ -2772,6 +2788,7 @@ export async function deleteMonthlyLedger(ledgerId, deletedBy = "local-user") {
     db.settings,
     db.ledgers,
     db.importBatches,
+    db.ledgerSourceFiles,
     db.salesRows,
     db.erpCostRequests,
     db.erpCostBatches,
@@ -2791,6 +2808,7 @@ export async function deleteMonthlyLedger(ledgerId, deletedBy = "local-user") {
       if (ledger.workspaceId !== member.workspaceId || !["admin", "finance"].includes(member.role)) throw new Error("当前成员无此账本的财务写权限。");
       await db.salesRows.where("ledgerId").equals(ledgerId).delete();
       await db.importBatches.where("ledgerId").equals(ledgerId).delete();
+      await db.ledgerSourceFiles.where("ledgerId").equals(ledgerId).delete();
       await db.erpCostRequests.where("ledgerId").equals(ledgerId).delete();
       await db.erpCostRows.where("ledgerId").equals(ledgerId).delete();
       await db.erpCostInbox.where("ledgerId").equals(ledgerId).delete();

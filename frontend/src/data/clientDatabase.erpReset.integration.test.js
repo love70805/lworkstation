@@ -551,7 +551,7 @@ describe("v12 database upgrade", () => {
       }
 
       await db.open();
-      expect(db.verno).toBe(16);
+      expect(db.verno).toBe(17);
 
       const restored = await db.auditEvents.where("eventId").equals("EVT-V13-MISCLASSIFIED-SYNCED").first();
       expect(restored).toMatchObject({

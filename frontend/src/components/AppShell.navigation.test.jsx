@@ -56,7 +56,7 @@ it('keeps the page available when navigation reads fail and restores scoped link
  await waitFor(()=>expect(host.querySelector('a[href="/profit?ledger=L&store=A"]')).not.toBeNull());
  expect(host.querySelector('.system-check-error')).toBeNull();
 });
-it('opens monthly ledgers as a primary destination and retains the verified month and store on return',async()=>{
+it('keeps ledger filters on the ledger page and uses the independent home destination',async()=>{
  mocks.member.mockResolvedValue({workspaceId:'W'});
  await act(async()=>root.render(<MemoryRouter key="ledger" initialEntries={['/workspace?ledger=L&store=A']}><ToastProvider><AppShell /></ToastProvider></MemoryRouter>));
  const links=()=>host.querySelector('nav[aria-label="主导航"]');
@@ -65,7 +65,7 @@ it('opens monthly ledgers as a primary destination and retains the verified mont
  await act(async()=>links().querySelector('[title="月度账本"]').click());
  expect(current()).toEqual(['月度账本']);
  expect(button('返回上一级')).toBeUndefined();
- await act(async()=>links().querySelector('a[href="/workspace?ledger=L&store=A"]').click());
+ await act(async()=>links().querySelector('a[href="/workspace"]').click());
  expect(current()).toEqual(['工作区首页']);
 });
 it('also contains a failed ledger read and never carries unverified scope into links',async()=>{

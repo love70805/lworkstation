@@ -11,7 +11,7 @@ vi.mock('react-router-dom',()=>({useNavigate:()=>vi.fn(),useLocation:()=>({searc
 vi.mock('../components/AppShell',()=>({default:({children})=><div>{children}</div>}));
 vi.mock('../data/database',()=>({deleteMonthlyLedger:vi.fn(),formatLedgerPeriod:value=>value,listLedgerSummaries:mocks.ledgers}));
 vi.mock('../data/repositories/ledgerOverviewRepository',()=>({withCurrentLedgerResults:async items=>items}));
-vi.mock('../data/repositories/salesSourceCoverageRepository',()=>({listSalesSourceConfirmations:mocks.sources,confirmSalesSourceCoverage:mocks.confirm}));
+vi.mock('../data/repositories/salesSourceCoverageRepository',()=>({listLedgerSalesSources:mocks.sources,confirmSalesSourceCoverage:mocks.confirm}));
 let host,root;
 const button=text=>[...host.querySelectorAll('button')].find(node=>node.textContent===text||node.getAttribute('aria-label')===text);
 async function settle(){await act(async()=>{await new Promise(resolve=>setTimeout(resolve,30));});}
@@ -31,8 +31,8 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();delete glob
 it('shows loading before a real empty result instead of claiming there are no sources',async()=>{
  let finish;mocks.sources.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));await open();
  expect(host.querySelector('[role=dialog]').textContent).toContain('正在读取本月台账来源');
- expect(host.querySelector('[role=dialog]').textContent).not.toContain('当前来源已确认');
- await act(async()=>finish([]));await settle();expect(host.querySelector('[role=dialog]').textContent).toContain('当前来源已确认');
+ expect(host.querySelector('[role=dialog]').textContent).not.toContain('本月没有已记录的台账导入批次');
+ await act(async()=>finish([]));await settle();expect(host.querySelector('[role=dialog]').textContent).toContain('本月没有已记录的台账导入批次');
 });
 it('contains a source read failure and retries in the selected month before explicit confirmation',async()=>{
  mocks.sources.mockRejectedValueOnce(new Error('来源读取失败样例'));await open();
