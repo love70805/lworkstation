@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.4.8 稳定版
+
+左侧导航恢复明暗两套原版配色、紧凑间距和选中标记。[2.4.8 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.8)
+
 ## 2.4.7 稳定版
 
 工作区统一导航、标题、表单和汇总布局。首页趋势选择全部月份后隐藏图下的范围快捷按钮。[2.4.7 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.4.7)

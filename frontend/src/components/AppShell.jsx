@@ -379,7 +379,8 @@ export default function AppShell({ children, pageClass = "" }) {
             title={mobileOpen ? "关闭导航" : effectiveSidebarCollapsed ? "展开导航" : "折叠导航"}
           >
             <span className="brand-assets" aria-hidden="true">
-              <img className="brand-logo" src="/assets/brand/lworkstation-wordmark-dark.svg" alt="" aria-hidden="true" draggable="false" />
+              <img className="brand-logo brand-logo-light" src="/assets/brand/lworkstation-wordmark-light.svg" alt="" aria-hidden="true" draggable="false" />
+              <img className="brand-logo brand-logo-dark" src="/assets/brand/lworkstation-wordmark-dark.svg" alt="" aria-hidden="true" draggable="false" />
               <img className="brand-mark" src="/assets/brand/l7-app-icon-master.svg" alt="" aria-hidden="true" draggable="false" />
             </span>
           </button>
