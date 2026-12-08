@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Touchpad } from 'lucide-react';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const zoomStep = Math.log(1.25);
@@ -139,7 +138,7 @@ function listenToDrag(panel, plot, { slide, canSlide, setDragging }) {
 export function useTrendWindow({ root, count, monthly = false, latestSize = count, pin = -1, chartWindow, onWindowChange }) {
   const max = count;
   const min = Math.min(max, monthly ? 1 : 7);
-  const defaultSize = onWindowChange ? latestSize : count;
+  const defaultSize = count;
   const { size, start } = visible(chartWindow, count, min, defaultSize);
   const [dragging, setDragging] = useState(false);
   const currentSize = useRef(size);
@@ -211,7 +210,7 @@ export function useTrendWindow({ root, count, monthly = false, latestSize = coun
     onWindowChange({ size: chartWindow?.size, offset: count - size - first });
   }
   return { count, size, start, max, dragging, enabled: !!onWindowChange && min < max, pan, monthly,
-    latestSize:Math.min(count,latestSize), showLatest:()=>onWindowChange?.(null), showAll:()=>onWindowChange?.({size:count,offset:0}) };
+    latestSize:Math.min(count,latestSize), showLatest:()=>onWindowChange?.({size:Math.min(count,latestSize),offset:0}), showAll:()=>onWindowChange?.({size:count,offset:0}) };
 }
 
 export default function TrendChartWindow({ view, first, last }) {
@@ -224,12 +223,11 @@ export default function TrendChartWindow({ view, first, last }) {
     {partial && <input type="range" aria-label={unit + '显示范围'} aria-valuetext={range}
       style={{ '--visible-share': (size / count * 100) + '%' }}
       min={0} max={count - size} value={start} step={1} onChange={event => pan(Number(event.target.value))} />}
-    <span>图中 {range} · {size} {monthly ? '个月' : '天'}{partial && ' · 合计不变'}</span>
-    {enabled && <div className="sales-window-actions">
+    <span>图中 {range} · {size} {monthly ? '个月' : '天'}</span>
+    {enabled && (partial || view.latestSize<count) && <div className="sales-window-actions">
       {view.latestSize<count && <button type="button" disabled={start+size===count && size===view.latestSize}
         onClick={view.showLatest}>{monthly?'最近三个月':'最近一个月'}</button>}
-      <button type="button" disabled={!partial} onClick={view.showAll}>看全部</button>
-      <span className="sales-gesture-hint" title="左右拖动平移。按 Ctrl 和加减键或滚轮缩放，Ctrl + 0 查看全部。"><Touchpad size={15} aria-label="支持平移和缩放" /></span>
+      {partial && <button type="button" onClick={view.showAll}>显示全段</button>}
     </div>}
   </div>;
 }
