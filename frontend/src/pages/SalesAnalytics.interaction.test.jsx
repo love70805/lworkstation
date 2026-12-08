@@ -95,7 +95,7 @@ it('opens the only visible store from the daily chart and restores the legend on
   expect(legend.getAttribute('aria-pressed')).toBe('false');
   expect(container.querySelectorAll('.sales-stack-segment')).toHaveLength(1);
   const summary = container.querySelector('.sales-month-totals');
-  expect(summary.querySelector('.sales-summary-scope').textContent).toBe('全部月份 · 所选店铺合计');
+  expect(summary.querySelector('.sales-summary-scope').textContent).toBe('2026-08 · 所选店铺合计');
   expect(summary.querySelector('[value="revenue"] b').textContent).toBe('¥130');
   expect(summary.querySelector('[value="units"] b').textContent).toBe('13 件');
   const visibleStore = container.querySelector('.sales-store-legend [aria-pressed="true"]').textContent;

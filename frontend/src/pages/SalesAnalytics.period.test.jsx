@@ -87,10 +87,47 @@ it('pins a date locally, then loads each side of the boundary from its own ledge
   expect(monthBar('2026-08')).toBeTruthy();
 });
 
+it('scopes all three metrics, profit availability and drilldown to the selected ledgers', async () => {
+  const row = (period,qty,amount) => ({store:'27',platformSku:'S',platformSkc:'K',supplierNumber:'SUP',
+    sourceAddedDate:period+'-01',quantityExact:qty,amountExact:amount});
+  const rows = {L:[row('2026-08','3','48')],P:[row('2026-07','2','20')]};
+  const profit = (id,period) => buildSalesProfitAnalysis({
+    ledger:{id,workspaceId:'scoped',period,accountingMode:'weighted',warehouseRate:1},
+    rows:rows[id],identities:rows[id],groups:groupReportSales(rows[id]),approvals:[],
+    costs:id==='L' ? [{...rows.L[0],unitCost:4,checkedPeriod:period,withinPeriod:true,resolutionStatus:'resolved',currency:'CNY'}] : [],
+  });
+  mocks.month.mockResolvedValue({period:'2026-08',sourceRows:rows.L});
+  mocks.months.mockResolvedValue([{...buildSalesMonth({period:'2026-07',sourceRows:rows.P}),ledgerId:'P'}]);
+  mocks.profit.mockImplementation(async ({ledgerId})=>profit(ledgerId,ledgerId==='L'?'2026-08':'2026-07'));
+  mocks.detail.mockResolvedValue(aggregatePeriodSalesDetails(rows.P,{period:'2026-07'}));
+  mocks.profit.mockClear();
+  await act(async()=>root.render(<SalesAnalytics {...props} workspaceId="scoped" ledgers={history} />));
+  const values = () => [...container.querySelectorAll('.sales-metric-choices b')].map(node=>node.textContent);
+  expect(byLabel('趋势月份').value).toBe('2026-08');
+  expect(values()).toEqual(['¥33','¥48','3 件']);
+  expect(mocks.profit.mock.calls.map(([read])=>read.ledgerId)).toEqual(['L']);
+  await change(byLabel('趋势月份'),'2026-07');
+  expect(values()).toEqual(['待核','¥20','2 件']);
+  await change(byLabel('趋势周期'),'monthly');
+  expect(byLabel('趋势月份').value).toBe('2026-07');
+  expect(container.querySelectorAll('.sales-month-group')).toHaveLength(1);
+  await click(monthBar('2026-07').querySelector('button[data-chart-store]'));
+  expect([...byLabel('选择月份').options].map(option=>option.value)).toEqual(['2026-07']);
+  await click(button('返回趋势'));
+  expect(byLabel('趋势月份').value).toBe('2026-07');
+  await change(byLabel('趋势月份'),'all');
+  expect(values()).toEqual(['待核','¥68','5 件']);
+  await change(byLabel('趋势周期'),'daily');
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
+  await change(byLabel('趋势月份'),'2026-08');
+  expect(values()).toEqual(['¥33','¥48','3 件']);
+});
+
 it('does not mix late historical summaries with a changed ledger list', async () => {
   let finish;
   mocks.months.mockImplementationOnce(() => new Promise(resolve => { finish=resolve; }));
   await withHistory();
+  await change(byLabel('趋势月份'), 'all');
   expect(container.textContent).toContain('正在读取已导入月份');
   await withHistory([history[1]]);
   await act(async () => finish([{...buildSalesMonth({period:'2026-07',sourceRows:source('2026-07')}), ledgerId:'P'}]));
@@ -292,11 +329,11 @@ it('enables profit for a fully costed store and keeps sales and quantity indepen
   expect(container.querySelector('.sales-daily-bar').getAttribute('aria-label')).toContain('商品利润 ¥20');
 });
 
-it('uses exactly the imported span, without date controls or padding', async () => {
+it('shows the complete imported span when all months are selected', async () => {
   expect(mocks.months).not.toHaveBeenCalled();
   await withHistory();
   await showAll();
-  for (const label of ['月份范围', '截止月份', '统计月份']) expect(byLabel(label)).toBeNull();
+  expect(byLabel('趋势月份').value).toBe('all');
   const totals = container.querySelector('.sales-month-totals').textContent;
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
   await change(byLabel('趋势周期'), 'monthly');
@@ -375,7 +412,7 @@ it('returns directly to the filtered chart after changing dates, including while
   await click(button('返回趋势'));
   await click(button('清空店铺'));
   expect(container.querySelector('.sales-daily-bar')).toBeNull();
-  expect(container.textContent).toContain('请选择至少一家店铺');
+  expect(container.querySelector('.sales-empty-chart').textContent).toBe('暂无数据');
   await click(button('全选店铺')); await openDay();
   expect(container.querySelector('.sales-store-entry').textContent).toContain('甲');
 });
@@ -469,6 +506,8 @@ it.each([['10', '-2'], ['0', '0'], ['-1', '-2']])('does not plot signed/nonposit
 it('opens absent months as unknown without sending synthetic ledger IDs to the repository', async () => {
   mocks.months.mockResolvedValue([{ ...buildSalesMonth({ period:'2026-05', sourceRows:source('2026-05') }), ledgerId:'P' }]);
   await withHistory([{id:'P', period:'2026-05'}]);
+  await change(byLabel('趋势月份'), 'all');
+  await click(button('最近一个月'));
   expect(container.querySelector('.sales-month-labels').textContent).toContain('前有缺月');
   expect(container.textContent).toContain('期间有 2 个月未导入');
   await change(byLabel('趋势周期'), 'monthly');
@@ -489,13 +528,34 @@ it('preserves all comparison store selections across modes and ledger list chang
   expect(container.querySelectorAll('.sales-grouped-segment')).toHaveLength(0);
   await change(byLabel('月度模式'), 'overview');
   expect(container.querySelectorAll('.sales-grouped-segment')).toHaveLength(0);
-  expect(container.textContent).toContain('请选择至少一家店铺');
+  expect(container.querySelector('.sales-empty-chart').textContent).toBe('暂无数据');
   await change(byLabel('月度模式'), 'comparison');
   expect(container.querySelectorAll('.sales-store-legend button[aria-pressed="true"]')).toHaveLength(0);
   await click(button('全选店铺'));
   await withHistory([history[1]]);
   expect(container.querySelectorAll('.sales-month-group')).toHaveLength(1);
   expect(container.querySelectorAll('.sales-store-legend button[aria-pressed="true"]')).toHaveLength(2);
+});
+
+it('keeps an empty selection across months and repopulates the chart when a shop is chosen', async () => {
+  await withHistory();
+  const panel=container.querySelector('.sales-analytics');
+  panel.getBoundingClientRect=()=>({height:610});
+  await click(button('甲'));
+  await click(button('乙'));
+  expect(panel.style.minHeight).toBe('610px');
+  expect(panel.querySelector('.sales-store-legend')).toBeTruthy();
+  expect(panel.querySelector('.sales-empty-chart').textContent).toBe('暂无数据');
+  await change(byLabel('趋势月份'),'2026-07');
+  expect(panel.querySelector('.sales-empty-chart')).toBeTruthy();
+  expect(panel.querySelectorAll('.sales-metric-choices button:disabled')).toHaveLength(3);
+  await click(button('乙'));
+  expect(panel.querySelector('.sales-empty-chart')).toBeNull();
+  expect(panel.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
+  expect(panel.querySelector('.sales-gesture-hint')).toBeNull();
+  expect(panel.querySelector('.sales-pin-line')).toBeNull();
+  await click(panel.querySelector('.sales-daily-bar'));
+  expect(button('查看明细')).toBeTruthy();
 });
 
 it('shows read errors and returns to the trend', async () => {
@@ -515,12 +575,11 @@ it('includes newer imports even when the active ledger stays on an earlier month
   await withHistory([{id:'N',period:'2026-09'}, ...history]);
   expect(container.querySelectorAll('.sales-month-group')).toHaveLength(3);
   expect(monthBar('2026-09')).toBeTruthy();
-  await showAll();
   expect(container.querySelectorAll('.sales-month-group:not([data-missing])')).toHaveLength(3);
   expect(monthBar('2026-08')).toBeTruthy();
   expect(monthBar('2026-09')).toBeTruthy();
   expect(container.querySelector('.sales-month-totals').textContent).not.toBe(before);
-  expect(container.querySelector('.sales-range-coverage').textContent).toContain('2026-07 至 2026-09');
+  expect(container.querySelector('.sales-summary-scope').textContent).toContain('2026-07 至 2026-09');
   await change(byLabel('趋势周期'), 'daily');
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(30);
   expect(container.querySelector('[data-date="2026-09-30"]')).toBeTruthy();
@@ -551,7 +610,7 @@ it('shows more than a full year in both charts and keeps the whole total when zo
   expect(container.querySelector('[data-date="2025-08-21"][aria-pressed=true]')).toBeTruthy();
   expect(bars().length).toBeLessThan(396);
   expect(totals()).toBe(all);
-  expect(container.querySelector('.sales-window').textContent).toContain('合计不变');
+  expect(container.querySelector('.sales-window input')).toBeTruthy();
   await pressReset();
   expect(bars()).toHaveLength(396);
   expect(byLabel('日期显示范围')).toBeNull();
@@ -570,6 +629,7 @@ function wheelEvent(options = {}) {
   return event;
 }
 const showAll = async () => {
+  if (byLabel('趋势月份').value !== 'all') await change(byLabel('趋势月份'), 'all');
   container.querySelector('.sales-chart-panel').focus();
   await pressReset();
 };
@@ -730,7 +790,8 @@ it('applies the selected comparison stores to month details and never treats emp
   await click(button('清空店铺'));
   expect(monthBar('2026-08')).toBeUndefined();
   expect(container.querySelectorAll('.sales-store-entry')).toHaveLength(0);
-  expect(container.textContent).toContain('请选择至少一家店铺');
+  expect(container.querySelector('.sales-empty-chart').textContent).toBe('暂无数据');
+  expect([...container.querySelectorAll('.sales-metric-choices b')].map(node=>node.textContent)).toEqual(['—','—','—']);
   await click(button('乙'));
   await click(monthBar('2026-08'));
   expect(container.querySelectorAll('.sales-store-entry')).toHaveLength(1);
@@ -833,9 +894,12 @@ it('starts on the latest calendar month and drags dates or months without openin
   const first = () => container.querySelector('[data-trend-index]');
   const plot = () => container.querySelector('.sales-chart-plot');
   const summary = () => container.querySelector('.sales-view-month');
-  const totals = container.querySelector('.sales-month-totals').textContent;
   expect(first().dataset.date).toBe('2026-08-01');
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
+  expect(container.querySelector('.sales-summary-scope').textContent).toBe('2026-08 合计');
+  await change(byLabel('趋势月份'),'all');
+  await click(button('最近一个月'));
+  const totals = container.querySelector('.sales-month-totals').textContent;
   expect(summary().textContent).toContain('2026-08 月度合计');
   const pointer = (type, clientX, clientY = 10) => act(async () => first().dispatchEvent(new PointerEvent(type, {
     bubbles:true, button:0, pointerId:1, isPrimary:true, clientX, clientY,
