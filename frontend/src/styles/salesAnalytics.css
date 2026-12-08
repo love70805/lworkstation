@@ -4,6 +4,7 @@
   .sales-analytics .sales-analysis-body.has-day { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
 }
 .sales-charts-area { position: relative; min-width: 0; }
+.sales-chart-loading { min-height: 250px; display: grid; place-items: center; color: var(--text-muted); font-size: 13px; }
 .sales-stack-chart h3 { font-size: 14px; margin: 0 0 12px; }
 .sales-stack-chart .sales-daily-chart { height: 250px; padding: 8px 2px 30px 0; }
 .sales-stack-chart .sales-chart-bars { gap: 3px; }
@@ -20,6 +21,11 @@
 .sales-hover-summary i { margin-right: 5px; }
 .sales-analytics .sales-analytics-heading { margin-bottom: 12px; }
 .sales-analytics .sales-analytics-heading h2 { margin: 0; }
+.sales-period-switch { display: inline-flex; padding: 3px; gap: 2px; border-radius: 7px; background: var(--surface-soft); border: 1px solid var(--border); }
+.sales-period-switch button { min-height: 30px; padding: 4px 15px; font: inherit; font-weight: 550; font-size: 13px; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer; }
+.sales-period-switch button[aria-pressed="true"] { color: var(--primary); background: var(--surface); border-color: var(--border); }
+.sales-period-switch button:hover, .sales-window-actions button:hover:not(:disabled) { color: var(--primary); }
+.sales-analytics :is(.sales-period-switch button, .sales-metric-choices button,.sales-month-open,.sales-month-column,.sales-store-legend button):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .sales-analytics-heading > span, .sales-range-fields label, .sales-range-coverage,
 .sales-month-labels { font-size: 12px; color: var(--text-muted); }
 .sales-analytics-heading > span { overflow-wrap: anywhere; }
@@ -34,20 +40,27 @@
 .sales-trend-controls > .sales-range-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .sales-trend-controls label { flex: 1 0 112px; }
 .sales-store-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
-.sales-analytics .sales-range-coverage { display: grid; gap: 4px; margin: 0 auto 0 0; font-variant-numeric: tabular-nums; }
-.sales-range-coverage strong { line-height: 36px; color: var(--text); font-size: 14px; font-weight: 550; }
+.sales-analytics .sales-range-coverage { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0 auto 0 0; font-variant-numeric: tabular-nums; }
+.sales-range-coverage strong { color: var(--text); font-size: 14px; font-weight: 550; }
+.sales-trend-controls { align-items: center; }
 .sales-month-totals { border-top: 1px solid var(--border); padding: 12px 0 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sales-analytics .sales-totals-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin: 0; color: var(--text-muted); font-size: 12px; }
-.sales-totals-line > strong { color: var(--text); font-size: 13px; font-weight: 600; }
-.sales-totals-line > strong > span { color: var(--text-muted); font-size: 12px; font-weight: 400; }
-.sales-totals-line b { margin-left: 4px; color: var(--text); font-size: 14px; font-weight: 600; }
-.sales-totals-line > strong b { font-size: 18px; }
+.sales-analytics .sales-summary-scope { margin: 0 0 5px; color: var(--text-muted); font-size: 12px; }
+.sales-metric-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-bottom: 8px; }
+.sales-metric-choices button { min-width: 0; display: grid; align-content: start; gap: 4px; padding: 9px 12px; color: var(--text); text-align: start; font: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; border: 0; border-bottom: 2px solid var(--border); background: transparent; cursor: pointer; }
+.sales-metric-choices button span { color: var(--text-muted); font-size: 12px; }
+.sales-metric-choices button b { font-size: clamp(15px,2.4cqi,22px); font-weight: 600; letter-spacing: -.015em; line-height: 1.3; }
+.sales-metric-choices button[aria-pressed="true"] { background: var(--primary-soft); border-bottom-color: var(--primary); }
+.sales-metric-choices button[aria-pressed="true"] span { color: var(--primary); font-weight: 600; }
+.sales-metric-choices button:hover:not(:disabled) { background: var(--surface-hover); }
+.sales-metric-choices button:disabled { cursor: default; color: var(--text-muted); }
 .sales-month-totals .sales-dispatch-summary b { font-weight: 500; }
 .sales-analytics .sales-month-totals .sales-dispatch-summary { margin: 2px 0 4px; }
 .sales-store-filters { justify-content: space-between; margin: 10px 0 12px; }
 .sales-store-filters .sales-store-legend, .sales-store-filters .sales-store-selection-actions { margin: 0; gap: 2px 7px; }
 .sales-store-filters .sales-store-legend { scrollbar-gutter: auto; }
-.sales-store-filters .sales-store-legend > :is(button,label) { padding-inline: 4px; }
+.sales-store-filters .sales-store-legend > button { padding: 3px 8px; border-color: var(--border); border-radius: 5px; font-variant-numeric: tabular-nums; }
+.sales-store-filters .sales-store-legend > button[aria-pressed="false"] { opacity: 1; text-decoration: none; border-style: dashed; }
+.sales-store-legend button[aria-pressed="false"] i { opacity: .3; }
 .sales-store-selection-actions button, .sales-open-pinned { color: var(--primary); background: none; font: inherit; font-size: 12px; padding: 6px 3px; border: 0; cursor: pointer; white-space: nowrap; }
 .sales-store-selection-actions button:disabled { color: var(--text-muted); cursor: default; }
 .sales-store-selection-actions button:hover:not(:disabled), .sales-open-pinned:hover { text-decoration: underline; }
@@ -71,6 +84,9 @@
 .sales-stack-chart .sales-daily-bar:is(:hover,.is-selected) { background-color: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
 .sales-window { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0 10px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .sales-gesture-hint { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.sales-window-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sales-window-actions button { padding: 3px 7px; min-height: 28px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; font: inherit; cursor: pointer; }
+.sales-window-actions button:disabled { color: var(--text-muted); background: var(--surface-soft); cursor: default; }
 .sales-chart-plot[data-pan] { user-select: none; touch-action: pan-y; }
 .sales-chart-plot[data-pan], .sales-chart-plot[data-pan] button { cursor: grab; }
 .sales-chart-plot[data-pan="active"], .sales-chart-plot[data-pan="active"] button { cursor: grabbing; }
@@ -94,8 +110,7 @@
 .sales-charts-area > .sales-profit-caption { margin: 0; }
 @container (max-width: 485px) {
   .sales-trend-controls > .sales-range-fields { width: 100%; }
-  .sales-analytics .sales-totals-line { gap: 6px 14px; }
-  .sales-totals-line > strong { flex-basis: 100%; }
+  .sales-metric-choices button { padding: 7px 5px; }
 }
 .sales-analytics .sales-hover-summary { display: grid; gap: 5px; min-height: 0; padding: 0; font-size: 12px; }
 .sales-hover-summary small { display: block; font-size: 12px; }
@@ -142,6 +157,14 @@
 .sales-store-pie [role="button"] { cursor: pointer; stroke: var(--surface-bg); stroke-width: 1; transition: opacity 140ms ease; }
 .sales-store-pie [aria-pressed="true"], .sales-store-pie [role="button"]:focus { stroke: var(--text); stroke-width: 3; outline: none; }
 .sales-store-pie [role="button"]:hover { opacity: .8; }
+.sales-contribution-ranks { list-style: none; padding: 0; margin: 0; }
+.sales-contribution-ranks button { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 6px; padding: 6px 3px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
+.sales-contribution-ranks button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sales-contribution-ranks button strong { font-variant-numeric: tabular-nums; }
+.sales-contribution-ranks button > i { grid-column: 1 / -1; background: var(--border); height: 4px; border-radius: 3px; }
+.sales-contribution-ranks button > i > i { display: block; height: 100%; min-width: 1px; border-radius: inherit; background: var(--primary); }
+.sales-contribution-ranks button:is(:hover,[aria-pressed="true"]) { background: var(--primary-soft); }
+.sales-composition-toggle { padding: 7px 0; color: var(--primary); background: transparent; border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .sales-row-swatch { display: inline-block; width: 9px; height: 9px; flex: 0 0 9px; border-radius: 2px; }
 .sales-row-swatch { margin-right: 6px; }
 .sales-pie-fallback { font-size: 12px; color: var(--text-muted); }
@@ -159,11 +182,17 @@
 .sales-grouped-chart.is-multi-month .sales-month-column { min-width: 0; }
 .sales-no-ledger { display: grid; place-items: center; height: 100%; color: var(--text-muted); background: var(--surface-hover); font-size: 11px; white-space: nowrap; }
 .sales-month-group { flex: 1 1 0; position: relative; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); cursor: pointer; }
-.sales-month-group:hover, .sales-month-group:focus-visible { background: var(--primary-soft); }
+.sales-month-group + .sales-month-group { border-inline-start: 1px solid var(--border); }
+.sales-month-group:has(.sales-month-open:focus-visible) { background: var(--primary-soft); }
+.sales-month-open { position: absolute; inset: 0 0 -24px; width: 100%; border: 0; border-radius: 0; padding: 0; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
+.sales-month-open > span { position: absolute; bottom: 2px; inset-inline: 0; text-align: center; font-size: 11px; white-space: nowrap; }
+.sales-month-open:hover > span, .sales-month-open:focus-visible > span { color: var(--primary); text-decoration: underline; }
 .sales-month-columns { display: flex; gap: 3px; height: 100%; margin: 0 6px; pointer-events: none; }
-.sales-month-column { position: relative; height: 100%; flex: 1; min-width: 3px; pointer-events: auto; }
+.sales-month-column { position: relative; height: 100%; flex: 1; min-width: 3px; pointer-events: auto; color: var(--text); background: transparent; border: 0; padding: 0; font: inherit; }
+.sales-month-column:is(button):hover, .sales-month-column:is(button):focus-visible { background: var(--primary-soft); cursor: pointer; }
 .sales-grouped-segment { position: absolute; left: 0; right: 0; border-radius: 3px 3px 0 0; }
-.sales-month-group > small { position: absolute; bottom: -23px; left: 50%; transform: translateX(-50%); font-size: 11px; white-space: nowrap; pointer-events: none; }
+.sales-grouped-chart.is-single-month:has(.sales-column-name) :is(.sales-month-track,.sales-chart-axis) { height: calc(100% - 48px); }
+.sales-grouped-chart.is-single-month:has(.sales-column-name) .sales-month-open { bottom: -47px; }
 @container (max-width: 600px) {
   .sales-period-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .sales-period-composition { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; }
@@ -229,6 +258,8 @@ html[data-appearance="dark"] .sales-analytics { --sales-palette-0: #60a5fa; --sa
 
 .sales-grouped-chart.is-dense-month .sales-month-track, .sales-grouped-chart.is-dense-month .sales-chart-axis { height: calc(100% - 80px); }
 .sales-grouped-chart.is-dense-month .sales-column-name { writing-mode: vertical-rl; max-height: 74px; overflow: hidden; text-overflow: ellipsis; }
+.sales-grouped-chart.is-dense-month:has(.sales-column-name) :is(.sales-month-track,.sales-chart-axis) { height: calc(100% - 95px); }
+.sales-grouped-chart.is-dense-month:has(.sales-column-name) .sales-month-open { bottom: -94px; }
 
 .sales-month-controls select { min-height: 34px; border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; background: var(--surface-bg); color: var(--text); font: inherit; }
 

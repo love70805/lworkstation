@@ -4,6 +4,8 @@ import { parseSalesAddedDate } from './salesAnalytics';
 const Exact = Decimal.clone({ precision: 80 });
 const total = () => ({ revenueExact: '0', quantityExact: '0' });
 export const salesStoreKey = name => canonicalStore(name || '店铺待查');
+const storeOrder = new Intl.Collator('zh-CN',{numeric:true});
+export const compareSalesStores = (a,b) => storeOrder.compare(salesStoreKey(a),salesStoreKey(b));
 function storeHash(name) {
   let hash = 2166136261;
   for (const char of salesStoreKey(name)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);

@@ -88,13 +88,18 @@ function pieComposition(rows, metric, total) {
 function StoreComposition({ rows, total, status, metric, chosenStore, skuView, activateStore, highlightRow, highlighted, children }) {
   const products = Boolean(chosenStore), profit = metric === 'profitExact';
   const { metricName, slices, losses } = useMemo(() => pieComposition(rows, metric, total), [rows, metric, total]);
+  const [showAll, setShowAll] = useState(false);
+  const dense = products && slices.length > 24;
+  const ranked = useMemo(() => dense && !showAll ? [...slices].sort((a,b) =>
+    new Exact(b.row[metric]).abs().cmp(new Exact(a.row[metric]).abs()) || tieKey(a.row,b.row)
+  ).slice(0,6) : [], [slices, dense, showAll, metric]);
   const label = item => products ? (skuView ? item.platformSku || 'SKU 待查' : item.platformSkc || item.platformSkus?.join('、') || 'SKC 待补充') : item.store;
   const choose = item => products ? highlightRow(item.key) : activateStore(item);
   const selected = rows.find(row => row.key === highlighted);
   const selectedSlice = slices.find(slice => slice.row.key === highlighted);
   const storePreview = !products && selected;
   const lossTotal = losses.length ? combinedProfit(losses) : null;
-  let selectionNote = '点击扇区定位商品';
+  let selectionNote = ranked.length ? '点击商品定位到明细' : '点击扇区定位商品';
   if (selectedSlice) selectionNote = '选中商品占' + metricName + '的 ' + selectedSlice.percent + '%';
   else if (profit && selected?.profitExact != null) {
     selectionNote = loss(selected) && lossTotal != null ? '选中商品占亏损额的 ' + new Exact(selected.profitExact).div(lossTotal).times(100).toDecimalPlaces(1).toFixed() + '%'
@@ -107,7 +112,11 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
   const link = (caption, row) => <button type="button" aria-label={caption + '，' + label(row)} onClick={() => choose(row)}>{caption}</button>;
   return <aside className="sales-period-composition" aria-label={heading}>
     <h3>{heading}</h3>
-    {slices.length ? <svg className="sales-store-pie" viewBox="0 0 200 200" role="group" aria-label={metricName + category + '构成'}>
+    {ranked.length ? <ol className="sales-contribution-ranks" aria-label={metricName + '占比前六'}>
+      {ranked.map(({row,percent}) => <li key={row.key}><button type="button" aria-pressed={highlighted===row.key}
+        title={label(row)} onClick={()=>choose(row)}><span>{label(row)}</span><strong>{percent}%</strong>
+        <i aria-hidden="true"><i style={{width:percent+'%'}} /></i></button></li>)}
+    </ol> : slices.length ? <svg className="sales-store-pie" viewBox="0 0 200 200" role="group" aria-label={metricName + category + '构成'}>
       {slices.map(({ row, path, percent }) => {
         const name = label(row) + ' ' + (profit ? money(row[metric]) : showSalesValue(row[metric])) + '，占' + metricName + ' ' + percent + '%';
         const props = { fill: products ? skcColor(row.key) : salesStoreColor(row.store), role: 'button', tabIndex: 0,
@@ -119,6 +128,8 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
     </svg> : <p className="sales-pie-fallback" role="status">{status === 'unknown' ? '数据待查，暂无可用占比。' : profit
       ? (total != null && new Exact(total).isZero() && rows.every(row => row.profitExact != null && new Exact(row.profitExact).isZero()) ? '商品利润为 0，暂无金额占比。' : '暂无可核实的利润占比。')
       : '含负值、合计非正或构成不完整，不绘制扇形占比。'}</p>}
+    {dense && <button type="button" className="sales-composition-toggle" aria-expanded={showAll}
+      onClick={()=>setShowAll(!showAll)}>{showAll ? '只看占比前六' : '查看全部 '+slices.length+' 项构成'}</button>}
     {(products || storePreview || lossTotal != null) && <div className="sales-composition-notes">
       {storePreview && <div className="sales-store-preview">
         <div role="status"><strong>{shopName(storePreview.store)}</strong><br />
@@ -298,7 +309,7 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
     {data.status !== 'unknown' && data.missingStores?.length > 0 ? <p role="status">{data.missingStores.join('、')} {data.date ? '当日' : '本月'}无销售记录。合计仅含有记录的店铺。</p> : null}
     {data.unlocatedCount ? <p role="status">{data.date ? '仅含已定位到当天的记录；另有' : '本月包含'} {data.unlocatedCount} 条未定位到日期的记录。</p> : null}
     <div className={'sales-period-layout' + (chosenStore ? ' is-products' : '')}>
-      <StoreComposition rows={data.status === 'unknown' ? [] : storeRows} total={skuView ? valueTotal(storeRows, metric) : (chosenStore ? selectedTotals : data.totalsExact)?.[metric]} status={data.status}
+      <StoreComposition key={JSON.stringify([chosenStore,skuView,metric])} rows={data.status === 'unknown' ? [] : storeRows} total={skuView ? valueTotal(storeRows, metric) : (chosenStore ? selectedTotals : data.totalsExact)?.[metric]} status={data.status}
         {...{ metric, chosenStore, skuView, activateStore, highlightRow, highlighted }}>
         {data.status === 'data' && data.hasProfitAnalysis && !skuView && <ProfitableSkcs hasDispatch={data.hasDispatch} rows={chosenStore ? storeRows : data.rows} {...{ unitCosts, catalog, onOpenProduct, onOpenProfit, state, onStateChange }} />}
       </StoreComposition>

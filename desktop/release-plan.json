@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.4.3",
+  "version": "2.4.4",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/workstation-scope-review-2-4-3",
+  "integrationBranch": "codex/monthly-shop-defaults-2-4-4",
   "requiredCommits": [
     {
-      "module": "release-2.4.2",
-      "commit": "f0dae8af7faaec4340d6df54413d73b3c9d57214"
+      "module": "release-2.4.3",
+      "commit": "1d859c945bbe773b36063febd262b1de113d6780"
     }
   ]
 }

@@ -48,8 +48,8 @@ function ObservationRows({ workspaceId, refresh, navigate }) {
 }
 
 export default function WorkspaceCostObservation({ workspaceId, refresh, navigate }) {
-  const [open, setOpen] = useState(false);
-  return <details className="dashboard-widget reference-widget workspace-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+  const [open, setOpen] = useState(true);
+  return <details open={open} className="dashboard-widget reference-widget workspace-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><span><PackageSearch size={17} />商品成本观察</span><span className="widget-count">前 5 名</span></summary>
     {open ? <ObservationRows key={workspaceId} workspaceId={workspaceId} refresh={refresh} navigate={navigate} /> : null}
   </details>;
