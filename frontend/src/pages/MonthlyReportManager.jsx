@@ -2,7 +2,7 @@ import { useCostEditingGuard } from '../hooks/useCostEditingGuard';
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Button, Modal, Panel, useToast } from "../components/UI";
-import { readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplement, createCurrentProfitReport, readProfitReportDownload } from "../data/repositories/profitReportRepository";
+import { readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplement, createCurrentProfitReport, readProfitReportDownload, setReportHistoryDeleted } from "../data/repositories/profitReportRepository";
 import { inspectSupplementSource, suggestSupplementMapping, supplementFields, supplementHeaders, supplementMarkers, suggestSupplementStore, suggestDeductionStore, supplementRowIdentity, supplementRowLabel, normalizeSupplementCandidate, legacyUnassignedDispatchRows } from "../domain/monthlySupplements";
 import { readSupplementWorkbook } from "../lib/monthlySupplementImport";
 import { dispatchSourcePeriods } from '../domain/dispatchPeriods';
@@ -313,6 +313,20 @@ export function AdoptedDispatchNotice({ rows = [], locked = false }) {
   return inherited.length ? <Panel className="report-source-notice"><p role="status">当前采用包含 {inherited.length} 条由上一登记人顺延归属的 XLSX 记录，共 {exactSum(inherited,'quantityExact')} 件，源表没有明确登记人归属。历史采用值保持不变。</p><p>请核对源表后重新导入；替换已有来源即可应用新的归属规则。</p><details><summary>查看原采用中的未明确归属行</summary>{inherited.slice(0,100).map(row=><p key={supplementRowIdentity(row)}>{row.sourceName} / {row.sourceSheet} · {supplementRowLabel(row)} · {row.quantityExact} 件</p>)}</details></Panel> : null;
 }
 
+function ReportHistoryRow({report, deleted, busy, canManage, onDownload, onChange}) {
+  const value = report.totalsExact?.profitExact ?? report.displayTotals?.profit;
+  const amount = value == null ? null : new Exact(value);
+  return <li className="report-history-row">
+    <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('zh-CN',{hour12:false})}</time>
+    <span>{report.kind==='financial'?'利润表':'未扣款报告'} · 第 {report.revision} 版</span>
+    <span className="report-history-profit" title={value == null ? undefined : '归档利润 ¥'+value}>{amount ? '¥'+amount.toFixed(2,Exact.ROUND_HALF_UP) : '待核'}</span>
+    <span className="report-history-actions">
+      {!deleted && <Button disabled={busy} onClick={()=>onDownload(report.id)}>下载原件</Button>}
+      {canManage && <Button disabled={busy} aria-label={(deleted?'恢复':'删除')+(report.kind==='financial'?'利润表':'未扣款报告')+'第 '+report.revision+' 版导出记录'} onClick={()=>onChange(report, !deleted)}>{deleted?'恢复':'删除'}</Button>}
+    </span>
+  </li>;
+}
+
 export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits, onProcurementImported }) {
   const costGuard = useCostEditingGuard(workspaceId, ledgerId);
   const {notify}=useToast();
@@ -320,11 +334,15 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
   const exportingRef=useRef(false);
   const [exportStage,setExportStage]=useState('');
   const [historyOpen,setHistoryOpen]=useState(false);
+  const [changingHistory,setChangingHistory]=useState(false);
   const state=useLiveQuery(async()=>{try{return {ledgerId,workspaceId,reportsLoaded:historyOpen,data:await readMonthlyReportState(ledgerId,{includeReports:historyOpen})};}catch(error){recordSupport('report_read',{},error);return {ledgerId,workspaceId,error:error.message};}},[ledgerId,workspaceId,retry,historyOpen]);
   useEffect(()=>{onState?.(state);},[state,onState]);
-  if(!state||state.ledgerId!==ledgerId)return <Panel>正在读取本月报告...</Panel>;
+  if(!state||state.ledgerId!==ledgerId||state.workspaceId!==workspaceId)return <Panel>正在读取本月报告...</Panel>;
   if(state.error)return <Panel><p role="alert">{state.error}</p><Button onClick={()=>setRetry(value=>value+1)}>重新读取报告</Button></Panel>;
   const data=state.data;
+  const deletedIds = new Set(data.deletedReportIds);
+  const currentReports = (data.reports ?? []).filter(report=>!deletedIds.has(report.id));
+  const deletedReports = (data.reports ?? []).filter(report=>deletedIds.has(report.id));
   const missing=missingCostCount===undefined?data.ledger.costSummary?.missingCount:missingCostCount;
   const readiness=reportReadiness({...data,ledger:{...data.ledger,operationWorkflow:2},missingCount:missing});
   const nextKind=readiness.financialReady?'financial':'pre_deduction';
@@ -357,17 +375,30 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
       await downloadReportFile(report,{useStoredFile:true});
     }catch(error){recordSupport('report_download',{},error);setError(error.message);}finally{exportingRef.current=false;setBusy(false);}
   }
+  async function changeHistory(report, deleted) {
+    if(exportingRef.current)return;
+    exportingRef.current=true;
+    setChangingHistory(true);setError('');
+    try {
+      await setReportHistoryDeleted({workspaceId,ledgerId,mode:data.ledger.accountingMode,reportId:report.id,deleted});
+      notify(deleted?'记录已移至「已删除」，可在本月导出记录中恢复。':'导出记录已恢复。');
+    } catch(failure) {
+      setError(failure.message);
+    } finally {
+      exportingRef.current=false;setChangingHistory(false);
+    }
+  }
+  const historyRow = (report,deleted) => <ReportHistoryRow key={report.id} report={report} deleted={deleted} busy={busy||changingHistory}
+    canManage={data.canManageHistory} onDownload={downloadArchived} onChange={changeHistory}/>;
   return <Panel className="monthly-report-manager" id="monthly-reports" tabIndex={-1}>
     {!compact ? <div className="report-heading"><h2>本月报告 · {data.ledger.period}</h2></div> : null}
     <div className="report-primary-actions"><p role="status">{costStatus}</p>{missing>0&&onOpenCosts?<Button onClick={onOpenCosts}>{costGuard.lastConfirmedFinished?'查看缺成本项':costGuard.blocked?'查看临时结果':'补齐成本'}</Button>:null}<Button variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button></div>
 
     {exportStage ? <div className="erp-collection-meter" role="status"><span>{exportStage}</span><progress aria-label="报告导出进度" /></div> : null}
-    <details open={historyOpen} onToggle={event=>setHistoryOpen(event.currentTarget.open)}><summary>导出记录{historyOpen && state.reportsLoaded ? `（${data.reports.length}）` : ''}</summary>
-      {historyOpen && data.reports?.length > 0 && <ul>{data.reports.map(report=><li key={report.id}>
-        <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('zh-CN',{hour12:false})}</time>
-        {' · '}{report.kind==='financial'?'利润表':'未扣款报告'} · 第 {report.revision} 版 · ¥{report.displayTotals?.profit}
-        {' '}<Button disabled={busy} onClick={()=>downloadArchived(report.id)}>下载原件</Button>
-      </li>)}</ul>}
+    <details open={historyOpen} onToggle={event=>{if(event.target===event.currentTarget)setHistoryOpen(event.currentTarget.open);}}><summary>导出记录{historyOpen && state.reportsLoaded ? `（${currentReports.length}）` : ''}</summary>
+      {historyOpen && currentReports.length > 0 && <ul className="report-history-list">{currentReports.map(report=>historyRow(report,false))}</ul>}
+      {historyOpen && deletedReports.length > 0 && <details className="report-history-deleted"><summary>已删除（{deletedReports.length}）</summary>
+        <ul className="report-history-list">{deletedReports.map(report=>historyRow(report,true))}</ul></details>}
     </details>
     <details open={compact ? undefined : true}><summary>代发、代采与扣款</summary>
     <p>代发可选填，未录入时导出的利润不含代发。扣款未齐时可导出未扣款报告。</p>

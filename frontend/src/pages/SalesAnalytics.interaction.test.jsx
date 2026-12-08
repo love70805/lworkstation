@@ -99,7 +99,7 @@ it('opens the only visible store from the daily chart and restores the legend on
   expect(visibleStore).toBe('乙');
   await act(async () => container.querySelector('.sales-daily-bar').click());
   await act(async () => find('查看明细').click());
-  expect(container.querySelector('.sales-details-heading h3').textContent).toContain(visibleStore + ' 商品明细');
+  expect(container.querySelector('.sales-details-heading h3').textContent).toContain(visibleStore + '店商品明细');
   expect(container.querySelectorAll('tbody .sales-product-entry')).toHaveLength(5);
   expect(container.querySelectorAll('.sales-detail-path button')).toHaveLength(1);
   await act(async () => find('返回趋势').click());

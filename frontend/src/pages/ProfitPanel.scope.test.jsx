@@ -17,6 +17,27 @@ vi.mock('../hooks/useErpCollectionTasks',()=>({useErpCollectionTasks:()=>({tasks
 vi.mock('./MonthlyReportManager',()=>({default:({onOpenCosts})=><button onClick={onOpenCosts}>补齐本月成本</button>}));
 vi.mock('./CostMatching',()=>({CostMatchingContent:({validatedContext,suppliedSnapshot,reviewTarget})=>{state.costSnapshot=suppliedSnapshot;state.reviewTarget=reviewTarget;return <div data-testid="cost-scope">{validatedContext.store}</div>;}}));
 let root,container;
+it('shows a procurement share inside all four filtered totals and preserves missing costs for a shared shop SKU',async()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();
+ const original=state.snapshot;
+ state.snapshot={...original,rows:[...original.rows,{...original.rows[0],sourceKind:'store_procurement',quantity:1,amount:3}]};
+ try {
+  container=document.createElement('div');document.body.append(container);root=createRoot(container);
+  await act(async()=>root.render(<MemoryRouter initialEntries={['/profit?ledger=L&store=甲']}><ToastProvider><ProfitViewsContent/></ToastProvider></MemoryRouter>));
+  const cards=()=>[...container.querySelectorAll('.profit-summary-products .profit-summary-item')];
+  const shares=()=>cards().map(card=>[...card.querySelectorAll('small')].find(node=>node.textContent.startsWith('其中代采'))?.textContent);
+  expect(cards()[0].querySelector('strong').textContent).toBe('¥13.00');
+  expect(cards()[1].querySelector('strong').textContent).toBe('待补成本');
+  expect(shares()).toEqual(['其中代采 ¥3.00 · 1 件','其中代采 待补成本','其中代采 ¥0.70','其中代采 待确认成本']);
+  const search=container.querySelector('[aria-label="在当前范围搜索 SKC、SKU"]');
+  await act(async()=>Simulate.change(search,{target:{value:'不存在的规格'}}));
+  expect(shares().filter(Boolean)).toEqual([]);
+  await act(async()=>Simulate.change(search,{target:{value:''}}));
+  await act(async()=>Simulate.change(container.querySelector('.profit-workspace-controls select'),{target:{value:'乙'}}));
+  expect(cards()[0].querySelector('strong').textContent).toBe('¥30.00');
+  expect(shares().filter(Boolean)).toEqual([]);
+ } finally { state.snapshot=original; }
+});
 it('allows navigation and shows the selected ledger task before the amounts are available',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const original=state.snapshot;state.snapshot=undefined;

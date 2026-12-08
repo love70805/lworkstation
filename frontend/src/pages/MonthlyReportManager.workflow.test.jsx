@@ -7,9 +7,9 @@ import MonthlyProfitSummary from './MonthlyProfitSummary';
 import {monthlyProfitSummary} from '../domain/monthlyProfitSummary';
 import { ToastProvider } from '../components/UI';
 
-const mock=vi.hoisted(()=>({state:null,preview:vi.fn(),save:vi.fn(),read:vi.fn(),download:vi.fn()}));
+const mock=vi.hoisted(()=>({state:null,preview:vi.fn(),save:vi.fn(),read:vi.fn(),download:vi.fn(),history:vi.fn()}));
 vi.mock('dexie-react-hooks',()=>({useLiveQuery:()=>mock.state}));
-vi.mock('../data/repositories/profitReportRepository',()=>({readMonthlyReportState:vi.fn(),readProfitReportDownload:mock.read,previewMonthlySupplement:vi.fn(),adoptMonthlySupplement:vi.fn(),previewProfitReport:mock.preview,saveProfitReport:mock.save,createCurrentProfitReport:mock.save}));
+vi.mock('../data/repositories/profitReportRepository',()=>({readMonthlyReportState:vi.fn(),readProfitReportDownload:mock.read,setReportHistoryDeleted:mock.history,previewMonthlySupplement:vi.fn(),adoptMonthlySupplement:vi.fn(),previewProfitReport:mock.preview,saveProfitReport:mock.save,createCurrentProfitReport:mock.save}));
 vi.mock('../lib/profitReportWorkbook',()=>({downloadReportFile:mock.download}));
 const ledger={id:'L',workspaceId:'W',period:'2026-09',status:'cost_pending',warehouseRate:'0.7'};
 const scope={workspaceId:'W',ledgerId:'L',period:'2026-09'};
@@ -21,7 +21,7 @@ let root,container;
 const button=name=>[...document.querySelectorAll('button')].find(node=>node.textContent===name);
 async function mount(patch={},controls={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
- for(const name of ['preview','save','read','download'])mock[name].mockReset();
+ for(const name of ['preview','save','read','download','history'])mock[name].mockReset();
  mock.state={ledgerId:'L',workspaceId:'W',reportsLoaded:true,data:{ledger,stores:['甲'],dispatch,deduction,adoptedRows:[],reports:[],...patch}};
  mock.preview.mockResolvedValue({report:formal,fingerprint:'checked'});mock.save.mockResolvedValue(formal);mock.read.mockResolvedValue({report:formal,dispatchRows:[{ownerMarker:'张三'}]});
  container=document.createElement('div');document.body.append(container);root=createRoot(container);
@@ -62,6 +62,21 @@ it('downloads a verified archived original on demand while current exports remai
  expect(mock.read).toHaveBeenCalledWith('F');
  expect(mock.download).toHaveBeenCalledWith(formal,{useStoredFile:true});
  expect(mock.save).not.toHaveBeenCalled();
+});
+it('separates deleted exports, preserves their full amounts, and scopes delete and restore actions',async()=>{
+  const archived={...base,displayTotals:{profit:'12.3456789'}};
+  await mount({ledger:{...ledger,accountingMode:'weighted'},reports:[formal,archived],deletedReportIds:['B'],canManageHistory:true});
+  const history=[...container.querySelectorAll('details')].find(item=>item.querySelector('summary')?.textContent==='导出记录');
+  await act(async()=>{history.open=true;history.dispatchEvent(new Event('toggle'));});
+  expect(history.querySelector('summary').textContent).toBe('导出记录（1）');
+  const deleted=history.querySelector('.report-history-deleted');
+  expect(deleted.open).toBe(false);
+  expect(deleted.textContent).toContain('¥12.35');
+  expect(deleted.querySelector('[title="归档利润 ¥12.3456789"]')).toBeTruthy();
+  await act(async()=>button('删除').click());
+  expect(mock.history).toHaveBeenCalledWith({workspaceId:'W',ledgerId:'L',mode:'weighted',reportId:'F',deleted:true});
+  await act(async()=>{deleted.open=true;deleted.dispatchEvent(new Event('toggle'));button('恢复').click();});
+  expect(mock.history).toHaveBeenCalledWith({workspaceId:'W',ledgerId:'L',mode:'weighted',reportId:'B',deleted:false});
 });
 it('does not close a source editor when a prior report exists',async()=>{
  const onEdit=vi.fn();await mount({ledger:{...ledger,status:'locked',currentBaseReportId:'B'},reports:[base,formal]},{editor:'deduction',onEdit});
