@@ -1,5 +1,5 @@
 /* Product library */
-.product-collection-tools { margin:0 0 16px; padding:18px; }
+.product-collection-tools { margin:0 0 16px; padding:18px; scroll-margin-block-start:72px; }
 .product-archive-entry { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .product-archive-entry h2 { font-size:16px; margin:0; }
 .product-archive-entry p { margin:6px 0; color:var(--text-muted); font-size:13px; }

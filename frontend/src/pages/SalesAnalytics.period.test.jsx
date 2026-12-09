@@ -403,6 +403,8 @@ it('shows the complete imported span when all months are selected', async () => 
   await withHistory();
   await showAll();
   expect(byLabel('趋势月份').value).toBe('all');
+  expect(byLabel('趋势月份').closest('.sales-heading-controls')).toBe(byLabel('趋势周期').parentElement);
+  expect(container.querySelector('.sales-range-coverage').textContent).not.toContain('全部店铺');
   const totals = container.querySelector('.sales-month-totals').textContent;
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
   await change(byLabel('趋势周期'), 'monthly');

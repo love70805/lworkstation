@@ -42,6 +42,19 @@ control('release', { runnerId }); control('request_resume', { mode: 'catalog' })
 control('claim', { runnerId: 'RUNNER-2', resumeRequestId: task.resumeRequestId }); runnerId = 'RUNNER-2';
 assert.equal(seed(first).catalogSeedReceipt, 'D1');
 const persisted = structuredClone(records);
+// A historical task can be closed with an outstanding archive batch. Resume
+// metadata only, even when an older caller also sends its ordinary retry flag.
+const closed = structuredClone(records), closedTask = closed.find(item => item.taskId === task.taskId);
+Object.assign(closedTask, { status: 'completed', runMode: 'catalog', catalogMode: 'on_demand', runnerId: null });
+Object.assign(closedTask.batches[0], { catalogStatus: 'completed' });
+Object.assign(closedTask.batches[1], { catalogStatus: 'failed', status: 'incomplete' });
+const beforeRetry = structuredClone(closedTask.batches);
+const resume = mode => handleCollectionTaskRequest(closed, { method: 'POST', instanceId: 'I',
+  url: new URL('http://localhost/erp/v1/collection-tasks/' + task.taskId + '/control'),
+  payload: { workspaceId: 'W', requestId: 'R', action: 'request_resume', mode, retryFailed: true } });
+rejects(() => resume('cost'), 'ERP_TASK_STOPPED');
+assert.equal(resume('catalog').body.task.status, 'ready');
+assert.deepEqual(closedTask.batches, beforeRetry);
 assert.equal(recoverCollectionTasks(persisted, 'RESTART'), true);
 assert.equal(persisted.find(item => item.taskId === task.taskId).recoveryRequired, true);
 request.expectedSkus[0].platformSkc = 'CHANGED'; rejects(() => seed(first), 'ERP_TASK_SCOPE_CHANGED');

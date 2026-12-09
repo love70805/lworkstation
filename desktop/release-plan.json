@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/catalog-and-home-2-5-1",
+  "integrationBranch": "codex/catalog-scope-trend-controls-2-5-2",
   "requiredCommits": [
     {
-      "module": "release-2.5.0",
-      "commit": "c8de6d1d38a33cac5ea7702337c73e560fcbe6e4"
+      "module": "release-2.5.1",
+      "commit": "e27afccf82a2f48e7ef207be7c1438802c48e10c"
     }
   ]
 }

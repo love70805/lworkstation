@@ -25,6 +25,8 @@
 .sales-hover-summary i { margin-right: 5px; }
 .sales-analytics .sales-analytics-heading { margin-bottom: 12px; }
 .sales-analytics .sales-analytics-heading h2 { margin: 0; }
+.sales-heading-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; margin-inline-start: auto; max-width: 100%; }
+.sales-heading-controls .sales-period-switch { flex: none; }
 .sales-window-actions button:hover:not(:disabled) { color: var(--primary); }
 .sales-analytics :is(.sales-period-switch button, .sales-metric-choices button,.sales-month-open,.sales-month-column,.sales-store-legend button):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .sales-analytics-heading > span, .sales-range-fields label, .sales-range-coverage,

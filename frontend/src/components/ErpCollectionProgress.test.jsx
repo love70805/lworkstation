@@ -83,7 +83,7 @@ it('separates durable cost delivery, finished catalog checks and material comple
   const inboxes = [{ deliveryId: 'D1', envelope: { batch: { warehouseEvidence: { mappingFailures: [{ warehouseSku: 'WH-A' }] } } } }];
   const html = renderToStaticMarkup(<ErpCollectionProgress showCatalog task={{ status: 'partial', batches }} inboxes={inboxes} />);
   expect(html).toContain('已送达 2 / 3 个 SKC');
-  expect(html).toContain('已检查 2 / 3 个 SKC · 已确认齐全 1 个 SKC · 待核对范围 1 个 SKC');
+  expect(html).toContain('已检查 2 / 3 个 SKC · 档案已取回 1 个 SKC · 待补资料 2 个 SKC');
   expect(html).toContain('读取未完成，涉及 1 个 SKC'); expect(html).toContain('SKC：C'); expect(html).toContain('采购列表请求超时');
   expect(html).toContain('成本证据待补齐，涉及 1 个 SKC'); expect(html).toContain('平台 SKU 映射不完整 1 个仓库 SKU');
   expect(html).toContain('商品资料待核对，涉及 1 个 SKC'); expect(html).toContain('图片缺项 1');
@@ -215,5 +215,5 @@ it('shows only material progress on the product page, including missing material
   expect(html).toContain('图片缺失');
   expect(html).not.toContain('已采用');
   expect(html).not.toContain('成本回传 ·');
-  expect(html.match(/role="progressbar"/g)).toHaveLength(1);
+  expect(html).not.toContain('role="progressbar"');
 });

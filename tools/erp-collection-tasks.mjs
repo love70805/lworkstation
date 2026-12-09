@@ -270,8 +270,10 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
       const request = requestFor(records, task.requestId);
       if (payload.requestId && payload.requestId !== task.requestId || collectionScopeHash(request) !== task.scopeHash
         || payload.filters && hash(payload.filters) !== hash(task.filters)) fail('ERP_TASK_SCOPE_CHANGED', '任务月份、店铺、SKU/SKC 或导入版本已变化，请从当前账本重新准备采集。');
-      const refreshCompletedCatalog = task.status === 'completed' && action === 'request_resume' && payload.mode === 'catalog' && payload.refreshCatalog === true;
-      if (['stopped', 'completed', 'invalidated'].includes(task.status) && !refreshCompletedCatalog) fail('ERP_TASK_STOPPED', '任务已结束，请从当前账本准备新任务。');
+      const reopenCatalog = task.status === 'completed' && action === 'request_resume' && payload.mode === 'catalog'
+        && task.batches.length > 0 && task.batches.every(batch => batch.deliveryId)
+        && (payload.refreshCatalog === true || task.batches.some(batch => batch.catalogStatus !== 'completed'));
+      if (['stopped', 'completed', 'invalidated'].includes(task.status) && !reopenCatalog) fail('ERP_TASK_STOPPED', '任务已结束，请从当前账本准备新任务。');
       if (action === 'reconnect') {
         if (task.executionProtocol !== 2 || task.executionTarget !== 'desktop' || task.status !== 'ready' || task.runnerId
           || !payload.resumeRequestId || payload.resumeRequestId !== task.resumeRequestId) fail('ERP_TASK_HANDOFF_CHANGED', '任务接收状态已变化，请读取最新状态。');
@@ -293,11 +295,13 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
           || payload.refreshCatalog != null && (typeof payload.refreshCatalog !== 'boolean' || mode !== 'catalog')) fail('ERP_TASK_MODE_INVALID', '任务继续方式无效。', 400);
         if (mode === 'catalog' && task.batches.some(batch => !batch.deliveryId)) fail('ERP_TASK_COST_FIRST', '请先完成成本采集，再按需补齐商品资料。');
         if (mode === 'catalog' && task.catalogMode === 'after_costs' && task.batches.some(batch => batch.status !== 'delivered')) fail('ERP_TASK_COST_FIRST', '成本证据尚未完整，请先重试失败批次。');
-        if (!refreshCompletedCatalog && (task.runnerId && Date.parse(task.runnerLeaseExpiresAt) > now && task.status !== 'paused'
+        if (!reopenCatalog && (task.runnerId && Date.parse(task.runnerLeaseExpiresAt) > now && task.status !== 'paused'
           || task.status === 'ready' && task.runMode === mode && !payload.retryFailed
             && (!payload.catalogMode || payload.catalogMode === task.catalogMode))) return { status: 200, body: { task: refresh(task), idempotent: true } };
         if (payload.deliveryOnly) task.deliveryOnly = true; else delete task.deliveryOnly;
-        for (const batch of task.batches) if (batch.status === 'running' || !task.deliveryOnly && payload.retryFailed && ['failed', 'incomplete'].includes(batch.status)) resetAttempt(batch);
+        if (mode === 'cost') for (const batch of task.batches) {
+          if (batch.status === 'running' || !task.deliveryOnly && payload.retryFailed && ['failed', 'incomplete'].includes(batch.status)) resetAttempt(batch);
+        }
         if (payload.refreshCatalog) for (const batch of task.batches) {
           delete batch.catalogStatus; delete batch.catalogError; delete batch.catalogUpdatedAt;
         }

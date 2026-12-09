@@ -292,6 +292,8 @@ function ProductEditor() {
       setDraft(current => {
         const incoming = snapshot.draft;
         const next = { ...current, automaticSalesTag: incoming.automaticSalesTag };
+        if (current.catalogOrigin === 'ledger_import' && current.productStatus === 'pending_review'
+          && !current.fieldEdits?.productStatus && !current.statusEdited && incoming.productStatus === 'on_sale') next.productStatus = 'on_sale';
         for (const field of ["name", "imageUrl", "store", "supplierName", "sourceUrl"]) {
           if (!current.fieldEdits?.[field] && !current[field] && incoming[field]) next[field] = incoming[field];
         }

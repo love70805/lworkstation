@@ -4,6 +4,9 @@ import { db, DEFAULT_WORKSPACE_ID, previewSalesImports, saveSalesImports, create
 import { validateSalesRows } from '../lib/salesImport';
 import { buildSyncRecoveryPayload, replaySyncRecoveryPayload } from '../domain/syncRecovery';
 import { createImportStage, appendImportStage, sealImportStage, clearImportStages } from '../lib/salesImportStage';
+import { bulkUpdateProductCatalogSalesStatus, getProductEditorSnapshot, getSelectionReferenceSnapshot, listProductCatalogRecords } from './repositories/selectionRepository';
+import { buildSelectionReferenceRows } from '../lib/selectionReferences';
+import { hasPositiveCatalogSale, ledgerListingDefaultCandidates } from '../domain/ledgerCatalogDraft';
 
 const mapping = { platformSku: 'SKU', platformSkc: 'SKC', supplierNumber: '货号', attribute: '属性', quantity: '数量', amount: '金额' };
 function item(raw, fileHash = 'one') {
@@ -31,6 +34,7 @@ it('atomically creates one basic draft per SKC and global SKU, without inventing
   const snapshot = await state();
   expect(snapshot.products).toHaveLength(2);
   expect(snapshot.products.every(product => product.name === '未命名商品' && product.status === 'draft' && product.currency === 'CNY')).toBe(true);
+  expect(snapshot.products.map(product => product.productStatus)).toEqual(['on_sale', 'on_sale']);
   expect(snapshot.skus.map(sku => sku.platformSku).sort()).toEqual(['001', '002', '003']);
   expect(snapshot.skus.every(sku => sku.salePrice === null && sku.warehouseSku === '')).toBe(true);
   expect(await db.erpCostRows.count()).toBe(0);
@@ -59,6 +63,56 @@ it('is idempotent, and extends an existing draft without removing previously imp
   expect(await db.products.count()).toBe(1);
   expect((await db.products.toArray())[0].skuCount).toBe(2);
   expect(await db.platformSkus.count()).toBe(2);
+});
+
+it('requires a positive sale on at least one identified branch of the same product', async () => {
+  const returned = (sku, skc) => ({ ...row(sku, skc), 数量: -2, 金额: -30 });
+  await commit(item([returned('return', '混合'), row('sell', '混合'), returned('refunded', '仅退货')]));
+  const products = await db.products.toArray();
+  expect(products.find(product => product.platformSkc === '混合').productStatus).toBe('on_sale');
+  expect(products.find(product => product.platformSkc === '仅退货').productStatus).toBe('pending_review');
+});
+
+it('keeps a pending legacy status when only zero, return, wrong-store or conflicting evidence is available', () => {
+  const product = { id: 'P', platformSkc: 'A', store: '甲店', productStatus: 'pending_review', attributes: { catalogOrigin: 'ledger_import' } };
+  const sku = { productId: 'P', platformSku: 'S', platformSkc: 'A' };
+  const sale = { platformSku: 'S', platformSkc: 'A', store: '甲店', hasLedgerSale: true };
+  expect(hasPositiveCatalogSale({ ...sale, quantityExact: '0' })).toBe(false);
+  expect(hasPositiveCatalogSale({ ...sale, quantity: 1, movementType: '退货' })).toBe(false);
+  expect(hasPositiveCatalogSale({ ...sale, quantity: 1 }, '乙店')).toBe(false);
+  for (const identities of [[{ ...sale, store: '乙店' }], [sale, { ...sale, platformSkc: 'B' }],
+    [{ ...sale, hasLedgerSale: false }, { ...sale, platformSkc: '' }]]) {
+    expect([...ledgerListingDefaultCandidates([product], [sku], identities)]).toEqual([]);
+  }
+  expect([...ledgerListingDefaultCandidates([product], [{ ...sku, platformSkc: 'B' }], [sale])]).toEqual([]);
+});
+
+it('uses sold ledger branches to display older automatic defaults and keeps explicit choices across reads', async () => {
+  const skuRows = ['sold', 'manual', 'legacy', 'returned', 'deduction', 'withdrawn'].map(id => row(id, '父' + id));
+  await commit(item(skuRows));
+  const products = await db.products.toArray();
+  const bySku = new Map(products.map(product => [product.platformSkc.slice(1), product]));
+  for (const product of products) await db.products.update(product.id, { productStatus: 'pending_review' });
+  await db.products.update(bySku.get('withdrawn').id, { productStatus: 'off_sale' });
+  await db.salesRows.where('platformSku').equals('returned').modify({ quantity: -2, quantityExact: '-2' });
+  await db.salesRows.where('platformSku').equals('deduction').modify({ isDeduction: true });
+  await bulkUpdateProductCatalogSalesStatus({ productIds: [bySku.get('manual').id], salesStatus: 'pending_review' });
+  await db.auditEvents.add({ workspaceId: DEFAULT_WORKSPACE_ID, objectType: 'product', objectId: bySku.get('legacy').id, action: 'product_sales_status_bulk_updated' });
+  for (const compact of [false, true]) {
+    const rows = buildSelectionReferenceRows(await getSelectionReferenceSnapshot({ compact }));
+    expect(rows.find(row => row.platformSku === 'sold').userStatus).toBe('on_sale');
+    for (const id of ['manual', 'legacy', 'returned', 'deduction']) expect(rows.find(row => row.platformSku === id).userStatus).toBe('pending_review');
+    expect(rows.find(row => row.platformSku === 'withdrawn').userStatus).toBe('off_sale');
+  }
+  const listed = await listProductCatalogRecords();
+  for (const id of ['sold', 'manual', 'withdrawn']) {
+    const product = bySku.get(id);
+    const expected = id === 'sold' ? 'on_sale' : id === 'manual' ? 'pending_review' : 'off_sale';
+    expect(listed.find(row => row.id === product.id).productStatus).toBe(expected);
+    expect((await getProductEditorSnapshot({ productId: product.id })).draft.productStatus).toBe(expected);
+  }
+  expect((await db.products.get(bySku.get('sold').id)).productStatus).toBe('pending_review');
+  expect((await db.products.get(bySku.get('manual').id)).attributes.fieldEdits.productStatus).toBe(true);
 });
 
 it('preserves manual catalog fields, selling prices and status while linking owned SKUs', async () => {
