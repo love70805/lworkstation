@@ -97,6 +97,7 @@ const workspaceRecovery = createWorkspaceRecovery({
 });
 let lastWorkspaceUrl = DEV_URL || 'shopeers://workstation/';
 let inboxService;
+let inboxStartup = null;
 const inboxCapability = crypto.randomBytes(32).toString("base64url");
 const workspaceContextCoordinator = createWorkspaceContextCoordinator();
 let activeWorkspaceContext = null;
@@ -1350,7 +1351,7 @@ async function createWindow() {
       sandbox: true,
     },
   });
-  await mainWindow.loadFile(path.join(__dirname, "shell.html"), { query: { appearance: shellAppearance } });
+  const shellReady = mainWindow.loadFile(path.join(__dirname, "shell.html"), { query: { appearance: shellAppearance } });
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     diagnostics.record('render-process-gone', { page: 'shell', reason: details.reason, exitCode: details.exitCode });
   });
@@ -1373,8 +1374,6 @@ async function createWindow() {
     mainWindow = null;
   });
   startup.start();
-  if (!hiddenSmoke) mainWindow.show();
-  desktopInstance.windowReady(hiddenSmoke ? null : mainWindow);
   const inboxScript = app.isPackaged
     ? path.join(process.resourcesPath, "runtime", "erp-inbox-server.mjs")
     : projectPath("tools", "erp-inbox-server.mjs");
@@ -1399,10 +1398,17 @@ async function createWindow() {
       }
     },
   });
-  await inboxService.start();
-  if (desktopLifecycle?.getState().quitting || !mainWindow || mainWindow.isDestroyed()) return;
+  // Local navigation and the shell do not depend on the ERP port probe or child startup.
+  inboxStartup = inboxService.start().finally(() => { inboxStartup = null; });
   createWorkspaceView(workspaceUrl);
-  resizeViews();
+  await Promise.all([inboxStartup, shellReady.then(() => {
+    if (desktopLifecycle.getState().quitting || !mainWindow || mainWindow.isDestroyed()) return;
+    if (!hiddenSmoke) mainWindow.show();
+    desktopInstance.windowReady(hiddenSmoke ? null : mainWindow);
+    resizeViews();
+    publishState();
+  })]);
+  if (desktopLifecycle.getState().quitting || !mainWindow || mainWindow.isDestroyed()) return;
   configureAutoUpdater();
   if (updateSmokeReportPath) {
     await writeUpdateSmokeReport();
@@ -1435,6 +1441,7 @@ ipcMain.on('workspace:probe-result', (event, payload) => {
 });
 const trustedWorkspaceFrame = event => event.sender === views.get('workspace')?.webContents && event.senderFrame === event.sender.mainFrame;
 ipcMain.handle('workspace:start-erp-collection', async (event,input) => {
+  if (inboxStartup) await inboxStartup;
   if (!trustedWorkspaceFrame(event)) return { ok: false, error: '仅允许工作台发起采集。' };
   try { return { ok: true, ...await workspaceErpCollector.start(input) }; }
   catch (error) { return { ok: false, error: error.message, code: error.code }; }
@@ -1447,7 +1454,9 @@ ipcMain.handle('workspace:open-erp-login', async event => {
   return { ok: true };
 });
 ipcMain.handle("desktop:request-inbox", async (event, input) => {
-  if (event.sender !== views.get("workspace")?.webContents) {
+  // Validate the current sender and committed workspace after any startup wait.
+  if (inboxStartup) await inboxStartup;
+  if (!trustedWorkspaceFrame(event)) {
     return { status: 403, body: { error: "UNTRUSTED_INBOX_SENDER", message: "仅允许工作站页面访问本机收件接口。" } };
   }
   let request;
