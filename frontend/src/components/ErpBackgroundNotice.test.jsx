@@ -25,7 +25,7 @@ it('shows the actual background stage and links to that task instead of the curr
   const html = renderToStaticMarkup(<MemoryRouter><ErpBackgroundNoticeContent tasks={[task]} /></MemoryRouter>);
   expect(html).toContain('正在后台获取商品档案');
   expect(html).toContain('2026-09 · 商品资料已检查 0 / 1 个 SKC');
-  expect(html).toContain('/products?collection=1');
+  expect(html).toContain('/products?collection=1&amp;task=T');
   expect(html).not.toContain('继续补充资料');
 });
 

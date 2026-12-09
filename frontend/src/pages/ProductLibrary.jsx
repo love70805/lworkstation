@@ -157,7 +157,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   }, [routeNavigate, workspaceId, view]);
   const catalogRowProps = useCallback(row => ({ onClick: () => navigate(`/products/edit?product=${encodeURIComponent(row.id)}`), tabIndex: 0,
     onKeyDown: event => event.target === event.currentTarget && event.key === "Enter" && navigate(`/products/edit?product=${encodeURIComponent(row.id)}`) }), [navigate]);
-  const [, setSearchParams] = useSearchParams();
+  const [params, setSearchParams] = useSearchParams();
   const { notify } = useToast();
   const initialFilters = useMemo(() => savedView?.filters ?? readProductFilters(workspaceId, view), [savedView, workspaceId, view]);
   const [query, setQuery] = useState(savedView?.query ?? "");
@@ -699,7 +699,12 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
         ) : null}
       />
 
-      <ProductCollectionTools workspaceId={workspaceId} />
+      <ProductCollectionTools workspaceId={workspaceId} requestedTask={params.get('collection') === '1' ? params.get('task') ?? '' : ''}
+        focusCollection={params.get('collection') === '1'} onSelectTask={id => setSearchParams(previous => {
+          const next = new URLSearchParams(previous);
+          next.set('collection', '1'); next.set('task', id);
+          return next;
+        }, { replace: true, preventScrollReset: true })} />
       <div className="section-tabs product-view-tabs" role="tablist" aria-label="商品管理视图">
         <button role="tab" aria-selected={view === "official"} className={view === "official" ? "active" : ""} onClick={() => changeView("official")}><CheckCircle2 size={17} /><span>选品商品库</span><small>{catalogState.status === "ready" ? catalogProducts.length : catalogState.status === "loading" ? headers?.length ?? "—" : "—"}</small></button>
         <button role="tab" aria-selected={view === "reference"} className={view === "reference" ? "active" : ""} onClick={() => changeView("reference")}><BarChart3 size={17} /><span>预存区</span><small>{referenceRead.status === "ready" && catalogState.status === "ready" ? pendingGroupCount : "—"}</small></button>

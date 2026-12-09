@@ -1,6 +1,6 @@
 // Positional tuples remove repeated property names and inherited scope fields
 // from the disposable cache. This is lossless; business rows remain untouched.
-const identityFields = ['platformSku', 'platformSkc', 'attribute', 'store', 'supplierNumber', 'sourceSheet', 'sourceRow', 'sourceOrder', 'sourceCount', 'batchId'];
+const identityFields = ['platformSku', 'platformSkc', 'attribute', 'store', 'supplierNumber', 'sourceSheet', 'sourceRow', 'sourceOrder', 'sourceCount', 'batchId', 'hasLedgerSale'];
 const coverFields = ['id', 'batchId', 'platformSkc', 'platformSku', 'store', 'sourceSheet', 'sourceRow', 'quantityExact', 'selectionFactId'];
 const labelFields = ['store', 'platformSkc', 'platformSku', 'sourceAddedDate', 'isDeduction', 'quantityExact', 'sourceCount'];
 const sourceFields = ['batchId', 'sourceSheet', 'sourceRow', 'sourceAddedAt', 'sourceTimePrecision', 'sourceCount'];

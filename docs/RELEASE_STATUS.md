@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.2 稳定版
+
+台账自动建档按实际销量判断默认上架状态。商品档案可按任务定位并继续补采，首页趋势月份和周期集中在标题栏。[2.5.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.2)
+
 ## 2.5.1 稳定版
 
 首页恢复彩色指标图标和商品占比圆盘。商品档案主图完整居中，多规格 ERP 名称可识别共同商品名。[2.5.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.1)

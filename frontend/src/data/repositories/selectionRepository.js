@@ -1,5 +1,6 @@
 import { projectProductArchiveRows } from '../../domain/productArchive';
 import { selectionSaleFields } from '../../domain/ledgerPageSales';
+import { hasPositiveCatalogSale, ledgerListingDefaultCandidates } from '../../domain/ledgerCatalogDraft';
 import { readPageSaleChunks } from './ledgerPageSalesRepository';
 import {
   assertUniquePlatformSkus,
@@ -726,7 +727,8 @@ async function productEditorErpPrefill({ draft, productId }) {
   const context = await getActiveMemberContext();
   const [snapshot, ownership] = await Promise.all([getSelectionReferenceSnapshot({ compact: true, platformSkc: draft.platformSkc, platformSkus: draft.variants.map(row => row.platformSku) }), db.platformSkus.where("workspaceId").equals(context.workspaceId).toArray()]);
   const rows = buildSelectionReferenceRows(snapshot);
-  const projection = prefillErpProductDraft({ draft, productId, rows, ownership });
+  const effectiveDraft = snapshot.ledgerListedProductIds?.includes(productId) ? { ...draft, productStatus: 'on_sale' } : draft;
+  const projection = prefillErpProductDraft({ draft: effectiveDraft, productId, rows, ownership });
   const related = rows.filter(row => row.platformSkc && draft.platformSkc && canonicalPlatformSkc(row.platformSkc) === canonicalPlatformSkc(draft.platformSkc));
   projection.draft.automaticSalesTag = related.find(row => row.automaticSalesTag)?.automaticSalesTag ?? null;
   const coverage = selectCurrentErpCatalogCoverage(snapshot.catalogCoverage?.filter(item => item.platformSkcs?.some(value => canonicalPlatformSkc(value) === canonicalPlatformSkc(draft.platformSkc))));
@@ -786,6 +788,7 @@ export async function listProductCatalogRecords({ includeDrafts = true, onProduc
   });
   if (snapshot.workspaceId !== context.workspaceId) throw new Error('工作区已变化，请重新读取商品档案。');
   const projectedReferences = buildSelectionReferenceRows(snapshot);
+  const ledgerListed = new Set(snapshot.ledgerListedProductIds);
   const projectedReferenceBySku = new Map(projectedReferences.map(row => [row.canonicalPlatformSku, row]));
   const automaticTagBySkc = new Map(projectedReferences.filter(row => row.platformSkc && row.automaticSalesTag).map(row => [canonicalPlatformSkc(row.platformSkc), row.automaticSalesTag]));
   const latestManualCostBySku = new Map();
@@ -867,7 +870,7 @@ export async function listProductCatalogRecords({ includeDrafts = true, onProduc
       const highestReferenceCost = referenceCosts.length > 0 ? Math.max(...referenceCosts) : null;
       return {
         ...product,
-        productStatus: resolveProductStatus(product, statusDefinitions).statusId,
+        productStatus: ledgerListed.has(product.id) ? 'on_sale' : resolveProductStatus(product, statusDefinitions).statusId,
         legacyStatusConflict: resolveProductStatus(product, statusDefinitions).legacyConflict,
         automaticSalesTag: product.platformSkc ? automaticTagBySkc.get(canonicalPlatformSkc(product.platformSkc)) ?? null : null,
         image: product.imageUrl ?? product.image ?? null,
@@ -1144,7 +1147,8 @@ export async function bulkUpdateProductCatalogSalesStatus({ productIds, salesSta
 
     const events = [];
     for (const product of products) {
-      const savedProduct = { ...product, productStatus: statusDefinition.id, updatedAt };
+      const savedProduct = { ...product, productStatus: statusDefinition.id, updatedAt,
+        attributes: { ...product.attributes, fieldEdits: { ...product.attributes?.fieldEdits, productStatus: true } } };
       updatedProducts.push(savedProduct);
       events.push({
         workspaceId: product.workspaceId,
@@ -1222,7 +1226,7 @@ export async function ensureLedgerCatalogDrafts({ workspaceId, ledgerId, period,
       product = {
         id: makeId('PROD'), workspaceId, platformSkc: row.platformSkc,
         canonicalPlatformSkc: row.canonicalPlatformSkc, store: row.store,
-        name: '未命名商品', status: 'draft', productStatus: 'pending_review',
+        name: '未命名商品', status: 'draft', productStatus: row.hasLedgerSale ? 'on_sale' : 'pending_review',
         ownerId: context.memberId, visibility: context.canSeeAllSelection ? 'workspace' : 'private',
         currency: 'CNY', skuCount: 0, referenceCost: null,
         attributes: { catalogOrigin: 'ledger_import', ledgerImport: { ledgerId, period, batchIds: row.batchIds } },
@@ -1232,6 +1236,7 @@ export async function ensureLedgerCatalogDrafts({ workspaceId, ledgerId, period,
       result.createdProductCount += 1;
       changed.set(product.id, { product, created: true });
     } else if (!changed.has(product.id)) changed.set(product.id, { product, created: false });
+    if (changed.get(product.id).created && row.hasLedgerSale) product.productStatus = 'on_sale';
     const sku = {
       id: makeId('SKU'), workspaceId, productId: product.id,
       platformSku: row.platformSku, canonicalPlatformSku: row.canonicalPlatformSku,
@@ -1351,6 +1356,10 @@ export async function saveProductCatalogRecord({
       const currentContext = await getActiveMemberContext();
       if (currentContext.workspaceId !== workspaceId || currentContext.memberId !== memberContext.memberId || currentContext.role !== memberContext.role) throw new Error("工作区或成员已变化，请返回列表重新打开商品。");
       const existingProduct = await db.products.get(resolvedProductId);
+      if (existingProduct?.attributes?.catalogOrigin === 'ledger_import' && existingProduct.attributes.fieldEdits?.productStatus
+        && !normalizedDraft.statusEdited && !normalizedDraft.fieldEdits?.productStatus) {
+        normalizedDraft.productStatus = existingProduct.productStatus;
+      }
       if (productId && !existingProduct) throw new Error("找不到对应的商品档案。");
       const capture = captureId ? await db.captures.get(captureId) : null;
       if (captureId && !capture) throw new Error("找不到对应的采集记录。");
@@ -1688,7 +1697,9 @@ export async function getSelectionPrestorageSnapshot({ store = "all", productIds
   fullOwnership.forEach(row => { const key = row.canonicalPlatformSku ?? canonicalPlatformSku(row.platformSku); ownerCounts.set(key, (ownerCounts.get(key) ?? 0) + 1); });
   allWorkspaceProducts.filter(product => product.platformSkc).forEach(product => { const key = canonicalPlatformSkc(product.platformSkc); parentCounts.set(key, (parentCounts.get(key) ?? 0) + 1); });
   const targetIds = productIds ? new Set(productIds) : null;
+  const ledgerListed = new Set(snapshot.ledgerListedProductIds);
   const products = visibleProducts.filter(product => isPrestorageProduct(product) && (!targetIds || targetIds.has(product.id))).map(product => {
+    if (ledgerListed.has(product.id)) product = { ...product, productStatus: 'on_sale' };
     const skuRows = byProduct.get(product.id) ?? [];
     const draft = storedProductEditorDraft({ product, skuRows, storedOffers: offersByProduct.get(product.id) ?? [], statusDefinitions });
     const related = [...new Map([...(product.platformSkc ? bySkc.get(canonicalPlatformSkc(product.platformSkc)) ?? [] : []), ...skuRows.map(sku => bySku.get(sku.canonicalPlatformSku ?? canonicalPlatformSku(sku.platformSku))).filter(Boolean)].map(row => [row.canonicalPlatformSku, row])).values()];
@@ -1877,7 +1888,16 @@ export async function getSelectionReferenceSnapshot(options = {}) {
     platformSku: row.platformSku ?? row.sku, platformSkc: row.platformSkc, attribute: row.attribute,
     ledgerId: row.ledgerId, period: ledgerById.get(row.ledgerId).period, batchId: row.batchId,
     store: row.store, supplierNumber: row.supplierNumber, sourceSheet: row.sourceSheet, sourceRow: row.sourceRow,
+    hasLedgerSale: hasPositiveCatalogSale(row, batchById.get(row.batchId).store ?? ''),
   }));
+  const ledgerListed = ledgerListingDefaultCandidates(visibleProducts, platformSkus.filter(workspaceMatch), ledgerIdentityRows);
+  if (ledgerListed.size) {
+    // Older bulk status choices have an audit entry but no field-level edit marker.
+    await db.auditEvents.where('objectId').anyOf([...ledgerListed]).each(event => {
+      if (event.workspaceId === context.workspaceId && event.objectType === 'product'
+        && event.action === 'product_sales_status_bulk_updated') ledgerListed.delete(event.objectId);
+    });
+  }
   const catalogEnvelopes = [
     ...[...publishedCatalogBatches.values()].map(batch => ({ envelope: { workspaceId: batch.workspaceId, ledgerId: batch.ledgerId, query: { unit: "platform_skc", platformSkcs: catalogScope(batch) }, rows: (batch.sourceContract.catalogRows ?? []).filter(row => catalogRowMatches(row, batch)), warehouseEvidence: batch.sourceContract.warehouseEvidence ?? [] }, batchId: batch.id, publishedAt: batch.publishedAt, period: ledgerById.get(batch.ledgerId)?.period, coverage: batch.sourceContract.catalogCoverage })),
     ...independentCatalogRecords.map(record => ({ envelope: record.catalog, batchId: record.catalog.batchId, publishedAt: record.receivedAt, period: record.catalog.ledgerPeriod, coverage: record.catalog.coverage })),
@@ -1911,7 +1931,8 @@ export async function getSelectionReferenceSnapshot(options = {}) {
     importBatches: [...batchById.values()],
     ledgers: [...ledgerById.values()],
     platformSkus: platformSkus.filter((sku) => workspaceMatch(sku) && (!sku.productId || visibleProductIds.has(sku.productId))),
-    products: visibleProducts,
+    products: visibleProducts.map(product => ledgerListed.has(product.id) ? { ...product, productStatus: 'on_sale' } : product),
+    ledgerListedProductIds: [...ledgerListed],
     supplierOffers: supplierOffers.filter((offer) => activeSupplierOffer(offer) && workspaceMatch(offer) && (!offer.productId || visibleProductIds.has(offer.productId))),
     catalogManualCosts: catalogManualCosts.filter((item) => workspaceMatch(item) && (!item.productId || visibleProductIds.has(item.productId))),
     // Keep financial history intact. Its catalog projection must observe the
@@ -2001,7 +2022,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
         if (factsRevision) assertSourceRevision(factsRevision, salesFactsRevision);
         return facts;
       };
-      return observable && factsRevision ? cachedDerived({ scope: [context.workspaceId, ledger.id, ledger.period], formula: "selection-ledger-facts@5-sales-inputs", revision: factsRevision, revisionReader: salesFactsRevision, boundedMemory: true, compute: computeFacts }) : computeFacts();
+      return observable && factsRevision ? cachedDerived({ scope: [context.workspaceId, ledger.id, ledger.period], formula: "selection-ledger-facts@6-listing-default", revision: factsRevision, revisionReader: salesFactsRevision, boundedMemory: true, compute: computeFacts }) : computeFacts();
     }
     // Cost rows are projected in bounded chunks while the sales worker builds
     // monthly facts. Keep sales reads sequential across ledgers.
@@ -2020,13 +2041,13 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
     assertSourceRevision(revision, selectionReferenceRevision);
     if (snapshot.workspaceId !== context.workspaceId) throw new Error("工作区已变化，请重新读取商品资料。");
     const rows = await runDerivedComputation("selection", { ...snapshot, store }, { signal });
-    return { workspaceId: context.workspaceId, dataVersion: revision, catalogCoverage: snapshot.catalogCoverage, computedReferenceRows: rows };
+    return { workspaceId: context.workspaceId, dataVersion: revision, catalogCoverage: snapshot.catalogCoverage, ledgerListedProductIds: snapshot.ledgerListedProductIds, computedReferenceRows: rows };
   };
   const scope = [context.workspaceId, context.memberId, context.role, context.canSeeAllSelection, store];
   const key = observable && revision && JSON.stringify([scope, revision]);
   const displayed = key && lastSelectionRead?.key === key ? lastSelectionRead.snapshot.deref() : null;
   const result = displayed || (observable ? await cachedDerived({
-    scope, formula: "selection-reference@8-ledger-prices", revision, revisionReader:selectionReferenceRevision, compute,
+    scope, formula: "selection-reference@9-listing-default", revision, revisionReader:selectionReferenceRevision, compute,
   }) : await compute());
   assertSourceRevision(revision, selectionReferenceRevision);
   if (key && !displayed && typeof WeakRef !== 'undefined') {

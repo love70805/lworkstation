@@ -10,7 +10,7 @@ vi.mock('../lib/erpInboxTransport', () => ({ controlErpCollectionTask: mocks.con
 vi.mock('../data/repositories/erpCatalogRepository', () => ({ prepareProductArchiveCollection: mocks.prepare }));
 let root, host, runtime;
 const button = name => [...host.querySelectorAll('button')].find(node => node.textContent === name);
-const render = () => act(async () => root.render(<ToastProvider><ProductCollectionTools workspaceId="W" /></ToastProvider>));
+const render = (props = {}) => act(async () => root.render(<ToastProvider><ProductCollectionTools workspaceId="W" {...props} /></ToastProvider>));
 const task = () => ({ taskId:'T', requestId:'R', ledgerId:'L', workspaceId:'W', status:'cost_complete', ledgerPeriod:'2026-10', catalogMode:'on_demand', batches:[{platformSkcs:['A'], status:'delivered', deliveryId:'D'}] });
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true; mocks.tasks=[]; mocks.control.mockReset(); mocks.prepare.mockReset();
@@ -44,4 +44,23 @@ it('does not launch an unregistered scope and shows a retryable error', async ()
   await act(async()=>button('一键获取商品档案').click());
   expect(mocks.control).not.toHaveBeenCalled(); expect(runtime.startErpCollection).not.toHaveBeenCalled();
   expect(host.textContent).toContain('范围已变化'); expect(button('一键获取商品档案').disabled).toBe(false);
+});
+
+it('opens the outstanding task across months, deduplicates its scope, and retries only its unfinished batches', async () => {
+  const old = { ...task(), status: 'partial', runMode: 'catalog', expectedSkus: [{platformSku:'s1',platformSkc:'A'}, {platformSku:'S1',platformSkc:'a'}, {platformSku:'S2',platformSkc:'B'}],
+    batches: [{...task().batches[0], batchId:'B1', catalogStatus:'completed'}, {batchId:'B2', platformSkcs:['B'],deliveryId:'D2',status:'incomplete',catalogStatus:'failed'}] };
+  const small = {...task(), taskId:'T2', requestId:'R2', ledgerPeriod:'2026-11', status:'partial', runMode:'catalog', batches:[{...task().batches[0],status:'incomplete',catalogStatus:'completed'}]};
+  mocks.tasks=[small,old]; await render();
+  expect(host.querySelector('select').value).toBe('T');
+  expect(host.querySelector('option[value="T"]').textContent).toContain('2 个 SKC · 2 个 SKU · 待补采');
+  await act(async()=>button('继续获取商品档案').click());
+  expect(mocks.control).toHaveBeenCalledWith('T',expect.objectContaining({requestId:'R',refreshCatalog:false}));
+  await render({requestedTask:'T2'});
+  expect(host.querySelector('select').value).toBe('T2');
+  expect(host.textContent).toContain('商品资料检查已结束');
+  expect(host.textContent).not.toContain('商品档案仍有缺项');
+  await render({requestedTask:'removed'});
+  expect(button('一键获取商品档案').disabled).toBe(true);
+  expect(host.textContent).toContain('原采集任务已停止或范围已失效');
+  expect(mocks.control).toHaveBeenCalledTimes(1);
 });

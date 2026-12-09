@@ -7,6 +7,25 @@ export function hasPendingErpCatalog(task) {
   return (task?.batches ?? []).some(batch => batch.deliveryId && batch.catalogStatus !== 'completed');
 }
 
+const scopeKey = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
+export function catalogTaskScope(task) {
+  const states = new Map();
+  for (const batch of task?.batches ?? []) for (const value of batch.platformSkcs ?? []) {
+    const skc = scopeKey(value);
+    if (!skc) continue;
+    if (!states.has(skc)) states.set(skc, new Set());
+    states.get(skc).add(batch.catalogStatus || 'pending');
+  }
+  const skus = new Set((task?.expectedSkus ?? task?.requestSnapshot?.expectedSkus ?? [])
+    .filter(row => !row.platformSkc || states.has(scopeKey(row.platformSkc))).map(row => scopeKey(row.platformSku)).filter(Boolean));
+  let checked = 0, complete = 0;
+  for (const statuses of states.values()) {
+    if ([...statuses].every(status => ['completed', 'failed'].includes(status))) checked++;
+    if (statuses.size === 1 && statuses.has('completed')) complete++;
+  }
+  return { total: states.size, skuCount: skus.size, checked, complete, remaining: states.size - complete };
+}
+
 export const ERP_COST_ROUND_ENDED = '本轮成本采集已结束';
 
 // Callers supply receipts from the current ledger. A registered request or an
@@ -49,7 +68,9 @@ export function erpCostCollectionTiming(task) {
 }
 
 export function isActiveErpCollection(task) {
-  if (!task || ['stopped', 'completed', 'invalidated'].includes(task.status)) return false;
+  if (!task || ['stopped', 'invalidated'].includes(task.status)) return false;
+  if (task.runMode === 'catalog' && task.batches?.length && task.batches.every(batch => batch.deliveryId && batch.catalogStatus === 'completed')) return false;
+  if (task.status === 'completed') return task.runMode === 'catalog' && hasPendingErpCatalog(task);
   if (task.catalogMode === 'on_demand' && task.runMode !== 'catalog'
     && (erpCostCollectionTiming(task).completed || hasFinishedCostAttemptWithIssues(task))) return false;
   if (task.status === 'cost_complete' && task.catalogMode === 'on_demand' && !task.runnerId) return false;
@@ -71,6 +92,8 @@ export function currentLedgerCollectionTask(tasks) {
 export function erpCollectionPresentation(task) {
   const batches = task?.batches ?? [];
   const catalogPending = hasPendingErpCatalog(task);
+  const catalogAttempt = task?.runMode === 'catalog' || task?.catalogMode !== 'on_demand'
+    && task?.phase === 'catalog' && batches.some(batch => batch.catalogStatus === 'failed');
   const costDelivered = batches.length > 0 && batches.every(batch => batch.deliveryId);
   // A retained executor lease is not another cost read after durable delivery.
   const costOnlyDelivered = costDelivered && task?.catalogMode === 'on_demand' && task.runMode !== 'catalog';
@@ -127,7 +150,7 @@ export function erpCollectionPresentation(task) {
     description = task.executionTarget === 'desktop'
       ? '工作台正在等待后台 ERP 确认接收；请保持 ERP 已登录。若连接未确认，可使用重新连接 ERP 接续原任务。'
       : '无需重复点击。请保持 ERP 采购管理页已打开且已登录；连接恢复后会接续这个任务。';
-  } else if (catalogOnly && !running && task.runMode !== 'catalog') {
+  } else if (catalogOnly && !running && !catalogAttempt) {
     state = 'cost_completed'; title = '成本采集已完成';
     description = task.catalogMode === 'after_costs'
       ? '继续原任务后，待全部成本核算回执确认，再统一复用暂存资料补全商品并自动建档。'
@@ -148,6 +171,12 @@ export function erpCollectionPresentation(task) {
     description = task.costFlow === 'task'
       ? '优先读取整项任务的采购表，缺项与异常按需补查。可以继续使用工作台；完整证据核验后自动采用。'
       : '可以继续使用工作台，无需重复启动。已送达结果通过证据校验后自动采用，异常项单独核对。';
+  } else if (task?.runMode === 'catalog' && costDelivered && !catalogPending) {
+    state = 'completed'; title = '商品档案检查已结束'; tone = 'success';
+    description = '本次范围的 ERP 档案均已取回。';
+  } else if (catalogAttempt && costDelivered && catalogPending) {
+    state = 'attention'; title = '商品档案仍有缺项，待继续补齐'; tone = 'warning';
+    description = '继续获取会重试尚未完成的批次。可展开采集详情查看涉及的 SKC 和原因。';
   } else if ((costDelivered && !catalogPending && !costIssues) || task?.status === 'completed') {
     state = 'completed'; title = task.runMode === 'catalog' ? '商品档案检查已结束' : '成本采集与资料检查已结束';
     description = adoptionUnconfirmed ? '采集与资料检查已结束，本机核算结果尚未确认；请以成本采用明细为准。'

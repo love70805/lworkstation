@@ -354,10 +354,11 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     : actualMonths.some(item => item.hasDispatch);
   const profitTitle = hasDispatch ? '利润贡献' : '商品利润';
   const scopeNames = storeNames.filter(name => visibleStoreKeys.includes(salesStoreKey(name)));
-  const scopeLabel = noStores ? '未选择店铺' : narrowed ? (scopeNames.length <= 3 ? '所选店铺 ' + scopeNames.join('、') : '已选 ' + scopeNames.length + ' 家店铺') : store === 'all' ? '全部店铺' : store;
+  const scopeLabel = noStores ? '未选择店铺' : narrowed ? (scopeNames.length <= 3 ? '所选店铺 ' + scopeNames.join('、') : '已选 ' + scopeNames.length + ' 家店铺') : store === 'all' ? '' : store;
   if (!result || result.scope !== scope) return <Panel>正在读取每日销售...</Panel>;
   if (result.error) return <Panel><p role="alert">{result.error}</p></Panel>;
   const missingMonths = slots.filter(item => item.missingLedger).map(item => item.period);
+  const coverageLabel = [scopeLabel, slots.length > 1 && '已导入 '+(slots.length - missingMonths.length)+' 个月'].filter(Boolean).join(' · ');
   const unavailable = actualMonths.length - knownMonths.length;
   const rangeLabel = slots.length > 1 ? slots[0].period + ' 至 ' + slots.at(-1).period : slots[0]?.period;
   const totalLabel = (activeRange === 'all' ? '全部月份' : rangeLabel ?? '') + (narrowed && !noStores ? ' · 所选店铺合计' : ' 合计');
@@ -374,25 +375,26 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     <header className="sales-analytics-heading">
       <h2>销售与利润趋势</h2>
       {selection ? <div className="sales-range-fields is-detail">{metricPicker}</div> :
-        <div className="segmented-control sales-period-switch" role="group" aria-label="趋势周期">
-          {[['daily','按日'],['monthly','按月']].map(([id,label])=><button type="button" key={id} value={id} aria-pressed={view===id}
-            onClick={()=>{if(view!==id){setView(id);setChartWindow(null);setPinnedDate(null);setEmptyLayout(null);}}}>{label}</button>)}
+        <div className="sales-heading-controls">
+          <div className="sales-range-fields is-detail"><label>月份<select aria-label="趋势月份" value={activeRange ?? ''} onChange={event=>changeRange(event.target.value)}>
+            {imported.map(month=><option key={month.period} value={month.period}>{month.period}</option>)}
+            <option value="recent3">最近三个月</option><option value="all">全部月份</option>
+          </select></label></div>
+          <div className="segmented-control sales-period-switch" role="group" aria-label="趋势周期">
+            {[['daily','按日'],['monthly','按月']].map(([id,label])=><button type="button" key={id} value={id} aria-pressed={view===id}
+              onClick={()=>{if(view!==id){setView(id);setChartWindow(null);setPinnedDate(null);setEmptyLayout(null);}}}>{label}</button>)}
+          </div>
         </div>}
     </header>
-    {(!selection || onStoreChange) && <div className="sales-trend-controls">
-      <div className="sales-range-fields">
-        {!selection && <label>月份<select aria-label="趋势月份" value={activeRange ?? ''} onChange={event=>changeRange(event.target.value)}>
-          {imported.map(month=><option key={month.period} value={month.period}>{month.period}</option>)}
-          <option value="recent3">最近三个月</option><option value="all">全部月份</option>
-        </select></label>}
+    {(onStoreChange || !selection && (!daily || coverageLabel)) && <div className="sales-trend-controls">
+      {(onStoreChange || !selection && !daily) && <div className="sales-range-fields">
         {onStoreChange && <label htmlFor={storeId}>店铺<select id={storeId} aria-label="每日销售店铺" value={store} disabled={changing}
           onChange={event => void changeStore(event.target.value)}><option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}</select></label>}
         {!selection && !daily && <label>月图<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartWindow(null); }}>
           <option value="comparison">店铺对比</option><option value="overview">仅看合计</option>
         </select></label>}
-      </div>
-      {!selection && <p className="sales-range-coverage" aria-live="polite">{scopeLabel}
-        {slots.length > 1 && ' · 已导入 '+(slots.length - missingMonths.length)+' 个月'}</p>}
+      </div>}
+      {!selection && coverageLabel && <p className="sales-range-coverage" aria-live="polite">{coverageLabel}</p>}
     </div>}
     {!selection && missingMonths.length > 0 && <p className="sales-profit-caption" title={missingMonths.join('、')}>
       期间有 {missingMonths.length} 个月未导入，{daily ? '日图已跳过' : '月图保留空位'}，不计入合计。

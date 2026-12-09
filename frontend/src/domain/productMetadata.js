@@ -6,6 +6,7 @@ const fields = ["name", "imageUrl", "store", "supplierName", "sourceUrl", "notes
 /** Track explicit edits, including an intentionally empty value. Never infer manual intent from a later ERP delivery. */
 export function productFieldEdits({ draft, existingProduct, existingSkus = [] }) {
   const edits = { ...(existingProduct?.attributes?.fieldEdits ?? {}), ...(draft.fieldEdits ?? {}) };
+  if (draft.statusEdited) edits.productStatus = true;
   for (const field of fields) if (existingProduct && hasOwn(draft, field) && String(draft[field] ?? "") !== String(existingProduct[field] ?? "")) edits[field] = true;
   const previous = new Map(existingSkus.map(sku => [sku.canonicalPlatformSku ?? canonicalPlatformSku(sku.platformSku), sku]));
   edits.variants = { ...(existingProduct?.attributes?.fieldEdits?.variants ?? {}), ...(draft.fieldEdits?.variants ?? {}) };

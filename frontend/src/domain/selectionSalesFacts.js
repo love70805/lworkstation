@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { buildSelectionLedgerPriceIndex } from "./selectionLedgerPrices";
 import { prepareSelectionSalesLabelFacts } from "./selectionSalesLabels";
+import { hasPositiveCatalogSale } from "./ledgerCatalogDraft";
 const ExactQuantity = Decimal.clone({ precision: 80 });
 
 // Immutable, disposable facts only. Original business rows and source evidence
@@ -16,8 +17,9 @@ export function prepareSelectionSalesFacts({ salesRows = [], ledgers = [], impor
       store: row.store, supplierNumber: row.supplierNumber, sourceSheet: row.sourceSheet, sourceRow: row.sourceRow, sourceOrder: row.id };
     const key = JSON.stringify([identity.ledgerId, identity.batchId, identity.platformSku, identity.platformSkc, identity.attribute, identity.store, identity.supplierNumber]);
     const previous = identities.get(key);
-    if (previous) previous.sourceCount++;
-    else identities.set(key, { ...identity, sourceCount: 1 });
+    const hasLedgerSale = hasPositiveCatalogSale(row, batches.get(row.batchId).store ?? '');
+    if (previous) { previous.sourceCount++; previous.hasLedgerSale ||= hasLedgerSale; }
+    else identities.set(key, { ...identity, sourceCount: 1, hasLedgerSale });
   }
   const ledgerPriceIndex = buildSelectionLedgerPriceIndex({ salesRows: rows, importBatches, ledgers, workspaceId, compactEvidence: true });
   // Decimal instances cannot cross Worker/IndexedDB structured clone safely.
