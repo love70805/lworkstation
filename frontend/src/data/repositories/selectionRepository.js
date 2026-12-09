@@ -1705,7 +1705,10 @@ export async function getSelectionPrestorageSnapshot({ store = "all", productIds
     if (unlinkedReadiness.has(key)) continue;
     const related = row.platformSkc ? bySkc.get(key) ?? [row] : [row];
     const projection = prefillErpProductDraft({ draft: defaultProductDraft({ platformSkc: row.platformSkc, variants: [] }), rows: related, platformSku: row.platformSku, ownership: related.map(row => ownershipBySku.get(row.canonicalPlatformSku)).filter(Boolean) });
-    unlinkedReadiness.set(key, productPrestorageReadiness({ ...projection, historicalRows: related }));
+    unlinkedReadiness.set(key, {
+      ...productPrestorageReadiness({ ...projection, historicalRows: related }),
+      productName: projection.draft.name,
+    });
   }
   return { workspaceId: context.workspaceId, revision: sourceRevision(), products, rows, unlinkedReadiness: Object.fromEntries(unlinkedReadiness), sourceSnapshot: snapshot };
 }

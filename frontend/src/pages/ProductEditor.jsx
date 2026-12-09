@@ -6,6 +6,7 @@ import SelectionSalesTag from "../components/SelectionSalesTag";
 import SelectionReadState, { useSelectionRead } from "../components/SelectionReadState";
 import ProductEditorLeaveGuard from "../components/ProductEditorLeaveGuard";
 import ErpCatalogEvidence from "../components/ErpCatalogEvidence";
+import { erpProductTitle } from "../domain/erpProductTitles";
 import { useProductSkuAccounting, accountingForVariant, AccountingCosts, CurrentSkuPrice, SkuUnitProfit } from "./ProductSkuAccounting";
 import ErpSupplierLinks from "../components/ErpSupplierLinks";
 import { productProfitHref, readTrendOrigin } from "../lib/trendNavigation";
@@ -662,6 +663,10 @@ function ProductEditor() {
   };
   const supplierRows = editableSuppliers(draft);
   const prefill = snapshot.prefill;
+  const commonTitle = prefill?.titleCandidates?.length === 1 ? prefill.titleCandidates[0] : null;
+  const canAdoptCommonTitle = !viewOnly && !draft.fieldEdits?.name && draft.name && commonTitle?.name !== draft.name
+    && commonTitle?.platformSkus?.length > 1 && commonTitle.rawNames?.length > 1
+    && commonTitle.rawNames.some(name => name === draft.name || erpProductTitle(name) === draft.name);
   const pendingNewVariants = (snapshot.draft.variants ?? []).filter(candidate => candidate.platformSku && !draft.variants.some(variant => variant.platformSku?.trim() && canonicalPlatformSku(variant.platformSku) === canonicalPlatformSku(candidate.platformSku)) && !(draft.excludedIdentitySkus ?? []).some(sku => canonicalPlatformSku(sku) === canonicalPlatformSku(candidate.platformSku)) && draft.variantChoices?.[canonicalPlatformSku(candidate.platformSku)]?.state !== "excluded");
   const addNewCatalogData = () => {
     setDraft(current => {
@@ -709,6 +714,7 @@ function ProductEditor() {
             </div>
             <div className="editor-basic-fields">
               <div className="form-field"><label className="required" htmlFor="product-name">商品名称</label><input id="product-name" aria-label="商品名称" aria-invalid={Boolean(issueText("product_name_required"))} aria-describedby={issueText("product_name_required") ? "product-name-error" : undefined} className="text-input" value={draft.name ?? ""} onChange={event => updateDraft("name", event.target.value)} />{showFieldIssue("product-name-error", "product_name_required")}
+                {canAdoptCommonTitle ? <button type="button" className="inline-link" onClick={() => updateDraft("name", commonTitle.name)}>采用共同名称「{commonTitle.name}」</button> : null}
                 {prefill?.titleCandidates?.length > 0 && prefill.needsTitleChoice && !draft.name ? <div className="title-candidates"><small>主体名称需要选择；可直接修改名称。</small>{prefill.titleCandidates.map(candidate => <button type="button" key={candidate.name} onClick={() => updateDraft("name", candidate.name)} title={(candidate.rawNames ?? []).join("；")}>{candidate.name}</button>)}</div> : null}
               </div>
               <div className="mapping-two-col">

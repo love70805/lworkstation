@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/ledger-sources-home-2-5-0",
+  "integrationBranch": "codex/catalog-and-home-2-5-1",
   "requiredCommits": [
     {
-      "module": "release-2.4.9",
-      "commit": "922a2f9092d2966eb4f26eef07a1cbbe4e2241a1"
+      "module": "release-2.5.0",
+      "commit": "c8de6d1d38a33cac5ea7702337c73e560fcbe6e4"
     }
   ]
 }
