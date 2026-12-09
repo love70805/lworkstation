@@ -65,6 +65,23 @@ it('normalizes the home query and rebinds its actual month picker without wideni
 });
 
 const overview = () => [...host.querySelectorAll('button')].find(button => /查看经营概览|正在切换/.test(button.textContent));
+it('opens an explicit home month with all shops and strips profit search and filters from legacy links', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.member.mockResolvedValue({ workspaceId: 'HOME-W' });
+  mocks.ledgers.mockResolvedValue([{ id: 'nov', workspaceId: 'HOME-W' }, { id: 'oct', workspaceId: 'HOME-W' }]);
+  mocks.rows.mockResolvedValue([{ store: '27', supplierNumber: 'A' }, { store: '20', supplierNumber: 'B' }]);
+  function HomeScope() {
+    const { context } = useWorkspaceLedgerScope(undefined, { home: true });
+    const { search, state } = useLocation();
+    return <output>{JSON.stringify([search, state?.trendEntry, context?.selected?.id, context?.store, context?.stores])}</output>;
+  }
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<MemoryRouter initialEntries={[{ pathname: '/workspace', search: '?ledger=oct&store=27&q=sku&missing=1&supplier=A', state: { trendEntry: 'entry' } }]}><HomeScope /></MemoryRouter>));
+  for (let attempt = 0; attempt < 30 && host.querySelector('output')?.textContent !== JSON.stringify(['?ledger=oct','entry','oct','all',['20','27']]); attempt++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  }
+  expect(JSON.parse(host.querySelector('output').textContent)).toEqual(['?ledger=oct','entry','oct','all',['20','27']]);
+});
 it('blocks opening the old month while the selected ledger is loading', async () => {
   const rows = await mount();
   let finish;

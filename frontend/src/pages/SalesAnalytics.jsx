@@ -72,7 +72,8 @@ function filterChartMonth(month, hidden, includeDays) {
 
 function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, stores, onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef }) {
   const scope = JSON.stringify([workspaceId, ledgerId, store]);
-  const [initial] = useState(() => readTrendCheckpoint(historyEntry,scope) ?? {});
+  const homePreference = checkpointRef && 'home-trend:' + scope;
+  const [initial] = useState(() => readTrendCheckpoint(historyEntry,scope) ?? readTrendCheckpoint(homePreference,scope) ?? {});
   const pendingAnchor = useRef(initial.anchor);
   const [preferredMetric, setPreferredMetric] = useState(initial.preferredMetric ?? (initial.showQuantity ? 'units' : null));
   const [view, setView] = useState(initial.view ?? 'daily');
@@ -305,6 +306,11 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   function checkpoint(anchor) {
     saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
   }
+  useEffect(() => {
+    if (homePreference) saveTrendCheckpoint(homePreference, scope, {
+      preferredMetric, view, monthMode, monthFilter, chartWindow, pinnedDate, includedStores,
+    });
+  }, [homePreference, scope, preferredMetric, view, monthMode, monthFilter, chartWindow, pinnedDate, includedStores]);
   useLayoutEffect(() => {
     if (!checkpointRef) return;
     checkpointRef.current = () => checkpoint();

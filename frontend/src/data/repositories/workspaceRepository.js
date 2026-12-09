@@ -174,7 +174,7 @@ export async function createWorkspaceBackupPayload() {
 
 export async function createWorkspaceCloudSeedPayload() {
   const backupPayload = await createWorkspaceBackupPayload();
-  if (REPORT_TABLES.some(name => backupPayload.tables[name]?.length)) throw new Error("本机报告及补充来源不支持云端种子，请使用完整本机备份。");
+  if (backupPayload.tables.ledgerSourceFiles?.length || REPORT_TABLES.some(name => backupPayload.tables[name]?.length)) throw new Error("本机报告及补充来源、台账原件请使用完整本机备份。");
   return buildCloudSeedPayload(backupPayload);
 }
 
@@ -383,7 +383,7 @@ export async function restoreWorkspaceSyncRecoveryPayload(payload, restoredBy = 
     const restorableTables = CLOUD_SEED_TABLES.filter((name) => db.tables.some((table) => table.name === name));
 
     await db.transaction("rw", db.tables, async () => {
-      if ((await Promise.all(REPORT_TABLES.map(name => db.table(name).count()))).some(Boolean)) throw new Error("已有本机报告或补充来源，不能使用旧云恢复替换父账本；请恢复完整本机备份。");
+      if ((await Promise.all([...REPORT_TABLES, 'ledgerSourceFiles'].map(name => db.table(name).count()))).some(Boolean)) throw new Error("已有本机报告、补充来源或台账原件，请恢复完整本机备份。");
       for (const tableName of restorableTables) await db.table(tableName).clear();
       for (const tableName of restorableTables) {
         const rows = recovery.tables[tableName] ?? [];

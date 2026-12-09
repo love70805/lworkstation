@@ -84,7 +84,7 @@ export default function WorkspacePortal() {
   const navigate = useNavigate();
   const location = useLocation();
   const historyEntry = location.state?.trendEntry ?? location.key;
-  const ledgerScope = useWorkspaceLedgerScope();
+  const ledgerScope = useWorkspaceLedgerScope(undefined, { home: true });
   const trendCheckpoint = useRef(null);
   const workflowLedger = ledgerScope.ready && !ledgerScope.context?.error ? ledgerScope.context?.selected : null;
   const [refresh, setRefresh] = useState(0);
@@ -127,8 +127,6 @@ export default function WorkspacePortal() {
   const profit = currentMonth?.ledger && (currentMonth.ledger.currentResult ?? currentLedgerResult(currentMonth.ledger));
   const monthLabel = workflowLedger?.period ?? '月度';
   const noMonthLabel = !ledgerScope.ready ? '正在读取账本…' : ledgerScope.context?.error ? '请选择有效账本' : '尚无账本';
-  const selectedStore = ledgerScope.context?.store;
-  const scopeLabel = !selectedStore || selectedStore === 'all' ? '全部店铺' : '趋势与商品成本显示店铺 ' + selectedStore;
   const recentActivities = (portalData?.auditEvents ?? []).map((event) => ({
     ...describeAuditEvent(event),
     id: event.id,
@@ -137,8 +135,9 @@ export default function WorkspacePortal() {
 
   const nextStep = ledgerNextStep(workflowLedger, { loading: !ledgerScope.ready });
   const resultsReady = nextStep.key === 'report';
-  const workflowQuery = ledgerScope.context?.query ?? '';
-  const trendOrigin = { entry:historyEntry, href:'/workspace?' + workflowQuery, workspaceId:workflowLedger?.workspaceId };
+  const homeQuery = workflowLedger ? new URLSearchParams({ ledger: workflowLedger.id }).toString() : '';
+  const workflowQuery = workflowLedger ? new URLSearchParams({ ledger: workflowLedger.id, store: 'all', missing: '0' }).toString() : '';
+  const trendOrigin = { entry:historyEntry, href:'/workspace?' + homeQuery, workspaceId:workflowLedger?.workspaceId };
   const workflowStep = !workflowLedger ? 0 : resultsReady ? 3 : 1;
   const workflowSteps = [
     { title: "导入销售台账", detail: workflowLedger ? "沿用当前账本月份" : "先建立月度账本", path: `/import-preview?${workflowQuery}` },
@@ -148,7 +147,7 @@ export default function WorkspacePortal() {
   const taskItems = useMemo(() => buildWorkspaceTaskItems(summary), [summary]);
   const workflowAction = workflowSteps[Math.min(workflowStep, workflowSteps.length - 1)];
   const workflowDisabled = !ledgerScope.ready || Boolean(ledgerScope.context?.error);
-  const openStep = path => navigate(path, { state: { importReturnTo: '/workspace?' + workflowQuery } });
+  const openStep = path => navigate(path, { state: { importReturnTo: '/workspace?' + homeQuery } });
   const action = <Button variant={resultsReady ? 'secondary' : 'primary'} disabled={workflowDisabled} onClick={() => openStep(workflowAction.path)}>
     {resultsReady ? workflowAction.title : '下一步：' + workflowAction.title}
   </Button>;
@@ -171,7 +170,7 @@ export default function WorkspacePortal() {
     <AppShell pageClass="workspace-page">
       <PageHeader
         title="经营概览"
-        description={workflowLedger ? monthLabel + ' · ' + scopeLabel + '　可在月度账本切换月份和店铺。' : noMonthLabel}
+        description={workflowLedger ? monthLabel + ' · 全部店铺' : noMonthLabel}
         actions={<Button icon={healthChecked ? Check : RefreshCw} loading={checkingHealth} disabled={checkingHealth} onClick={runHealthCheck}>{healthChecked ? "总览已刷新" : "刷新总览"}</Button>}
       />
 

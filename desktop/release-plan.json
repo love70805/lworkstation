@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.4.9",
+  "version": "2.5.0",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/trend-reconciliation-2-4-9",
+  "integrationBranch": "codex/ledger-sources-home-2-5-0",
   "requiredCommits": [
     {
-      "module": "release-2.4.8",
-      "commit": "811771751f1f596f6a0048f438ce9310ef69a216"
+      "module": "release-2.4.9",
+      "commit": "922a2f9092d2966eb4f26eef07a1cbbe4e2241a1"
     }
   ]
 }

@@ -43,7 +43,7 @@ it.each([["cost_pending", "下一步：核对成本", "cost"], ["ready", "查看
   const url = new URL(container.querySelector("output").textContent, "http://localhost");
   expect(url.pathname).toBe("/profit");
   expect(url.searchParams.get("ledger")).toBe(selected.id);
-  expect(url.searchParams.get("store")).toBe("测试店");
+  expect(url.searchParams.get("store")).toBe("all");
   expect(url.searchParams.get("view")).toBe(view);
 });
 afterEach(async () => {
@@ -61,7 +61,7 @@ it('keeps the selected month even when an older one was recalculated last, witho
   mocks.month = {source:nov,refresh:0,ledger:{...nov,currentResult:{profit:14.25,label:'未扣款利润'}}};
   await select(nov);
   expect(container.querySelector('.workspace-ledger-controls')).toBeNull();
-  expect(container.textContent).toContain('店铺 甲店');
+  expect(container.textContent).not.toContain('店铺 甲店');
   expect(metrics()).toContain('2026-11 销售额');
   expect(metrics()).toContain('50.00');
   expect(metrics()).toContain('14.25');

@@ -2,6 +2,7 @@ import Dexie from 'dexie';
 import { db, createClientDatabase, createBackupSeedDatabase, BACKUP_MIGRATION_DATABASE_PREFIX, CLIENT_DATABASE_BACKUP_SCHEMAS } from './db/clientDatabase';
 import { createWorkspaceBackupManifest, validateWorkspaceBackupPayload } from '../domain/workspaceBackup';
 import { validateReportBackup } from '../domain/profitReportBackup';
+import { validateLedgerOriginalBackup } from './repositories/ledgerSourceFileRepository';
 
 function validateUpgradedSales(tables) {
   const ledgers = new Map(tables.ledgers.map(ledger => [ledger.id, ledger]));
@@ -24,6 +25,7 @@ export async function prepareWorkspaceBackupForRestore(payload) {
   const validation = { tableNames: db.tables.map(table => table.name), schemas: CLIENT_DATABASE_BACKUP_SCHEMAS };
   validateWorkspaceBackupPayload(payload, validation);
   await validateReportBackup(payload.tables);
+  await validateLedgerOriginalBackup(payload.tables);
   const version = Number(payload.databaseVersion);
   if (version === db.verno) return payload;
   const historicalTables = new Set(CLIENT_DATABASE_BACKUP_SCHEMAS[version]);

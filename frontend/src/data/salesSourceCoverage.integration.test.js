@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, afterEach, it, expect } from 'vitest';
 import { db, DEFAULT_WORKSPACE_ID, previewSalesImports, saveSalesImports } from './database';
 import { validateSalesRows } from '../lib/salesImport';
-import { listSalesSourceConfirmations, confirmSalesSourceCoverage } from './repositories/salesSourceCoverageRepository';
+import { listLedgerSalesSources, confirmSalesSourceCoverage } from './repositories/salesSourceCoverageRepository';
 const mapping = { platformSku: 'SKU', platformSkc: 'SKC', quantity: '数量', amount: '金额', sourceAddedAt: '日期' };
 beforeEach(async () => { await db.delete(); await db.open(); });
 afterEach(async () => { db.close(); await db.delete(); });
@@ -16,10 +16,10 @@ async function fixture() {
 it('confirms once with audit, preserving financial rows', async () => {
   const scope = await fixture();
   const before = await db.salesRows.toArray();
-  expect(await listSalesSourceConfirmations(scope.ledgerId)).toMatchObject([{ eligible: true }]);
+  expect(await listLedgerSalesSources(scope.ledgerId)).toMatchObject([{ eligible: true }]);
   await expect(confirmSalesSourceCoverage(scope)).rejects.toThrow('确认');
   expect(await confirmSalesSourceCoverage({ ...scope, confirmed: true })).toMatchObject({ scope: 'full_month', declarationSource: 'manual' });
-  expect(await listSalesSourceConfirmations(scope.ledgerId)).toEqual([]);
+  expect(await listLedgerSalesSources(scope.ledgerId)).toMatchObject([{ eligible: false, coverage: { scope: 'full_month' }, activeCount: 1 }]);
   expect(await db.salesRows.toArray()).toEqual(before);
   expect(await db.profitLines.count()).toBe(0);
   expect((await db.auditEvents.toArray()).find(event => event.action === 'confirm_sales_source_coverage')).toMatchObject({ workspaceId: DEFAULT_WORKSPACE_ID, objectType: 'sales_import_batch', objectId: scope.batchId, actorId: 'local-user', after: { sourceCoverage: { scope: 'full_month' } } });

@@ -46,7 +46,7 @@ it('shows months while results are pending, then labels current profit and deduc
   expect(host.querySelector('.ledger-stat.pending').textContent).toContain(rows[1].period);
   expect(host.querySelector('.ledger-stat.pending').textContent).toContain('待补扣款');
 });
-it('carries the selected shop back home and into the matching profit ledger only', async () => {
+it('opens the selected home month and carries the shop only into the matching profit ledger', async () => {
   const rows = ['09','08'].map(id => ledger(id));
   mocks.list.mockResolvedValue(rows);
   mocks.calculate.mockResolvedValue(rows);
@@ -54,7 +54,7 @@ it('carries the selected shop back home and into the matching profit ledger only
   const overview = () => [...host.querySelectorAll('button')].find(b => b.textContent === '查看经营概览');
   await settleUntil(() => expect(overview()).toBeTruthy());
   await act(async () => overview().click());
-  expect(mocks.navigate).toHaveBeenLastCalledWith('/workspace?ledger=09&store=02&missing=0');
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/workspace?ledger=09');
   const cards = host.querySelectorAll('.ledger-card');
   await act(async () => cards[1].querySelector('.ledger-card-footer button').click());
   expect(mocks.navigate).toHaveBeenLastCalledWith('/profit?ledger=09&store=02&missing=0');

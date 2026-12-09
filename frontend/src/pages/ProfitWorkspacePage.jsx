@@ -32,7 +32,12 @@ export default function ProfitWorkspacePage() {
   const selected = ready ? context.ledgers.find(ledger => ledger.id === ledgerId) : null;
   useEffect(() => {
     if (!ready || context.error || selected || ledgerId) return;
-    if (context.ledgers.length) setSearchParams(workspaceLedgerQuery(context.ledgers[0].id, location.search, [], false, { workspaceId: context.workspaceId }), { replace: true });
+    if (context.ledgers.length) {
+      const id = context.ledgers[0].id;
+      const query = location.search ? workspaceLedgerQuery(id, location.search, [], false, { workspaceId: context.workspaceId })
+        : new URLSearchParams({ ledger: id });
+      setSearchParams(query, { replace: true });
+    }
     else if (location.search) setSearchParams({}, { replace: true });
   }, [ready, selected, context, location.search, setSearchParams]);
   useEffect(() => () => { generation.current += 1; }, []);

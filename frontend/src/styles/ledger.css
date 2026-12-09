@@ -1,4 +1,9 @@
 /* Monthly ledger */
+.ledger-source-entry { display: grid; justify-items: start; gap: 6px; padding-block: 14px; }
+.ledger-source-entry + .ledger-source-entry { border-top: 1px solid var(--border); }
+.ledger-source-entry h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.ledger-source-entry p { margin: 0; color: var(--text-muted); font-size: 13px; }
+.ledger-source-entry .button { margin-top: 4px; }
 .ledger-filter-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .ledger-filter-bar .search-input { width: min(360px, 100%); }
 .ledger-filter-count { margin-left: auto; color: var(--text-muted); font-size: 12px; white-space: nowrap; }

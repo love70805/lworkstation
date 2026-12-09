@@ -372,6 +372,10 @@ db.version(16).stores({
   erpCostBatches: CLIENT_DATABASE_V11_STORES.erpCostBatches + ",[ledgerId+workspaceId+status+publishedAt+sourceOrder]",
 });
 
+// Originals are read only on request. Keep large files out of the import
+// batches used for trend queries, duplicate detection and audit snapshots.
+db.version(17).stores({ ledgerSourceFiles: '[ledgerId+fileHash],ledgerId,workspaceId' });
+
 db.auditEvents.hook("creating", (_primaryKey, event) => {
   if (!event.eventId) event.eventId = makeId("EVT");
   if (!event.syncState) event.syncState = SYNC_STATES.PENDING;
