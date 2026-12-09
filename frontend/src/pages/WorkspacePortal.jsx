@@ -179,14 +179,14 @@ export default function WorkspacePortal() {
       {currentMonth?.error ? <div className="workspace-load-state" role="alert">利润摘要读取失败：{currentMonth.error}<Button onClick={runHealthCheck}>重试利润摘要</Button></div> : null}
 
       {summary ? <div className="summary-metrics dashboard-metric-grid">
-        <SummaryMetric className="dashboard-metric-card" icon={PackageCheck} label="已登记商品" value={summary.productCount ?? 0}
+        <SummaryMetric className="dashboard-metric-card" icon={PackageCheck} tone="primary" label="已登记商品" value={summary.productCount ?? 0}
           detail={`${summary.platformSkuCount ?? 0} 个平台 SKU（含草稿）`} />
         <SummaryMetric className="dashboard-metric-card" icon={Hourglass} label="待核算账本" value={summary.pendingLedgerTasks?.length ?? 0}
-          tone={summary.pendingLedgerTasks?.length ? 'warning' : undefined} detail={summary.pendingLedgerTasks?.length ? '进入当前月份继续处理' : '当前账本均已处理'} />
-        <SummaryMetric className="dashboard-metric-card" icon={ShoppingCart} label={monthLabel + ' 销售额'}
+          tone="warning" detail={summary.pendingLedgerTasks?.length ? '进入当前月份继续处理' : '当前账本均已处理'} />
+        <SummaryMetric className="dashboard-metric-card" icon={ShoppingCart} tone="info" label={monthLabel + ' 销售额'}
           value={sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}
           detail={workflowLedger ? sales?.quantity != null ? `全部店铺 · ${groupedAmount(sales.quantityExact ?? sales.quantity)} 件` : '暂无销量' : noMonthLabel} />
-        <SummaryMetric className="dashboard-metric-card" icon={CircleDollarSign} label={monthLabel + ' 利润'}
+        <SummaryMetric className="dashboard-metric-card" icon={CircleDollarSign} tone="success" label={monthLabel + ' 利润'}
           value={profit?.profit != null ? money(profit.profitExact ?? profit.profit) : '--'}
           detail={workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel} />
       </div> : null}

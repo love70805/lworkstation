@@ -88,18 +88,18 @@ function pieComposition(rows, metric, total) {
 function StoreComposition({ rows, total, status, metric, chosenStore, skuView, activateStore, highlightRow, highlighted, children }) {
   const products = Boolean(chosenStore), profit = metric === 'profitExact';
   const { metricName, slices, losses } = useMemo(() => pieComposition(rows, metric, total), [rows, metric, total]);
-  const [showAll, setShowAll] = useState(false);
+  const [showRanking, setShowRanking] = useState(false);
   const dense = products && slices.length > 24;
-  const ranked = useMemo(() => dense && !showAll ? [...slices].sort((a,b) =>
+  const ranked = useMemo(() => dense && showRanking ? [...slices].sort((a,b) =>
     new Exact(b.row[metric]).abs().cmp(new Exact(a.row[metric]).abs()) || tieKey(a.row,b.row)
-  ).slice(0,6) : [], [slices, dense, showAll, metric]);
+  ).slice(0,6) : [], [slices, dense, showRanking, metric]);
   const label = item => products ? (skuView ? item.platformSku || 'SKU 待查' : item.platformSkc || item.platformSkus?.join('、') || 'SKC 待补充') : item.store;
   const choose = item => products ? highlightRow(item.key) : activateStore(item);
   const selected = rows.find(row => row.key === highlighted);
   const selectedSlice = slices.find(slice => slice.row.key === highlighted);
   const storePreview = !products && selected;
   const lossTotal = losses.length ? combinedProfit(losses) : null;
-  let selectionNote = ranked.length ? '点击商品定位到明细' : '点击扇区定位商品';
+  let selectionNote = '点击扇区定位商品';
   if (selectedSlice) selectionNote = '选中商品占' + metricName + '的 ' + selectedSlice.percent + '%';
   else if (profit && selected?.profitExact != null) {
     selectionNote = loss(selected) && lossTotal != null ? '选中商品占亏损额的 ' + new Exact(selected.profitExact).div(lossTotal).times(100).toDecimalPlaces(1).toFixed() + '%'
@@ -112,11 +112,7 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
   const link = (caption, row) => <button type="button" aria-label={caption + '，' + label(row)} onClick={() => choose(row)}>{caption}</button>;
   return <aside className="sales-period-composition" aria-label={heading}>
     <h3>{heading}</h3>
-    {ranked.length ? <ol className="sales-contribution-ranks" aria-label={metricName + '占比前六'}>
-      {ranked.map(({row,percent}) => <li key={row.key}><button type="button" aria-pressed={highlighted===row.key}
-        title={label(row)} onClick={()=>choose(row)}><span>{label(row)}</span><strong>{percent}%</strong>
-        <i aria-hidden="true"><i style={{width:percent+'%'}} /></i></button></li>)}
-    </ol> : slices.length ? <svg className="sales-store-pie" viewBox="0 0 200 200" role="group" aria-label={metricName + category + '构成'}>
+    {slices.length ? <svg className="sales-store-pie" viewBox="0 0 200 200" role="group" aria-label={metricName + category + '构成'}>
       {slices.map(({ row, path, percent }) => {
         const name = label(row) + ' ' + (profit ? money(row[metric]) : showSalesValue(row[metric])) + '，占' + metricName + ' ' + percent + '%';
         const props = { fill: products ? skcColor(row.key) : salesStoreColor(row.store), role: 'button', tabIndex: 0,
@@ -128,8 +124,6 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
     </svg> : <p className="sales-pie-fallback" role="status">{status === 'unknown' ? '数据待查，暂无可用占比。' : profit
       ? (total != null && new Exact(total).isZero() && rows.every(row => row.profitExact != null && new Exact(row.profitExact).isZero()) ? '商品利润为 0，暂无金额占比。' : '暂无可核实的利润占比。')
       : '含负值、合计非正或构成不完整，不绘制扇形占比。'}</p>}
-    {dense && <button type="button" className="sales-composition-toggle" aria-expanded={showAll}
-      onClick={()=>setShowAll(!showAll)}>{showAll ? '只看占比前六' : '查看全部 '+slices.length+' 项构成'}</button>}
     {(products || storePreview || lossTotal != null) && <div className="sales-composition-notes">
       {storePreview && <div className="sales-store-preview">
         <div role="status"><strong>{shopName(storePreview.store)}</strong><br />
@@ -142,6 +136,13 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
       {profit && (positiveLeader || lossLeader) ? <div className="sales-composition-links">{positiveLeader && link('利润最高', positiveLeader)}{lossLeader && link('亏损最多', lossLeader)}</div> : null}
       {products && profit && selected?.profitExact != null && new Exact(selected.quantityExact).gt(0) ? <p>选中商品每件利润 <b>{money(new Exact(selected.salesProfitExact ?? selected.profitExact).div(selected.quantityExact))}</b></p> : null}
     </div>}
+    {dense && <button type="button" className="sales-composition-toggle" aria-expanded={showRanking}
+      onClick={()=>setShowRanking(value => !value)}>{showRanking ? '收起占比前六' : '查看占比前六'}</button>}
+    {ranked.length > 0 && <ol className="sales-contribution-ranks" aria-label={metricName + '占比前六'}>
+      {ranked.map(({row,percent}) => <li key={row.key}><button type="button" aria-pressed={highlighted===row.key}
+        title={label(row)} onClick={()=>choose(row)}><span>{label(row)}</span><strong>{percent}%</strong>
+        <i aria-hidden="true"><i style={{width:percent+'%'}} /></i></button></li>)}
+    </ol>}
     {children}
   </aside>;
 }

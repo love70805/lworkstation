@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { db, getProductEditorSnapshot, getSelectionReferenceSnapshot, listProductCatalogRecords, saveProductCatalogRecord, setActiveMemberContext, createWorkspaceBackupPayload, restoreWorkspaceBackupPayload } from "./database";
+import { db, getProductEditorSnapshot, getSelectionPrestorageSnapshot, getSelectionReferenceSnapshot, listProductCatalogRecords, saveProductCatalogRecord, setActiveMemberContext, createWorkspaceBackupPayload, restoreWorkspaceBackupPayload } from "./database";
 import { buildSelectionReferenceRows, groupSelectionReferenceRows } from "../lib/selectionReferences";
 import { erpProductCatalogFixture } from "../testFixtures/erpProductCatalog";
 
@@ -8,6 +8,32 @@ beforeEach(async () => { await db.delete(); await db.open(); await setActiveMemb
 afterEach(async () => { db.close(); await db.delete(); });
 
 describe("ERP catalog draft projection", () => {
+  it("recognizes the name on reopening an unnamed draft and preserves a saved manual name", async () => {
+    const variants = [
+      { platformSku: "SKU-RED", productName: "胡桃木色票据夹" },
+      { platformSku: "SKU-BLUE", productName: "原色原木色票据夹" },
+    ];
+    const platformSkc = "SKC-CATALOG";
+    const sources = variants.map((variant, index) => {
+      const mapping = { ...variant, platformSkc, warehouseSku: "WH-" + index };
+      return { ...erpProductCatalogFixture(), ...mapping, catalogMappings: [mapping], purchaseRecords: [] };
+    });
+    await db.erpCostRows.bulkAdd(sources);
+    const unlinked = await getSelectionPrestorageSnapshot();
+    expect(unlinked.unlinkedReadiness[platformSkc].productName).toBe("票据夹");
+    const { product } = await saveProductCatalogRecord({ status: "draft", draft: { prestorage: true, name: "", platformSkc, variants } });
+    const editor = await getProductEditorSnapshot({ productId: product.id });
+    expect(editor.draft.name).toBe("票据夹");
+    expect(editor.prefill).toMatchObject({ needsTitleChoice: false, titleCandidates: [{ name: "票据夹" }] });
+    expect((await db.products.get(product.id)).name).toBe("");
+    expect((await getSelectionPrestorageSnapshot()).products.find(item => item.id === product.id).name).toBe("票据夹");
+    await saveProductCatalogRecord({ productId: product.id, status: "draft", draft: {
+      ...editor.draft, name: "档案票据夹", fieldEdits: { ...editor.draft.fieldEdits, name: true },
+    } });
+    db.close(); await db.open();
+    expect((await getProductEditorSnapshot({ productId: product.id })).draft.name).toBe("档案票据夹");
+  });
+
   it('saves and restores all supplier links and SKU/order associations without any chosen common URL', async () => {
     const suppliers = [
       { id: 'SUP-A', stableSupplierId: 'ERP-A', supplierName: '同名供货方', catalogSource: 'erp', sourceUrl: '', sourceLinks: [{ url: 'https://detail.1688.com/offer/900000000003.html' }, { url: 'https://shop-a.1688.com/' }], sourceRecords: [{ platformSku: 'SKU-A', recordId: 'ORDER-A' }], variants: [{ platformSku: 'SKU-A' }] },

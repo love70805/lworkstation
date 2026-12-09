@@ -888,7 +888,7 @@ it('opens a single shop column in the correct month and restores the comparison'
   expect(monthBar('2026-08').querySelectorAll('button[data-chart-store]')).toHaveLength(2);
 });
 
-it('shows the six largest full-scope shares for a crowded product list, with access to all products', async () => {
+it('opens crowded product details with every pie sector and keeps the optional top six in sync', async () => {
   const period = '2026-08';
   const rows = Array.from({length:30},(_,i)=>({store:'甲',platformSkc:'SKC-'+i,platformSku:'SKU-'+i,
     quantityExact:'1',amountExact:String(i+1),sourceAddedDate:period+'-01'}));
@@ -898,15 +898,23 @@ it('shows the six largest full-scope shares for a crowded product list, with acc
   await change(byLabel('趋势周期'),'monthly');
   expect([...container.querySelectorAll('.sales-chart-axis span')].map(node=>node.textContent)).toEqual(['500','400','300','200','100','0']);
   await click(monthBar(period).querySelector('button[data-chart-store]'));
+  const sectors = () => [...container.querySelectorAll('.sales-store-pie [role=button]')];
+  expect(sectors()).toHaveLength(30);
+  expect(container.querySelector('.sales-contribution-ranks')).toBeNull();
+  await act(async () => Simulate.click(sectors().find(node => node.getAttribute('aria-label').startsWith('SKC-2 '))));
+  expect(container.querySelector('tr[data-highlighted] strong').textContent).toBe('SKC-2');
+  await click(button('查看占比前六'));
   const rankings = container.querySelectorAll('.sales-contribution-ranks button');
   expect(rankings).toHaveLength(6);
   expect(rankings[0].textContent).toBe('SKC-296.5%');
   await click(rankings[5]);
   expect(container.querySelector('tr[data-highlighted] strong').textContent).toBe('SKC-24');
-  await click(button('查看全部 30 项构成'));
-  expect(container.querySelectorAll('.sales-store-pie [role=button]')).toHaveLength(30);
-  await click(button('只看占比前六'));
+  expect(sectors()).toHaveLength(30);
   expect(container.querySelector('.sales-contribution-ranks [aria-pressed=true]').textContent).toContain('SKC-24');
+  expect(sectors().find(node => node.getAttribute('aria-pressed') === 'true').getAttribute('aria-label')).toMatch(/^SKC-24 /);
+  await click(button('收起占比前六'));
+  expect(container.querySelector('.sales-contribution-ranks')).toBeNull();
+  expect(sectors()).toHaveLength(30);
 });
 
 it('keeps full SKC composition while searching and jumps to the chosen product page', async () => {

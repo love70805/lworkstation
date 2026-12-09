@@ -1,4 +1,4 @@
-import { canonicalPlatformSku } from "./identifiers";
+import { canonicalPlatformSkc, canonicalPlatformSku } from "./identifiers";
 
 const text = value => String(value ?? "").normalize("NFKC").trim();
 
@@ -41,18 +41,45 @@ function titleFromSellingSpecs(rawName, row) {
   return suggestions.size === 1 ? [...suggestions][0] : title;
 }
 
+// Attached variant words are ambiguous on their own. Use a shorter subject
+// only when titles from different SKUs of the same parent corroborate it.
+function variantSubject(name) {
+  if (/^型号(?:\s|[:：])/.test(name)) return name;
+  const subject = name
+    .replace(/^(?:(?:(?:深|浅|亮|暗)?(?:玫红|黑|白|红|蓝|绿|黄|紫|粉|灰|棕|橙|米|银|金){1,3}色|(?:胡桃木|原木|橡木|榉木|柚木|原)色|[单双](?:杯|座)款)[\s·:/-]*)+/u, "")
+    .replace(/[\s·:/-]*(?<![A-Za-z0-9])\d+\s*(?:pcs?|个|件|只)$/i, "")
+    .trim();
+  return /[\p{Script=Han}A-Za-z]{2}/u.test(subject) ? subject : name;
+}
+
 export function suggestErpProductTitles(rows = []) {
-  const groups = new Map();
+  const entries = [];
+  const families = new Map();
   for (const row of rows) {
+    const sku = text(row.platformSku) && canonicalPlatformSku(row.platformSku);
+    const skc = text(row.platformSkc) && canonicalPlatformSkc(row.platformSkc);
     for (const candidate of row.erpCatalogFields?.productName?.candidates ?? []) {
       const rawName = text(candidate.value);
       const name = titleFromSellingSpecs(rawName, row);
       if (!name) continue;
-      if (!groups.has(name)) groups.set(name, { name, rawNames: [], platformSkus: [] });
-      const group = groups.get(name);
-      if (!group.rawNames.includes(rawName)) group.rawNames.push(rawName);
-      if (row.platformSku && !group.platformSkus.some(sku => canonicalPlatformSku(sku) === row.canonicalPlatformSku)) group.platformSkus.push(row.platformSku);
+      const subject = variantSubject(name);
+      const family = JSON.stringify([row.workspaceId, skc, subject]);
+      if (sku && skc && name === erpProductTitle(rawName)) {
+        if (!families.has(family)) families.set(family, { skus: new Set(), names: new Set() });
+        families.get(family).skus.add(sku);
+        families.get(family).names.add(name);
+      }
+      entries.push({ name, subject, family, sku, platformSku: row.platformSku, rawName });
     }
+  }
+  const groups = new Map();
+  for (const entry of entries) {
+    const evidence = families.get(entry.family);
+    const name = entry.sku && evidence?.skus.size > 1 && evidence.names.size > 1 ? entry.subject : entry.name;
+    if (!groups.has(name)) groups.set(name, { name, rawNames: [], platformSkus: [] });
+    const group = groups.get(name);
+    if (!group.rawNames.includes(entry.rawName)) group.rawNames.push(entry.rawName);
+    if (entry.sku && !group.platformSkus.some(sku => canonicalPlatformSku(sku) === entry.sku)) group.platformSkus.push(entry.platformSku);
   }
   const candidates = [...groups.values()].sort((a, b) => b.platformSkus.length - a.platformSkus.length || a.name.localeCompare(b.name, "zh-CN"));
   return { name: candidates.length === 1 ? candidates[0].name : "", suggestedName: candidates[0]?.name ?? "", candidates, needsChoice: candidates.length > 1 };

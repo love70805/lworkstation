@@ -29,4 +29,26 @@ describe("bounded ERP Chinese title suggestions", () => {
     expect(erpProductTitle("1个灰粉色旅行收纳袋-KPXsh901")).toBe("旅行收纳袋");
     expect(erpProductTitle("1个黑灰色旅行收纳袋-KPXsh901")).toBe("旅行收纳袋");
   });
+  it("recognizes a shared product subject across wood finishes, including repeated color labels", () => {
+    const rows = [specRow("A", "胡桃木色票据夹", ""), specRow("B", "原色原木色票据夹", "")];
+    const result = suggestErpProductTitles(rows);
+    expect(result).toMatchObject({ name: "票据夹", needsChoice: false, candidates: [{
+      rawNames: ["胡桃木色票据夹", "原色原木色票据夹"], platformSkus: ["A", "B"],
+    }] });
+    expect(suggestErpProductTitles([...rows].reverse()).name).toBe("票据夹");
+    expect(suggestErpProductTitles([rows[0], specRow("B", "票据夹", "")]).name).toBe("票据夹");
+    expect(suggestErpProductTitles([specRow("A", "黑色单杯款展示架1个", ""), specRow("B", "白色双杯款展示架1个", "")]).name).toBe("展示架");
+  });
+  it("requires distinct sibling SKUs and keeps model names, accessories and structure differences", () => {
+    const a = specRow("A", "胡桃木色票据夹", "");
+    const b = specRow("B", "原色原木色票据夹", "");
+    expect(suggestErpProductTitles([a]).name).toBe("胡桃木色票据夹");
+    for (const other of [{ ...b, platformSku: "a" }, { ...b, platformSkc: "OTHER" }, { ...b, workspaceId: "OTHER" },
+      specRow("B", "原木色壁挂票据夹", ""), specRow("B", "原木色票据夹底座", "")]) {
+      expect(suggestErpProductTitles([a, other])).toMatchObject({ name: "", needsChoice: true });
+    }
+    expect(suggestErpProductTitles([a, b, specRow("C", "原木色票据夹底座", "")]).candidates.map(c => c.name)).toEqual(["票据夹", "原木色票据夹底座"]);
+    expect(suggestErpProductTitles([specRow("A", "黑色3合1收纳架", ""), specRow("B", "白色3合1收纳架", "")]).name).toBe("3合1收纳架");
+    expect(suggestErpProductTitles([specRow("A", "黑色夹具X200件", ""), specRow("B", "白色夹具X200件", "")]).name).toBe("夹具X200件");
+  });
 });

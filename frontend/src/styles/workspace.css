@@ -1,4 +1,18 @@
 /* Workspace portal */
+.dashboard-metric-card .summary-metric-label svg {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: var(--radius-lg);
+}
+.dashboard-metric-card svg[data-tone="primary"] { color: #2563eb; background: var(--primary-soft); }
+.dashboard-metric-card svg[data-tone="info"] { color: #1f5fc4; background: var(--info-bg); }
+.dashboard-metric-card svg[data-tone="warning"] { color: var(--warning); background: var(--warning-bg); }
+.dashboard-metric-card svg[data-tone="success"] { color: var(--success); background: var(--success-bg); }
+html[data-appearance="dark"] .dashboard-metric-card svg[data-tone="primary"] { color: #6ba7ff; }
+html[data-appearance="dark"] .dashboard-metric-card svg[data-tone="info"] { color: #77aeff; }
+
 .workspace-load-state,
 .workspace-status-strip {
   display: flex;

@@ -331,12 +331,18 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   const groupedReferences = useMemo(() => {
     if (view !== 'reference') return EMPTY_ROWS;
     const groups = groupSelectionReferenceRows(filteredReferences).map(group => {
-      const draft = prestorageById.get(group.productId) ?? (!group.productId && group.variants.every(row => !row.platformSkcConflict)
-        ? prestorageBySkc.get(canonicalPlatformSkc(group.variants[0]?.platformSkc ?? '')) : null);
+      const first = group.variants[0];
+      const skc = first.platformSkc && canonicalPlatformSkc(first.platformSkc);
+      const draft = prestorageById.get(group.productId) ?? (!group.productId && skc && group.variants.every(row => !row.platformSkcConflict)
+        ? prestorageBySkc.get(skc) : null);
+      const unlinked = group.productId ? undefined : referenceSnapshot?.unlinkedReadiness?.[skc || `SKU:${first.canonicalPlatformSku}`];
+      const readiness = draft?.readiness ?? unlinked;
+      const pendingName = readiness?.missing?.some(issue => issue.key === 'title_choice');
       return { ...group, productId: group.productId ?? draft?.id,
+        productName: draft?.name || unlinked?.productName || (pendingName ? '商品名称待选择' : draft ? '未命名商品' : group.productName),
         productStatus: draft ? 'draft' : group.variants.find(row => row.productId === group.productId)?.productStatus,
         autoPromote: draft?.autoPromote,
-        prestorageReadiness: draft?.readiness ?? (!group.productId ? referenceSnapshot?.unlinkedReadiness?.[group.variants[0]?.platformSkc ? canonicalPlatformSkc(group.variants[0].platformSkc) : `SKU:${group.variants[0]?.canonicalPlatformSku}`] : undefined),
+        prestorageReadiness: readiness,
       };
     });
     const groupedIds = new Set(groups.map(group => group.productId));

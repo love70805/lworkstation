@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.1 稳定版
+
+首页恢复彩色指标图标和商品占比圆盘。商品档案主图完整居中，多规格 ERP 名称可识别共同商品名。[2.5.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.1)
+
 ## 2.5.0 稳定版
 
 月度账本按批次查看和下载台账原件，历史文件按指纹补存。首页趋势与利润核算独立选店，盈利构成显示完整商品编号。[2.5.0 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.0)
