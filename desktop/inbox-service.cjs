@@ -423,6 +423,7 @@ function createInboxServiceController({
   async function start() {
     stopping = false;
     const result = await identifyAndProbe();
+    if (stopping) return { ok: false, stopped: true };
     if (result.kind !== "offline") {
       publish({
         status: "conflict",
@@ -438,7 +439,9 @@ function createInboxServiceController({
     startPolling();
     for (let attempt = 0; attempt < 40; attempt += 1) {
       await delay(125);
+      if (stopping) return { ok: false, stopped: true };
       const health = await identifyAndProbe({ authenticate: true });
+      if (stopping) return { ok: false, stopped: true };
       if (health.kind === "shopeers") {
         applyHealth(health.payload);
         return { ok: true, reused: false };

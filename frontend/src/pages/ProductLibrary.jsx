@@ -1,11 +1,12 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, BarChart3, CheckCircle2, Copy, Download, ExternalLink, GitMerge, Image, Inbox, Pencil, Plus, Search, Settings2, Tag, Trash2, WalletCards, Warehouse, X } from "lucide-react";
+import { AlertCircle, BarChart3, CheckCircle2, Copy, Download, GitMerge, Image, Inbox, Pencil, Plus, Search, Settings2, Tag, Trash2, WalletCards, Warehouse, X } from "lucide-react";
 import AppShell from "../components/AppShell";
 import DataTable from "../components/DataTable";
 import LibraryFilterBar, { LibraryFilterField } from "../components/LibraryFilterBar";
 import SelectionSalesTag from "../components/SelectionSalesTag";
 import ProductDataReadiness from "../components/ProductDataReadiness";
+import ProductSupplierCell from "../components/ProductSupplierCell";
 import { productDataStatusLabel } from "../domain/productPublication";
 import { SELECTION_SALES_LABELS } from "../domain/selectionSalesLabels";
 import ReferenceGroupRows, { ReferenceTableHeader } from "./ReferenceGroupRows";
@@ -46,7 +47,7 @@ const PRODUCT_FILTERS_KEY = "shopeers-product-library-filters-v1";
 const EMPTY_ROWS = [];
 const catalogRowId = row => row.id;
 const SKU_PREVIEW_COUNT = 5;
-const COMPACT_COLUMN_IDS = new Set(["selection", "image", "name", "suppliers", "cost", "salePrice", "referenceProfit", "store", "productStatus", "updatedAt"]);
+const COMPACT_COLUMN_IDS = new Set(["selection", "image", "name", "cost", "salePrice", "referenceProfit", "store", "productStatus", "updatedAt", "suppliers"]);
 const matchesProductQuery = createSelectionSearchIndex((product) => [
   product.name, product.supplier, product.platformSkc, product.supplierNumbers ?? [],
   (product.supplierProfiles ?? []).map((supplier) => [supplier.supplierCode, supplier.supplierName]),
@@ -420,7 +421,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       cell: ({ row }) => <input className="row-select-input" type="checkbox" aria-label={`选择 ${row.original.name}`} checked={selectedProductIdSet.has(row.original.id)} onChange={() => toggleProductSelection(row.original.id)} onClick={(event) => event.stopPropagation()} />,
       meta: { headerStyle: { width: 48 }, cellStyle: { width: 48 } },
     },
-    { id: "image", header: "商品图", enableSorting: false, cell: ({ row }) => <ProductThumb product={row.original} />, meta: { headerStyle: { width: 68 } } },
+    { id: "image", header: "商品图", enableSorting: false, cell: ({ row }) => <ProductThumb product={row.original} />, meta: { headerStyle: { width: 60 } } },
     {
       accessorKey: "name",
       header: "SKC 商品档案",
@@ -439,28 +440,20 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       </div>,
     },
     {
-      id: "suppliers",
-      header: "供应商与 1688 来源",
-      enableSorting: false,
-      cell: ({ row }) => {
-        const suppliers = row.original.supplierProfiles ?? row.original.offers ?? [];
-        return suppliers.length ? <div className="product-supplier-stack">{suppliers.map((offer) => <span className="product-supplier-line" key={`${offer.id ?? offer.supplierCode}-${offer.sourceUrl ?? ""}`}><span><strong>{offer.supplierName || "未填写供应商"}</strong><small>{"1688 供应商"}</small></span>{offer.sourceUrl ? <a href={offer.sourceUrl} target="_blank" rel="noreferrer" title="打开 1688 来源" aria-label={`打开 ${offer.supplierName || row.original.name} 的 1688 来源`} onClick={(event) => event.stopPropagation()}><ExternalLink size={14} /></a> : null}</span>)}</div> : <span className="pending-text">待补供应商</span>;
-      },
-    },
-    {
-      id: "warehouseSku",
+      id: "warehouseSku", meta: { headerStyle: { width: 146 } },
       header: "ERP 仓库 SKU",
       enableSorting: false,
       cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-warehouse-stack">{row.original.displaySkuReferences.map((sku) => <span className="product-warehouse-line" key={sku.id ?? sku.platformSku}>{sku.warehouseSku ? <><Warehouse size={14} /><strong className="mono">{sku.warehouseSku}</strong></> : <Badge tone="warning">待映射</Badge>}</span>)}</span>,
     },
-    { accessorKey: "cost", header: "SKU 参考成本", cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-cost-stack">{row.original.displaySkuReferences.map((sku) => <span className="product-cost-line" key={sku.id ?? sku.platformSku}>{sku.unitCost == null ? <Badge tone="warning">待补</Badge> : <><strong className="mono money-cell">{money(sku.unitCost, ["erp", "erp_reference"].includes(sku.source) ? 4 : 2)}</strong><Badge tone={sku.source === "erp" ? "success" : ["manual_confirmed", "erp_reference"].includes(sku.source) ? "info" : "neutral"}>{catalogSourceLabels[sku.source] ?? "参考"}</Badge></>}</span>)}</span> },
-    { accessorKey: "salePrice", header: "SKU 售价", cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-price-stack">{row.original.displaySkuReferences.map((sku) => <span className="product-price-line mono" key={sku.id ?? sku.platformSku}>{sku.salePrice == null ? "待填写" : money(sku.salePrice)}</span>)}</span> },
-    { id: "referenceProfit", header: "参考单件利润", enableSorting: false, cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-profit-stack">{row.original.displaySkuReferences.map((sku) => <span className={`product-profit-line ${sku.referenceUnitProfit == null ? "" : sku.referenceUnitProfit < 0 ? "danger-text" : "success-text"}`} key={sku.id ?? sku.platformSku}>{sku.referenceUnitProfit == null ? <span className="pending-text">待成本/售价</span> : <><strong className="mono">{money(sku.referenceUnitProfit)}</strong><small>{percent(sku.referenceProfitRate)}</small></>}</span>)}</span> },
-    { accessorKey: "store", header: "店铺", cell: ({ getValue }) => <Badge>{getValue()}</Badge> },
-    { id: "productStatus", header: "状态", cell: ({ row }) => { const resolved = resolveProductStatus(row.original, salesStatusDefinitions); const definition = resolveSalesStatus(resolved.statusId); return <span><Badge tone={definition?.tone ?? "neutral"} dot>{definition?.label ?? "未设置"}</Badge>{row.original.legacyStatusConflict || resolved.legacyConflict ? <small className="row-subtitle">旧状态待选择</small> : null}</span>; } },
-    { id: "salesLabel", header: "月末七天销量", enableSorting: false, cell: ({ row }) => <SelectionSalesTag item={row.original.automaticSalesTag} /> },
-    { id: "dataReadiness", header: "参考与核算状态", enableSorting: false, cell: ({ row }) => <ProductDataReadiness readiness={row.original.dataReadiness} /> },
-    { accessorKey: "updatedAt", header: "最后更新", cell: ({ getValue }) => <span className="mono">{formatUpdatedAt(getValue())}</span> },
+    { accessorKey: "cost", meta: { headerStyle: { width: 170 } }, header: "SKU 参考成本", cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-cost-stack">{row.original.displaySkuReferences.map((sku) => <span className="product-cost-line" key={sku.id ?? sku.platformSku}>{sku.unitCost == null ? <Badge tone="warning">待补</Badge> : <><strong className="mono money-cell">{money(sku.unitCost, ["erp", "erp_reference"].includes(sku.source) ? 4 : 2)}</strong><Badge tone={sku.source === "erp" ? "success" : ["manual_confirmed", "erp_reference"].includes(sku.source) ? "info" : "neutral"}>{catalogSourceLabels[sku.source] ?? "参考"}</Badge></>}</span>)}</span> },
+    { accessorKey: "salePrice", meta: { headerStyle: { width: 104 } }, header: "SKU 售价", cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-price-stack">{row.original.displaySkuReferences.map((sku) => <span className="product-price-line mono" key={sku.id ?? sku.platformSku}>{sku.salePrice == null ? "待填写" : money(sku.salePrice)}</span>)}</span> },
+    { id: "referenceProfit", meta: { headerStyle: { width: 132 } }, header: "参考单件利润", enableSorting: false, cell: ({ row }) => row.original.skuCount === 0 ? <span className="pending-text">--</span> : <span className="product-profit-stack">{row.original.displaySkuReferences.map((sku) => <span className={`product-profit-line ${sku.referenceUnitProfit == null ? "" : sku.referenceUnitProfit < 0 ? "danger-text" : "success-text"}`} key={sku.id ?? sku.platformSku}>{sku.referenceUnitProfit == null ? <span className="pending-text">待成本/售价</span> : <><strong className="mono">{money(sku.referenceUnitProfit)}</strong><small>{percent(sku.referenceProfitRate)}</small></>}</span>)}</span> },
+    { accessorKey: "store", meta: { headerStyle: { width: 78 } }, header: "店铺", cell: ({ getValue }) => <Badge>{getValue()}</Badge> },
+    { id: "productStatus", meta: { headerStyle: { width: 94 } }, header: "状态", cell: ({ row }) => { const resolved = resolveProductStatus(row.original, salesStatusDefinitions); const definition = resolveSalesStatus(resolved.statusId); return <span><Badge tone={definition?.tone ?? "neutral"} dot>{definition?.label ?? "未设置"}</Badge>{row.original.legacyStatusConflict || resolved.legacyConflict ? <small className="row-subtitle">旧状态待选择</small> : null}</span>; } },
+    { id: "salesLabel", meta: { headerStyle: { width: 128 } }, header: "月末七天销量", enableSorting: false, cell: ({ row }) => <SelectionSalesTag item={row.original.automaticSalesTag} /> },
+    { id: "dataReadiness", meta: { headerStyle: { width: 200 } }, header: "参考与核算状态", enableSorting: false, cell: ({ row }) => <ProductDataReadiness readiness={row.original.dataReadiness} /> },
+    { accessorKey: "updatedAt", meta: { headerStyle: { width: 113 } }, header: "最后更新", cell: ({ getValue }) => <span className="mono">{formatUpdatedAt(getValue())}</span> },
+    { id: "suppliers", meta: { headerStyle: { width: 145 } }, header: "供应商与 1688 来源", enableSorting: false, cell: ({ row }) => <ProductSupplierCell product={row.original} /> },
   ], [allFilteredSelected, duplicateSkcCountByProductId, notify, salesStatusDefinitions, selectedProductIdSet, navigate]);
 
   const referenceColumns = useMemo(() => [{

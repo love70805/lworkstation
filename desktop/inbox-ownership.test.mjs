@@ -96,6 +96,14 @@ try {
     if (raceListening) await new Promise(resolve => raceServer.close(resolve));
   }
 
+  // The user may quit from the home screen while the port check is in flight.
+  const cancelled = controller(await unusedPort());
+  const interrupted = cancelled.start();
+  await cancelled.stop({ wait: true });
+  assert.deepEqual(await interrupted, { ok: false, stopped: true });
+  assert.equal(cancelled.getState().status, 'stopped');
+  assert.equal(cancelled.getOwnedPid(), null);
+
   const port = await unusedPort();
   const managed = controller(port);
   const sendManaged = workspaceTransport(managed);

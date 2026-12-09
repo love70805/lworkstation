@@ -294,6 +294,35 @@ it("keeps the default library compact and exposes historical captures only when 
   expect(container.querySelector('[title="编辑采集记录"]')).toBeTruthy();
 });
 
+it('keeps suppliers after operating data in both views and opens the sources outside the product row', async () => {
+  const supplierProfiles = Array.from({ length: 6 }, (_, i) => ({
+    supplierId: 'supplier-' + i, supplierName: '家居用品供应商' + i,
+    sourceUrl: i === 2 ? '' : `https://detail.1688.com/offer/${100 + i}.html`,
+  }));
+  await db.products.add({ id: 'SOURCES', workspaceId: 'workspace-default', name: '杯架', platformSkc: 'CUP-RACK',
+    status: 'active', store: '627', attributes: { supplierProfiles } });
+  await mount();
+  await waitFor(() => container.querySelector('.product-supplier-toggle'));
+  const assertFolded = () => {
+    const table = container.querySelector('.product-table');
+    expect(table.querySelector('thead th:last-child').textContent).toContain('供应商与 1688 来源');
+    expect(table.querySelector('tbody td:last-child .product-supplier-toggle').textContent).toContain('6 条来源');
+    expect(table.textContent).not.toContain('家居用品供应商');
+  };
+  assertFolded();
+  await act(async () => button('全部字段').click());
+  await waitFor(() => container.querySelector('.product-table-all'));
+  assertFolded();
+  const before = router.state.location.pathname;
+  await act(async () => container.querySelector('.product-supplier-toggle').click());
+  await waitFor(() => document.querySelector('.product-supplier-popover'));
+  expect(document.querySelectorAll('.product-supplier-popover li')).toHaveLength(6);
+  expect(document.querySelectorAll('.product-supplier-popover a')).toHaveLength(5);
+  expect(document.querySelector('.product-supplier-popover').textContent).toContain('待补链接');
+  expect(container.querySelector('.product-table tbody .product-supplier-line')).toBeNull();
+  expect(router.state.location.pathname).toBe(before);
+});
+
 it('previews five SKU branches per product, expands all columns together and searches hidden branches', async () => {
   await saveProductCatalogRecord({ draft: { ...draft, variants: Array.from({ length: 40 }, (_, i) => ({ ...draft.variants[0], platformSku: `BRANCH-${String(i).padStart(2, '0')}`, attribute: `规格${i}` })) } });
   await mount(); await waitFor(() => container.querySelector('.product-table .product-sku-toggle'));
