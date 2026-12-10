@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.5.5",
+  "version": "2.5.6",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/product-library-and-home-trend-2-5-5",
+  "integrationBranch": "codex/catalog-name-inference-2-5-6",
   "requiredCommits": [
     {
-      "module": "release-2.5.4",
-      "commit": "dd6e0e03f86e1216220eee7fef277a70b182d233"
+      "module": "release-2.5.5",
+      "commit": "610cdc7960d5c066cee231987bb988fbf88b5c6e"
     }
   ]
 }

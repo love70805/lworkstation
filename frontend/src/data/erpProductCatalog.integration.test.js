@@ -34,6 +34,30 @@ describe("ERP catalog draft projection", () => {
     expect((await getProductEditorSnapshot({ productId: product.id })).draft.name).toBe("档案票据夹");
   });
 
+  it("compares only sibling SKUs when several families are collected together", async () => {
+    const families = [
+      { skc: "TRIM", names: ["桦木风铃【雁阵】", "桦木风铃【鹤羽】"], options: ["图案:雁阵", "图案:鹤羽"], expected: "桦木风铃" },
+      { skc: "GLASS", names: ["桦木量杯(30ml)2只", "桦木量杯(50ml)4只"], options: ["30ml", "50ml"], expected: "桦木量杯" },
+      { skc: "STAND", names: ["桦木风铃", "桦木风铃底座"], options: ["标准", "底座"], expected: "" },
+    ];
+    const rows = families.flatMap(({ skc, names, options }) => names.map((productName, index) => {
+      const mapping = { platformSkc: skc, platformSku: skc + "-" + index, warehouseSku: "WH-" + skc + index,
+        productName, attribute: options[index] };
+      return { ...erpProductCatalogFixture(), ...mapping, catalogQuerySkcs: [skc], catalogMappings: [mapping], purchaseRecords: [] };
+    }));
+    await db.erpCostRows.bulkAdd(rows);
+    const selection = await getSelectionPrestorageSnapshot();
+    for (const { skc, expected, options, names } of families) {
+      const editor = await getProductEditorSnapshot({ platformSku: skc + "-0" });
+      expect(selection.unlinkedReadiness[skc].productName).toBe(expected);
+      expect(editor.draft.name).toBe(expected);
+      expect(editor.prefill.needsTitleChoice).toBe(!expected);
+      expect(editor.draft.variants.map(row => row.attribute)).toEqual(options);
+      expect(editor.prefill.titleCandidates.flatMap(item => item.rawNames).sort()).toEqual(names.map(s => s.normalize("NFKC")).sort());
+    }
+    expect(await db.products.count()).toBe(0);
+  });
+
   it('saves and restores all supplier links and SKU/order associations without any chosen common URL', async () => {
     const suppliers = [
       { id: 'SUP-A', stableSupplierId: 'ERP-A', supplierName: '同名供货方', catalogSource: 'erp', sourceUrl: '', sourceLinks: [{ url: 'https://detail.1688.com/offer/900000000003.html' }, { url: 'https://shop-a.1688.com/' }], sourceRecords: [{ platformSku: 'SKU-A', recordId: 'ORDER-A' }], variants: [{ platformSku: 'SKU-A' }] },
