@@ -5,9 +5,25 @@ import { CostFraction, Exact } from './profitAmounts';
 
 export const shopTotalLabel = store => (/店(?:铺)?$/.test(store) ? store : store+' 店')+'合计';
 
+export function profitRateValue(profit, revenue) {
+  if (profit == null || revenue == null || new Exact(revenue).isZero()) return null;
+  return new Exact(profit).div(revenue).times(100);
+}
+
 export function shopProfitRate(profit, revenue) {
-  if (profit == null || revenue == null || new Exact(revenue).isZero()) return '—';
-  return new Exact(profit).div(revenue).times(100).toFixed(2, Exact.ROUND_HALF_UP)+'%';
+  const rate = profitRateValue(profit, revenue);
+  return rate == null ? '—' : rate.toFixed(2, Exact.ROUND_HALF_UP) + '%';
+}
+
+export function salesProductProfit(row) {
+  return row?.dispatchAmountExact == null ? row?.profitExact : row.salesProfitExact;
+}
+
+export function salesMarginText(row) {
+  if (row?.revenueExact == null) return '待查';
+  if (new Exact(row.revenueExact).isZero()) return '—';
+  const profit = salesProductProfit(row);
+  return profit == null ? '待核' : shopProfitRate(profit, row.revenueExact);
 }
 
 function shopSection(store, label, kind, lines, deduction) {

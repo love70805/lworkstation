@@ -43,7 +43,7 @@ export default function SelectionPrestorageAutomation() {
           try {
             await promoteSelectionPrestorageRecords({ productIds: ready.slice(index, index + 20).map(product => product.id), expectedWorkspaceId: snapshot.workspaceId });
           } catch (error) {
-            if (mounted.current) notify(`预存资料自动进入选品库失败：${error.message}。可在预存区重新检查。`, 'error');
+            if (mounted.current) notify(`预存资料自动进入商品库失败：${error.message}。可在预存区重新检查。`, 'error');
           }
         }
         const currentIds = new Set(snapshot.products.map(product => `${snapshot.workspaceId}:${product.id}`));

@@ -75,7 +75,7 @@ describe("selection read recovery", () => {
   it("reuses the loaded reference subscription when switching product tabs", async () => {
     await saveProductCatalogRecord({draft});
     await mount();
-    await waitFor(() => [...container.querySelectorAll('[role=tab] small')].every(label => /^\d+$/.test(label.textContent)) && field("搜索商品档案"));
+    await waitFor(() => [...container.querySelectorAll('[role=tab] small')].map(label => label.textContent).join('、') === '1 份、0 组' && field("搜索商品档案"));
     const reads = faults.referenceReads;
     await act(async () => container.querySelectorAll('[role=tab]')[1].click());
     await waitFor(() => field("搜索预存资料") && container.textContent.includes("暂无待补齐的预存资料"));
@@ -215,7 +215,7 @@ it("keeps catalog SKCs out of prestorage even with a saved historical all-record
   await mount("/products?view=reference");
   await waitFor(() => container.querySelector(".selection-reference-table")?.textContent.includes("PENDING-SKU"));
   expect(container.querySelector(".selection-reference-table").textContent).not.toContain("RECOVERY-SKC");
-  await act(async () => [...container.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('选品商品库')).click());
+  await act(async () => [...container.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('商品库')).click());
   await waitFor(() => button('补齐 1 个新增 SKU'));
   await change('搜索商品档案', 'UNLINKED-SKU');
   await waitFor(() => container.textContent.includes('匹配 1 / 1 条'));

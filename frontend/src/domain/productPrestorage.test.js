@@ -9,7 +9,8 @@ it('distinguishes valid explicit zero and tiny costs from empty prices, and does
 });
 it('blocks placeholder titles, invalid links, unresolved sources and title choices', () => {
   const result = productPrestorageReadiness({ draft: { ...draft, name: '未命名商品', imageUrl: 'javascript:alert(1)', sourceUrl: 'abc', identityConflicts: [{ platformSku: 'A' }] }, historicalRows, prefill: { needsTitleChoice: true, conflicts: [{ platformSku: 'A', field: 'attribute' }] } });
-  expect(result.labels).toEqual(expect.arrayContaining(['商品名称', '商品图片', '供应商来源链接', '商品身份冲突', '商品名称待选择', '资料来源冲突']));
+  expect(result.labels).toEqual(expect.arrayContaining(['商品图片', '供应商来源链接', '商品身份冲突', '商品名称待选择', '资料来源冲突']));
+  expect(result.labels).not.toContain('商品名称');
 });
 it('requires every retained variant and honors explicit source resolution', () => {
   const result = productPrestorageReadiness({ draft: { ...draft, variants: [...draft.variants, { platformSku: 'B' }] }, historicalRows });

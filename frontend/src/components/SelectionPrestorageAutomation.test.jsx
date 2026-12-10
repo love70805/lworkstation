@@ -41,7 +41,7 @@ it('reports a rolled-back automatic write and accepts an explicit retry of the s
   const add = db.auditEvents.add.bind(db.auditEvents);
   const spy = vi.spyOn(db.auditEvents, 'add').mockImplementation(event => event.after?.systemSource === 'prestorage-auto-promotion' ? Promise.reject(new Error('暂时写入失败')) : add(event));
   await act(async () => receiveCost());
-  await waitFor(() => container.textContent.includes('自动进入选品库失败'));
+  await waitFor(() => container.textContent.includes('自动进入商品库失败'));
   expect((await db.products.get(product.id)).status).toBe('draft');
   spy.mockRestore();
   await act(async () => window.dispatchEvent(new Event('lworkstation:retry-prestorage')));

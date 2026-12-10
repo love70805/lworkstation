@@ -48,6 +48,7 @@ function variantSubject(name) {
   const subject = name
     .replace(/^(?:(?:(?:深|浅|亮|暗)?(?:玫红|黑|白|红|蓝|绿|黄|紫|粉|灰|棕|橙|米|银|金){1,3}色|(?:胡桃木|原木|橡木|榉木|柚木|原)色|[单双](?:杯|座)款)[\s·:/-]*)+/u, "")
     .replace(/[\s·:/-]*(?<![A-Za-z0-9])\d+\s*(?:pcs?|个|件|只)$/i, "")
+    .replace(/[\s·:/-]*(?<![A-Za-z0-9])(?:X{0,3}[SL]|M|mini)\s*码$/i, "")
     .trim();
   return /[\p{Script=Han}A-Za-z]{2}/u.test(subject) ? subject : name;
 }

@@ -1,5 +1,13 @@
 /* Product library */
-.product-collection-tools { margin:0 0 16px; padding:18px; scroll-margin-block-start:72px; }
+.product-library-navigation { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:end; gap:0 12px; }
+.product-library-navigation .product-view-tabs { margin-block:0; }
+.product-archive-toggle { align-self:center; margin:4px 0; }
+.product-archive-toggle[aria-expanded="true"] svg:last-child { transform:rotate(180deg); }
+.product-collection-tools { grid-column:1/-1; margin:10px 0 0; padding:16px 18px; scroll-margin-block-start:72px; }
+@media (max-width:700px) {
+  .product-library-navigation { grid-template-columns:minmax(0,1fr); }
+  .product-archive-toggle { justify-self:start; }
+}
 .product-archive-entry { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .product-archive-entry h2 { font-size:16px; margin:0; }
 .product-archive-entry p { margin:6px 0; color:var(--text-muted); font-size:13px; }

@@ -6,8 +6,23 @@ import { groupProfitRowsBySkc } from '../lib/profit';
 import { formatProfitAmount, summarizeProfitRows } from '../lib/profitPrecision';
 import { profitCostFields } from './profitPageProjection';
 import { costEvaluationPeriod } from './inventoryAccounting';
-import { buildSalesProfitAnalysis, combinedProfit, withDetailProfit } from './salesProfitAnalysis';
+import { buildSalesProfitAnalysis, combinedProfit, storeTotals, withDetailProfit } from './salesProfitAnalysis';
 import { aggregatePeriodSalesDetails } from './salesPeriodDetails';
+import { salesMarginText } from './shopProfitBreakdown';
+
+it('keeps missing revenue, pending cost, zero profit and returns distinct in sales margins', () => {
+  expect(salesMarginText(storeTotals([]))).toBe('待查');
+  expect(salesMarginText(storeTotals([{revenueExact:null, profitExact:'0'}]))).toBe('待查');
+  expect(salesMarginText({revenueExact:'30',profitExact:'7',dispatchAmountExact:'7',salesProfitExact:null})).toBe('待核');
+  expect(salesMarginText({revenueExact:'0',profitExact:'-12'})).toBe('—');
+  expect(salesMarginText({revenueExact:'20',profitExact:'0'})).toBe('0.00%');
+  expect(salesMarginText({revenueExact:'-20',profitExact:'-2.5'})).toBe('12.50%');
+  const priced = {revenueExact:'1',quantityExact:'1',profitExact:'1.33',profitFraction:['4','3'],
+    salesProfitExact:'0.33',salesProfitFraction:['1','3'],dispatchAmountExact:'1'};
+  const total = storeTotals([storeTotals([priced]),{revenueExact:'2',quantityExact:'1',profitExact:'0.66',profitFraction:['2','3']}]);
+  expect(total.salesProfitExact).toBe('1');
+  expect(salesMarginText(total)).toBe('33.33%');
+});
 
 it.each([
   ['weighted', '4.13', '10.325', '18.04922', '19.48432'],

@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.5 稳定版
+
+首页按期间展示各店商品利润率，商品明细支持利润率排序。商品档案采集完成后自动收起，多尺码商品共用经规格印证的名称。[2.5.5 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.5)
+
 ## 2.5.4 稳定版
 
 首页先读取趋势，跨天保留有效的历史月份结果。商品预存检查减少重复校验，采购参考价在后台计算。[2.5.4 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.4)
