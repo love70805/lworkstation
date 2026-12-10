@@ -52,6 +52,19 @@ it('prepares imported profit sales at idle and the next page reuses the same cal
     expect(worker.mock.calls.filter(([kind])=>kind === 'profit-page-sales')).toHaveLength(1);
   } finally { worker.mockRestore(); }
 });
+it('keeps the first and final rows in order across paired pages, gaps and a short last page', async () => {
+  const sale = await db.salesRows.toCollection().first();
+  const rows = Array.from({ length: 2000 }, (_, i) => ({
+    ...sale, id: sale.id + i + (i < 1500 ? 1 : 4), platformSku: 'SKU-' + i,
+  }));
+  await db.salesRows.bulkAdd(rows);
+  const ledger = await db.ledgers.get('L');
+  const chunks = await readPageSaleChunks('W', 'L');
+  expect(chunks).toHaveLength(3);
+  const items = await readCostSaleIdentities(ledger, false);
+  expect(items.map(item => item.platformSku)).toEqual(['A', ...rows.map(row => row.platformSku)]);
+});
+
 it('reuses identities from an actual page read and invalidates them after changing a sale in place', async () => {
   const ledger = await db.ledgers.get('L');
   await readPageSaleChunks('W','L');
@@ -163,6 +176,33 @@ it('reuses persisted exact results after closing databases and discarding proces
   await cachedDerived({ ...options, formula: 'test@2' });
   await cachedDerived({ ...options, scope: ['other', 'L', '甲'] });
   expect(compute).toHaveBeenCalledTimes(3);
+});
+
+it('keeps completed daily trends through cache pressure, but refreshes open dates and changed sales', async () => {
+  const date = vi.spyOn(Date.prototype, 'toLocaleDateString');
+  const worker = vi.spyOn(computation, 'runDerivedComputation');
+  const calls = () => worker.mock.calls.filter(([kind]) => kind === 'sales').length;
+  const read = async today => {
+    date.mockReturnValue(today);
+    return readLedgerSalesAnalytics({ workspaceId: 'W', ledgerId: 'L' });
+  };
+  try {
+    await read('2026-08-01');
+    await read('2026-08-02');
+    await read('2026-09-01');
+    expect(calls()).toBe(3);
+    for (let i = 0; i < 30; i++) {
+      await cachedDerived({ scope: ['W', 'L', i], formula: 'detail@1', compute: async () => i });
+    }
+    expect(await derivedCacheDb.entries.count()).toBeLessThanOrEqual(24);
+    clearDerivedMemory();
+    expect((await read('2026-09-02')).chartMonth.today).toBe('2026-09-02');
+    expect(calls()).toBe(3);
+    await db.salesRows.add({ workspaceId: 'W', ledgerId: 'L', store: '甲', platformSku: 'B',
+      quantity: 1, amount: 1, amountExact: '1', sourceAddedDate: '2026-08-02' });
+    expect((await read('2026-09-02')).monthTotalsExact.revenueExact).toBe('1.009');
+    expect(calls()).toBe(4);
+  } finally { date.mockRestore(); worker.mockRestore(); }
 });
 
 it('shares the raw snapshot for detail callers and retains only chart aggregates for navigation', async () => {

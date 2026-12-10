@@ -70,7 +70,7 @@ function filterChartMonth(month, hidden, includeDays) {
   };
 }
 
-function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, stores, onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef }) {
+function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, stores, onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef, onInitialTrend }) {
   const scope = JSON.stringify([workspaceId, ledgerId, store]);
   const homePreference = checkpointRef && 'home-trend:' + scope;
   const [initial] = useState(() => readTrendCheckpoint(historyEntry,scope) ?? readTrendCheckpoint(homePreference,scope) ?? {});
@@ -102,10 +102,13 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const data = result?.scope === scope ? result.data : null;
   const salesMonth = useMemo(() => data ? { ...(data.chartMonth ?? buildSalesMonth(data, { store })), ledgerId } : null, [data, store, ledgerId]);
   const daily = view === 'daily';
-  const calendar = useMemo(() => salesMonth ? salesMonthRange([
+  // The workspace has already checked the ledger's owner and period. Start
+  // the daily profit read alongside sales instead of waiting for all rows.
+  const period = salesMonth?.period ?? (daily ? ledgers.find(item => item.id === ledgerId)?.period : null);
+  const calendar = useMemo(() => period ? salesMonthRange([
     ...ledgers.map(item => ({ ledgerId: item.id, period: item.period })),
-    { ledgerId, period: salesMonth.period },
-  ]) : empty, [ledgers, ledgerId, salesMonth?.period]);
+    { ledgerId, period },
+  ]) : empty, [ledgers, ledgerId, period]);
   const imported = useMemo(() => calendar.filter(month => !month.missingLedger).reverse(), [calendar]);
   const activeRange = monthFilter === 'all' || monthFilter === 'recent3' || imported.some(month => month.period === monthFilter)
     ? monthFilter : daily ? imported[0]?.period : 'recent3';
@@ -139,17 +142,18 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
 
   const comparisonLedgers = useMemo(() => {
     const ids = new Set();
+    if (daily) return ids;
     salesRange.forEach((month,index) => {
       const previous = salesRange[index-1] ?? precedingSlot;
       if (!month.isCurrent || !month.cutoff || !previous || previous.missingLedger) return;
       ids.add(month.ledgerId); ids.add(previous.ledgerId);
     });
     return ids;
-  },[salesRange,precedingSlot]);
+  },[salesRange,precedingSlot,daily]);
   const profitScope = JSON.stringify([monthsScope, daily, [...comparisonLedgers]]);
   const previousProfitMonths = useRef(null);
   const profitResult = useLiveQuery(async () => {
-    if (!data) return null;
+    if (!period) return null;
     const byLedger = {}, errors = {};
     for (const id of JSON.parse(requestedIds)) {
       try { byLedger[id] = await readSalesProfitAnalysis({ workspaceId, ledgerId: id, store, daily:daily || comparisonLedgers.has(id) }, previousProfitMonths.current?.[id]); }
@@ -157,8 +161,14 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     }
     previousProfitMonths.current = byLedger;
     return { scope: profitScope, byLedger, errors };
-  }, [profitScope, Boolean(data)]);
+  }, [profitScope, period]);
   const profitData = profitResult?.scope === profitScope ? profitResult : null;
+  const settled = Boolean(result?.error || historyError || (data && !historyPending && profitData));
+  useEffect(() => {
+    if (!onInitialTrend || !settled) return;
+    const frame = requestAnimationFrame(onInitialTrend);
+    return () => cancelAnimationFrame(frame);
+  }, [settled, onInitialTrend]);
   const rangeMonths = useMemo(() => salesRange.map(item => withChartProfit(item, profitData?.byLedger[item.ledgerId])), [salesRange, profitData]);
   const actualMonths = useMemo(() => rangeMonths.filter(item => !item.missingLedger), [rangeMonths]);
   const storeNames = useMemo(() => [...new Map(actualMonths.flatMap(item => item.monthlySegments ?? []).map(segment => [salesStoreKey(segment.store), segment.store])).values()].sort(compareSalesStores), [actualMonths]);
@@ -355,7 +365,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const profitTitle = hasDispatch ? '利润贡献' : '商品利润';
   const scopeNames = storeNames.filter(name => visibleStoreKeys.includes(salesStoreKey(name)));
   const scopeLabel = noStores ? '未选择店铺' : narrowed ? (scopeNames.length <= 3 ? '所选店铺 ' + scopeNames.join('、') : '已选 ' + scopeNames.length + ' 家店铺') : store === 'all' ? '' : store;
-  if (!result || result.scope !== scope) return <Panel>正在读取每日销售...</Panel>;
+  if (!result || result.scope !== scope || (onInitialTrend && !settled)) return <Panel>正在读取每日销售...</Panel>;
   if (result.error) return <Panel><p role="alert">{result.error}</p></Panel>;
   const missingMonths = slots.filter(item => item.missingLedger).map(item => item.period);
   const coverageLabel = [scopeLabel, slots.length > 1 && '已导入 '+(slots.length - missingMonths.length)+' 个月'].filter(Boolean).join(' · ');
@@ -451,6 +461,6 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     </>}
   </Panel>;
 }
-export default function SalesAnalytics({ workspaceId, ledgerId, ledgers, store = 'all', stores = [], onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef }) {
-  return <ScopedSalesAnalytics key={JSON.stringify([workspaceId, ledgerId, store, historyEntry])} {...{ workspaceId, ledgerId, ledgers, store, stores, onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef }} />;
+export default function SalesAnalytics({ workspaceId, ledgerId, ledgers, store = 'all', stores = [], onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef, onInitialTrend }) {
+  return <ScopedSalesAnalytics key={JSON.stringify([workspaceId, ledgerId, store, historyEntry])} {...{ workspaceId, ledgerId, ledgers, store, stores, onStoreChange, onOpenProduct, onOpenProfit, historyEntry, checkpointRef, onInitialTrend }} />;
 }

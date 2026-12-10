@@ -31,7 +31,9 @@ export function useWorkspaceLedgerScope(listedLedgers, { home = false } = {}) {
       if (requestedId && !requested) return { search, listedLedgers, workspaceId: member.workspaceId, ledgers, error: '指定账本不存在或不属于当前工作区，请重新选择账本。' };
       const remembered = home && !requested && readTrendCheckpoint('home-month:' + member.workspaceId, member.workspaceId);
       const selected = requested || (remembered && ledgers.find(item => item.id === remembered.ledgerId)) || ledgers[0] || null;
-      const rows = selected ? await readLedgerScopeRows(member.workspaceId, selected.id) : [];
+      // Home derives its legend from the chart (including dispatch-only stores).
+      // Only the ledger selector needs the raw store/supplier combinations.
+      const rows = selected && !home ? await readLedgerScopeRows(member.workspaceId, selected.id) : [];
       if ((await getActiveMemberContext()).workspaceId !== member.workspaceId) return null;
       const query = !selected ? new URLSearchParams() : home ? new URLSearchParams({ ledger: selected.id })
         : workspaceLedgerQuery(selected.id, search, rows, Boolean(requested), { workspaceId: member.workspaceId });

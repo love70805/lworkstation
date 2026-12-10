@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.4 稳定版
+
+首页先读取趋势，跨天保留有效的历史月份结果。商品预存检查减少重复校验，采购参考价在后台计算。[2.5.4 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.4)
+
 ## 2.5.3 稳定版
 
 商品资料将供应商来源折叠在末列。工作站首页和 ERP 收件服务并行启动。[2.5.3 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.3)

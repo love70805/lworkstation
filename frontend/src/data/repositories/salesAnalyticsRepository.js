@@ -48,20 +48,23 @@ export async function readLedgerSalesAnalytics(scope) {
   const { workspaceId, ledgerId, store = 'all' } = scope;
   return retrySourceRead(async () => {
     const revision = sourceRevision();
-    const current = await getActiveMemberContext();
-    const ledger = await db.ledgers.get(ledgerId);
+    const [current, ledger] = await Promise.all([getActiveMemberContext(), db.ledgers.get(ledgerId)]);
     if (!workspaceId || current.workspaceId !== workspaceId || ledger?.workspaceId !== workspaceId) throw new Error('账本不属于当前工作区。');
     assertSourceRevision(revision);
     await observeSourceRevision();
-    const result = await cachedSales(ledgerId, { scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), ledger.period, today], formula: 'daily-sales@6-coverage',
+    // Every day of a past month is already behind the Shanghai calendar cutoff.
+    // Keep source revisions and store scope in the key, but not today's date.
+    const calendar = ledger.period < today.slice(0, 7) ? 'closed' : today;
+    const result = await cachedSales(ledgerId, { scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), ledger.period, calendar], formula: 'daily-sales@6-coverage',
       compute: async () => {
-        const pageChunks = await readPageSaleChunks(workspaceId, ledgerId, {parent:ledger});
+        const [pageChunks, fullBatches] = await Promise.all([readPageSaleChunks(workspaceId, ledgerId, {parent:ledger}), fullMonthBatches(ledger)]);
         const hasStore = store === 'all' || pageChunks.some(chunk => [...chunk.stores.keys()].some(name => canonicalStore(name) === canonicalStore(store)));
-        return { hasStore, data: await runDerivedComputation('sales', { pageChunks, workspaceId, period: ledger.period, store, today, fullBatches:await fullMonthBatches(ledger) }) };
+        return { hasStore, data: await runDerivedComputation('sales', { pageChunks, workspaceId, period: ledger.period, store, today, fullBatches }) };
       } });
     assertSourceRevision(revision);
     if (!result.hasStore && !scope.allowMissingStore) throw new Error('店铺不属于当前账本。');
-    return result.data;
+    const { chartMonth } = result.data;
+    return chartMonth && chartMonth.today !== today ? { ...result.data, chartMonth: { ...chartMonth, today } } : result.data;
   });
 }
 

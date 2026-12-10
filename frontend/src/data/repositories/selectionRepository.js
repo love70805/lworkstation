@@ -1944,7 +1944,9 @@ export async function getSelectionReferenceSnapshot(options = {}) {
       return { ...row, catalogEligible: catalogRowMatches(row, batch), ...(batch ? { catalogQuerySkcs: catalogScope(batch) } : {}) };
     }),
     erpCatalogRows: [...baseCatalogRows, ...importedCatalogRows],
-    erpCatalogReferences: catalogEnvelopes.flatMap(source => erpCatalogReferenceCosts(source.envelope, source)),
+    ...(options.projectedCatalogCosts
+      ? { catalogEnvelopes }
+      : { erpCatalogReferences: catalogEnvelopes.flatMap(source => erpCatalogReferenceCosts(source.envelope, source)) }),
     catalogCoverage: catalogEnvelopes.map(source => ({ batchId: source.batchId, period: source.period, publishedAt: source.publishedAt, platformSkcs: (source.envelope.query.platformSkcs ?? []).map(item => item.platformSkc ?? item), groups: source.coverage ?? null })),
     profitLines: profitLines.filter(workspaceMatch),
     ledgerIdentityRows,
