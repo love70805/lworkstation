@@ -4,33 +4,21 @@ import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 're
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Panel } from '../components/UI';
 import SalesReconciliation from '../components/SalesReconciliation';
+import SalesMarginTable from './SalesMarginTable';
+import { salesMarginText } from '../domain/shopProfitBreakdown';
 import { readLedgerSalesAnalytics, readWorkspaceSalesMonths, readLedgerPeriodSalesDetails } from '../data/repositories/salesAnalyticsRepository';
 import { readSalesProfitAnalysis } from '../data/repositories/salesProfitAnalysisRepository';
 import { readSalesCatalogLinks } from '../data/repositories/selectionRepository';
 import { readTrendCheckpoint, saveTrendCheckpoint } from '../lib/trendNavigation';
 import Decimal from 'decimal.js';
-import { sumCostAmounts } from '../domain/profitAmounts';
 import SalesPeriodDetails, { DispatchSummary, groupedSalesValue } from './SalesPeriodDetails';
-import { combinedProfit, withChartProfit, withDetailProfit } from '../domain/salesProfitAnalysis';
+import { storeTotals, withChartProfit, withDetailProfit } from '../domain/salesProfitAnalysis';
 import { addDispatchContribution } from '../domain/salesDispatchContribution';
 
 const Exact = Decimal.clone({ precision: 80 });
 const workspaceColors = new Map();
 const empty = [];
 const detailKey = (period, storeKey, productView = 'skc') => JSON.stringify([period.ledgerId, period.date, storeKey, period.storeKeys, storeKey ? productView : null]);
-
-function storeTotals(rows) {
-  if (!rows.length) return { revenueExact: null, quantityExact: null, profitExact: null };
-  const sum = key => rows.reduce((total, row) => total.plus(row[key] ?? 0), new Exact(0)).toFixed();
-  const totals = { revenueExact: sum('revenueExact'), quantityExact: sum('quantityExact'), profitExact: combinedProfit(rows) };
-  if (totals.profitExact != null) totals.profitFraction = sumCostAmounts(rows,'profitExact').pair();
-  if (rows.some(row => row.dispatchAmountExact != null)) {
-    totals.dispatchAmountExact = sum('dispatchAmountExact');
-    totals.dispatchQuantityExact = sum('dispatchQuantityExact');
-    totals.salesProfitExact = combinedProfit(rows.map(row => row.dispatchAmountExact == null ? row : { profitExact:row.salesProfitExact, profitFraction:row.salesProfitFraction }));
-  }
-  return totals;
-}
 
 function filterChartMonth(month, hidden, includeDays) {
   if (!month || !hidden.length || month.missingLedger || month.missingStore) return month;
@@ -81,6 +69,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const [selection, setSelection] = useState(initial.selection ?? null);
   const [monthMode, setMonthMode] = useState(initial.monthMode ?? 'comparison');
   const [chartWindow, setChartWindow] = useState(initial.chartWindow ?? null);
+  const [marginPage, setMarginPage] = useState(initial.marginPage ?? 0);
   const [pinnedDate, setPinnedDate] = useState(initial.pinnedDate ?? null);
   if (!workspaceColors.has(workspaceId)) workspaceColors.set(workspaceId, new Map());
   const colorAssignments = useRef(workspaceColors.get(workspaceId));
@@ -213,7 +202,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     const nodes = [];
     for (let node = chartRef.current; node; node = node.parentElement) nodes.push({ node, top: node.scrollTop, left: node.scrollLeft });
     const focus = document.activeElement;
-    positions.current.set(contextKey, { x: window.scrollX, y: window.scrollY, nodes, focusLabel: focus?.getAttribute('aria-label'), storeKey: focus?.getAttribute('data-store-key'), date: focus?.getAttribute('data-date') });
+    const marginScroll = chartRef.current?.querySelector('.sales-margin-scroll')?.scrollLeft;
+    positions.current.set(contextKey, { x: window.scrollX, y: window.scrollY, nodes, marginScroll, focusLabel: focus?.getAttribute('aria-label'), storeKey: focus?.getAttribute('data-store-key'), date: focus?.getAttribute('data-date') });
   }
   function restore(key) { pendingRestore.current = key; }
   const detailReady = !selection || details?.scope === detailScope;
@@ -228,6 +218,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
         || (position.storeKey && node.getAttribute('data-store-key') === position.storeKey)
         || (position.focusLabel && node.getAttribute('aria-label') === position.focusLabel));
       focus?.focus({ preventScroll: true });
+      const marginScroll = chartRef.current?.querySelector('.sales-margin-scroll');
+      if (marginScroll && position.marginScroll != null) marginScroll.scrollLeft = position.marginScroll;
       for (const item of position.nodes) if (item.node.isConnected) { item.node.scrollTop = item.top; item.node.scrollLeft = item.left; }
       window.scrollTo(position.x, position.y);
     });
@@ -248,6 +240,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   }
   function changeRange(next) {
     setMonthFilter(next);
+    setMarginPage(0);
     setPinnedDate(null);
     setChartWindow(null);
     setEmptyLayout(null);
@@ -314,13 +307,13 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       hasStoreSelection: true, missingStores: knownZero ? [] : missingStores };
   }, [details, detailScope, selection, profitData, selectedMonth]);
   function checkpoint(anchor) {
-    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
+    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,marginPage,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
   }
   useEffect(() => {
     if (homePreference) saveTrendCheckpoint(homePreference, scope, {
-      preferredMetric, view, monthMode, monthFilter, chartWindow, pinnedDate, includedStores,
+      preferredMetric, view, monthMode, monthFilter, chartWindow, marginPage, pinnedDate, includedStores,
     });
-  }, [homePreference, scope, preferredMetric, view, monthMode, monthFilter, chartWindow, pinnedDate, includedStores]);
+  }, [homePreference, scope, preferredMetric, view, monthMode, monthFilter, chartWindow, marginPage, pinnedDate, includedStores]);
   useLayoutEffect(() => {
     if (!checkpointRef) return;
     checkpointRef.current = () => checkpoint();
@@ -355,7 +348,8 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const hasProfitAnalysis = actualMonths.some(item => item.accountingMode) || !!scopedDetail?.hasProfitAnalysis;
   const waitingForProfit = !profitData && previousProfitMonths.current != null && preferredMetric !== 'units' && preferredMetric !== 'revenue';
   const selectedMetric = preferredMetric ?? (hasProfitAnalysis || waitingForProfit ? 'amount' : 'revenue');
-  const metric = {units:'quantityExact',revenue:'revenueExact',amount:'profitExact'}[selectedMetric];
+  const marginView = selectedMetric === 'margin';
+  const metric = {units:'quantityExact',revenue:'revenueExact',amount:'profitExact',margin:'profitExact'}[selectedMetric];
   const scale = useMemo(() => daily ? salesScale(plottedMonths, metric)
     : salesGroupedScale(plottedMonths, metric, { monthly: true }), [daily, plottedMonths, metric]);
   const totals = useMemo(() => storeTotals(chartAmounts), [chartAmounts]);
@@ -376,6 +370,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     {id:'amount',label:profitTitle,value:!profitData ? '读取中' : readyForProfit && totals.profitExact != null ? '¥'+groupedSalesValue(totals.profitExact) : '待核',disabled:!hasProfitAnalysis && !canShowProfit && preferredMetric !== 'amount'},
     {id:'revenue',label:'销售原额',value:totals.revenueExact == null ? '待查' : '¥'+groupedSalesValue(totals.revenueExact)},
     {id:'units',label:'销量',value:totals.quantityExact == null ? '待查' : groupedSalesValue(totals.quantityExact)+' 件'},
+    {id:'margin',label:'商品利润率',value:profitData ? salesMarginText(totals) : '读取中'},
   ];
   const metricPicker = <label>指标<select aria-label="趋势指标" value={selectedMetric} onChange={event => setPreferredMetric(event.target.value)}>
     {metrics.map(item=><option key={item.id} value={item.id} disabled={item.disabled}>{item.label}</option>)}
@@ -392,15 +387,15 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
           </select></label></div>
           <div className="segmented-control sales-period-switch" role="group" aria-label="趋势周期">
             {[['daily','按日'],['monthly','按月']].map(([id,label])=><button type="button" key={id} value={id} aria-pressed={view===id}
-              onClick={()=>{if(view!==id){setView(id);setChartWindow(null);setPinnedDate(null);setEmptyLayout(null);}}}>{label}</button>)}
+              onClick={()=>{if(view!==id){setView(id);setChartWindow(null);setMarginPage(0);setPinnedDate(null);setEmptyLayout(null);}}}>{label}</button>)}
           </div>
         </div>}
     </header>
-    {(onStoreChange || !selection && (!daily || coverageLabel)) && <div className="sales-trend-controls">
-      {(onStoreChange || !selection && !daily) && <div className="sales-range-fields">
+    {(onStoreChange || !selection && ((!daily && !marginView) || coverageLabel)) && <div className="sales-trend-controls">
+      {(onStoreChange || !selection && !daily && !marginView) && <div className="sales-range-fields">
         {onStoreChange && <label htmlFor={storeId}>店铺<select id={storeId} aria-label="每日销售店铺" value={store} disabled={changing}
           onChange={event => void changeStore(event.target.value)}><option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}</select></label>}
-        {!selection && !daily && <label>月图<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartWindow(null); }}>
+        {!selection && !daily && !marginView && <label>月图<select aria-label="月度模式" value={monthMode} onChange={event => { setMonthMode(event.target.value); setChartWindow(null); }}>
           <option value="comparison">店铺对比</option><option value="overview">仅看合计</option>
         </select></label>}
       </div>}
@@ -445,7 +440,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       </div>}
     <div ref={chartRef} className="sales-analysis-body">
       {!selection && noStores ? <div className="sales-empty-chart" role="status">暂无数据</div> : !selection && waitingForProfit ? <div className="sales-chart-loading" role="status">正在核对各月成本和代发…</div> : !selection ? <div className="sales-charts-area">
-        {daily ? <SalesMonthChart key={rangeLabel} showRangeShortcuts={activeRange !== 'all'} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
+        {marginView ? <SalesMarginTable months={visibleMonths} stores={scopeNames} daily={daily} page={marginPage} onPage={setMarginPage}
+          onSelect={item => select(narrowed ? {...item, storeKeys:visibleStoreKeys} : item)} />
+          : daily ? <SalesMonthChart key={rangeLabel} showRangeShortcuts={activeRange !== 'all'} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
           chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />
           : <SalesGroupedMonthChart key={rangeLabel + monthMode} precedingMonth={precedingMonth} showRangeShortcuts={activeRange !== 'all'} mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={plottedMonths} metric={metric} scale={scale}
             onSelect={(item,shop) => select({ ledgerId:item.ledgerId, period:item.period,
@@ -454,7 +451,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       </div> : <SalesPeriodDetails key={chosenStore ?? ''} selection={selection} data={scopedDetail} error={details?.scope === detailScope ? details.error : null}
         unitCosts={profitData?.byLedger[selection.ledgerId]?.unitCosts} catalog={catalog} onOpenProduct={onOpenProduct && ((id, stores, skc) => leaveTrend('product',skc,onOpenProduct,id,{ledgerId:selection.ledgerId,mode:profitData?.byLedger[selection.ledgerId]?.accountingMode,stores,skc}))}
         onOpenProfit={onOpenProfit && ((skc,stores) => leaveTrend('profit',skc,onOpenProfit,{ledgerId:selection.ledgerId,mode:profitData?.byLedger[selection.ledgerId]?.accountingMode,stores,skc}))}
-        metric={metric} chosenStore={chosenStore} onChooseStore={chooseStore} productView={productView} state={listStates[listKey]} onStateChange={updateList}
+        metric={metric} marginView={marginView} chosenStore={chosenStore} onChooseStore={chooseStore} productView={productView} state={listStates[listKey]} onStateChange={updateList}
         onBack={listStore ? () => chooseStore(null) : close} onTrend={listStore ? close : null}
         periods={periods} onPeriodChange={changePeriod} />}
     </div>

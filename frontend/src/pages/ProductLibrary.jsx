@@ -370,7 +370,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       }
       referenceRead.retry(); catalogRead.retry();
       window.dispatchEvent(new Event("lworkstation:retry-prestorage"));
-      notify(promoted ? `${promoted} 份完整资料已自动进入选品库。` : "已重新检查，未齐全的资料继续保存在预存区。", "success");
+      notify(promoted ? `${promoted} 份完整资料已自动进入商品库。` : "已重新检查，未齐全的资料继续保存在预存区。", "success");
     } catch (error) { notify(`自动流转失败：${error.message}，资料仍保留，可重试。`, "error"); }
     finally { setCheckingPrestorage(false); }
   };
@@ -673,9 +673,9 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   const resetReferenceFilters = () => { setQuery(""); setStore("all"); setSupplierNumber(""); setReferenceSource("all"); setNegativeOnly(false); setSalesLabel("all"); };
   const visibleProductColumns = useMemo(() => columnView === "all" ? productColumns : productColumns.filter(column => COMPACT_COLUMN_IDS.has(column.id ?? column.accessorKey)), [columnView, productColumns]);
 
-  const pageTitle = view === "reference" ? "预存区" : view === "pending" ? "历史采集资料" : "选品工作台";
+  const pageTitle = view === "reference" ? "预存区" : view === "pending" ? "历史采集资料" : "商品资料";
   const pageDescription = view === "reference"
-    ? "只显示尚未进入选品库的资料。补齐后自动流转；已建档商品及新增 SKU 在选品商品库继续维护。"
+    ? "按款补齐商品名称、规格和来源。资料齐全后自动进入商品库。"
     : view === "pending"
       ? "整理旧采集资料，补齐后确认入库。新商品请直接新建，或从预存区补齐。"
       : "管理商品资料、售价与销售状态。供应商链接和参考成本随档案保留。";
@@ -692,21 +692,23 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
         ) : null}
       />
 
-      <ProductCollectionTools workspaceId={workspaceId} requestedTask={params.get('collection') === '1' ? params.get('task') ?? '' : ''}
-        focusCollection={params.get('collection') === '1'} onSelectTask={id => setSearchParams(previous => {
-          const next = new URLSearchParams(previous);
-          next.set('collection', '1'); next.set('task', id);
-          return next;
-        }, { replace: true, preventScrollReset: true })} />
-      <div className="section-tabs product-view-tabs" role="tablist" aria-label="商品管理视图">
-        <button role="tab" aria-selected={view === "official"} className={view === "official" ? "active" : ""} onClick={() => changeView("official")}><CheckCircle2 size={17} /><span>选品商品库</span><small>{catalogState.status === "ready" ? catalogProducts.length : catalogState.status === "loading" ? headers?.length ?? "—" : "—"}</small></button>
-        <button role="tab" aria-selected={view === "reference"} className={view === "reference" ? "active" : ""} onClick={() => changeView("reference")}><BarChart3 size={17} /><span>预存区</span><small>{referenceRead.status === "ready" && catalogState.status === "ready" ? pendingGroupCount : "—"}</small></button>
-        {pendingCount > 0 || view === "pending" ? <button role="tab" aria-selected={view === "pending"} className={view === "pending" ? "active" : ""} onClick={() => changeView("pending")}><Inbox size={17} /><span>历史采集</span><small>{captureRead.status === "ready" ? pendingCount : "—"}</small></button> : null}
+      <div className="product-library-navigation">
+        <div className="section-tabs product-view-tabs" role="tablist" aria-label="商品管理视图">
+          <button role="tab" aria-selected={view === "official"} className={view === "official" ? "active" : ""} onClick={() => changeView("official")}><CheckCircle2 size={17} /><span>商品库</span><small>{catalogState.status === "ready" ? catalogProducts.length : catalogState.status === "loading" ? headers?.length ?? "—" : "—"} 份</small></button>
+          <button role="tab" aria-selected={view === "reference"} className={view === "reference" ? "active" : ""} onClick={() => changeView("reference")}><BarChart3 size={17} /><span>预存区</span><small>{referenceRead.status === "ready" && catalogState.status === "ready" ? pendingGroupCount : "—"} 组</small></button>
+          {pendingCount > 0 || view === "pending" ? <button role="tab" aria-selected={view === "pending"} className={view === "pending" ? "active" : ""} onClick={() => changeView("pending")}><Inbox size={17} /><span>历史采集</span><small>{captureRead.status === "ready" ? pendingCount : "—"}</small></button> : null}
+        </div>
+        <ProductCollectionTools key={workspaceId} workspaceId={workspaceId} requestedTask={params.get('collection') === '1' ? params.get('task') ?? '' : ''}
+          focusCollection={params.get('collection') === '1'} onSelectTask={id => setSearchParams(previous => {
+            const next = new URLSearchParams(previous);
+            next.set('collection', '1'); next.set('task', id);
+            return next;
+          }, { replace: true, preventScrollReset: true })} />
       </div>
 
       {view === "reference" ? (
         <>
-          <Panel className="prestorage-flow"><strong>补齐预存资料，齐全后自动进入选品库</strong><p>资料可分次保存。每个 SKU 的属性、售价和参考成本，以及商品图片和供应商链接齐全后自动流转。</p><Button variant="ghost" loading={checkingPrestorage} disabled={referenceRead.status !== "ready" || checkingPrestorage || !pendingGroupCount} onClick={recheckPrestorage}>重新检查</Button></Panel>
+          <Panel className="prestorage-flow"><strong>补齐预存资料，齐全后自动进入商品库</strong><p>资料可分次保存。每个 SKU 的属性、售价和参考成本，以及商品图片和供应商链接齐全后自动流转。</p><Button variant="ghost" loading={checkingPrestorage} disabled={referenceRead.status !== "ready" || checkingPrestorage || !pendingGroupCount} onClick={recheckPrestorage}>重新检查</Button></Panel>
           <div className="reference-summary" aria-label="预存参考摘要">
             <span><small>当前待补商品</small><strong>{referenceRead.status === "ready" ? groupedReferences.length : "—"}</strong></span>
             <span><small>平台 SKU</small><strong>{referenceRead.status === "ready" ? filteredReferences.length : "—"}</strong></span>
@@ -739,7 +741,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
                 getRowId={(row) => row.id}
                 emptyState="没有符合当前筛选条件的预存资料，可清空筛选。"
               />
-            ) : <EmptyState icon={CheckCircle2} title="暂无待补齐的预存资料" description="已建档商品与参考记录在选品商品库保留，可继续维护资料和新增 SKU。" action={<Button variant="primary" onClick={() => changeView("official")}>查看选品商品库</Button>} />}
+            ) : <EmptyState icon={CheckCircle2} title="暂无待补齐的预存资料" description="已建档商品与参考记录在商品库保留，可继续维护资料和新增 SKU。" action={<Button variant="primary" onClick={() => changeView("official")}>查看商品库</Button>} />}
           </Panel>
         </>
       ) : view === "official" ? (

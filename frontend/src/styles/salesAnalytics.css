@@ -46,7 +46,29 @@
 .sales-trend-controls { align-items: center; }
 .sales-month-totals { border-top: 1px solid var(--border); padding: 12px 0 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sales-analytics .sales-summary-scope { margin: 0 0 5px; color: var(--text-muted); font-size: 12px; }
-.sales-metric-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-bottom: 8px; }
+.sales-metric-choices { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; margin-bottom: 8px; }
+.sales-margin-section { margin-block:12px 4px; }
+.sales-margin-section h3 { margin:0; font-size:15px; }
+.sales-margin-section > p { color:var(--text-muted); font-size:12px; margin:4px 0 12px; }
+.sales-margin-scroll { overflow:auto; max-width:100%; }
+.sales-margin-table { border-collapse:separate; border-spacing:0; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+.sales-margin-table :is(td,th) { padding:6px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap; }
+.sales-analytics .sales-margin-table th:first-child { position:sticky; left:0; width:14ch; text-align:left; background:var(--surface); z-index:1; }
+.sales-analytics .sales-margin-table :is(thead tr,.sales-margin-total) > * { background:var(--surface-muted); }
+.sales-margin-total .sales-margin-value { font-weight:600; }
+.sales-margin-table th { font-weight:600; }
+.sales-margin-table th i { display:inline-block; width:8px; height:8px; margin-inline-end:5px; border-radius:2px; }
+.sales-margin-value { display:inline-block; min-width:5.5ch; padding:3px 6px; border:0; border-radius:4px; color:var(--text); font:inherit; text-align:right; }
+button.sales-margin-value[data-tone="value"] { background:var(--primary-soft); color:var(--primary); }
+.sales-margin-value[data-tone="negative"] { color:var(--danger); background:var(--danger-bg); }
+.sales-margin-value[data-tone="empty"] { color:var(--text-muted); background:transparent; }
+button.sales-margin-value { cursor:pointer; }
+button.sales-margin-value:hover { text-decoration:underline; }
+.sales-margin-pages { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-block-start:6px; color:var(--text-muted); font-size:12px; }
+.sales-margin-pages button { display:grid; place-items:center; width:30px; height:30px; border:0; background:transparent; color:var(--primary); cursor:pointer; }
+.sales-margin-pages button:disabled { color:var(--text-muted); opacity:.5; cursor:default; }
+.sales-margin-col { white-space:nowrap; font-variant-numeric:tabular-nums; }
+@container (max-width:440px) { .sales-metric-choices { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .sales-metric-choices button { min-width: 0; display: grid; align-content: start; gap: 4px; padding: 9px 12px; color: var(--text); text-align: start; font: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; border: 0; border-bottom: 2px solid var(--border); background: transparent; cursor: pointer; }
 .sales-metric-choices button span { color: var(--text-muted); font-size: 12px; }
 .sales-metric-choices button b { font-size: clamp(15px,2.4cqi,22px); font-weight: 600; letter-spacing: -.015em; line-height: 1.3; }
@@ -291,7 +313,11 @@ html[data-appearance="dark"] .sales-analytics { --sales-palette-0: #60a5fa; --sa
 .sales-details-controls > .button { min-height: 40px; }
 .sales-details-controls > .button[aria-pressed="true"] { color: var(--danger); border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
 .sales-period-details .sales-day-table { overflow: visible; }
-.sales-analytics .has-profit-columns th:first-child { width: 35%; }
+.sales-analytics .has-profit-columns th:first-child { width: 32%; }
+@container (max-width: 560px) {
+  .sales-period-details .has-profit-columns { max-width: 100%; overflow-x: auto; }
+  .sales-period-details .has-profit-columns table { min-width: 530px; }
+}
 .sales-analytics .has-profit-columns th small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .sales-analytics .has-profit-columns td:not(:first-child) small { font-size: 12px; font-weight: 400; line-height: 1.5; }
 .sales-analytics .sales-profit-cell.sales-loss small { color: inherit; }

@@ -14,7 +14,8 @@ export const canAutoPromotePrestorage = product => isPrestorageProduct(product)
 export function productPrestorageReadiness({ draft = {}, prefill = {}, historicalRows = [] } = {}) {
   const missing = [];
   const add = (key, label, platformSku = null) => missing.push({ key, label, platformSku });
-  if (!catalogProductName(draft.name)) add('name', '商品名称');
+  if (prefill.needsTitleChoice && !draft.fieldEdits?.name) add('title_choice', '商品名称待选择');
+  else if (!catalogProductName(draft.name)) add('name', '商品名称');
   if (!validUrl(draft.imageUrl)) add('image', '商品图片');
   if (!text(draft.platformSkc)) add('skc', '平台 SKC');
   if (!text(draft.store)) add('store', '店铺');
@@ -36,7 +37,6 @@ export function productPrestorageReadiness({ draft = {}, prefill = {}, historica
   const identityConflicts = (draft.identityConflicts ?? prefill.identityConflicts ?? []).filter(item => !excluded.has(canonicalPlatformSku(item.platformSku)));
   if (identityConflicts.length) add('identity_conflict', '商品身份冲突');
   if (draft.legacyStatusConflict && !draft.statusEdited) add('status_conflict', '商品状态待选择');
-  if (prefill.needsTitleChoice && !draft.fieldEdits?.name) add('title_choice', '商品名称待选择');
   const included = new Set(variants.map(variant => canonicalPlatformSku(variant.platformSku)));
   (prefill.conflicts ?? []).filter(item => included.has(canonicalPlatformSku(item.platformSku))
     && !draft.fieldEdits?.variants?.[canonicalPlatformSku(item.platformSku)]?.[item.field]).forEach(item => add(`conflict_${item.platformSku}_${item.field}`, '资料来源冲突', item.platformSku));

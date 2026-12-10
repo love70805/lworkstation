@@ -8,11 +8,11 @@ beforeEach(async () => { await db.delete(); await db.open(); await setActiveMemb
 afterEach(async () => { db.close(); await db.delete(); });
 
 describe("ERP catalog draft projection", () => {
-  it("recognizes the name on reopening an unnamed draft and preserves a saved manual name", async () => {
-    const variants = [
-      { platformSku: "SKU-RED", productName: "胡桃木色票据夹" },
-      { platformSku: "SKU-BLUE", productName: "原色原木色票据夹" },
-    ];
+  it.each([
+    ["票据夹", ["胡桃木色票据夹", "原色原木色票据夹"]],
+    ["洗衣袋", ["洗衣袋L码1个", "洗衣袋M码1个", "洗衣袋mini码1个", "洗衣袋XL码1个"]],
+  ])("recognizes %s in the staging list and editor, while preserving a saved manual name", async (name, sourceNames) => {
+    const variants = sourceNames.map((productName, index) => ({ platformSku: "SKU-" + index, productName }));
     const platformSkc = "SKC-CATALOG";
     const sources = variants.map((variant, index) => {
       const mapping = { ...variant, platformSkc, warehouseSku: "WH-" + index };
@@ -20,13 +20,13 @@ describe("ERP catalog draft projection", () => {
     });
     await db.erpCostRows.bulkAdd(sources);
     const unlinked = await getSelectionPrestorageSnapshot();
-    expect(unlinked.unlinkedReadiness[platformSkc].productName).toBe("票据夹");
+    expect(unlinked.unlinkedReadiness[platformSkc].productName).toBe(name);
     const { product } = await saveProductCatalogRecord({ status: "draft", draft: { prestorage: true, name: "", platformSkc, variants } });
     const editor = await getProductEditorSnapshot({ productId: product.id });
-    expect(editor.draft.name).toBe("票据夹");
-    expect(editor.prefill).toMatchObject({ needsTitleChoice: false, titleCandidates: [{ name: "票据夹" }] });
+    expect(editor.draft.name).toBe(name);
+    expect(editor.prefill).toMatchObject({ needsTitleChoice: false, titleCandidates: [{ name }] });
     expect((await db.products.get(product.id)).name).toBe("");
-    expect((await getSelectionPrestorageSnapshot()).products.find(item => item.id === product.id).name).toBe("票据夹");
+    expect((await getSelectionPrestorageSnapshot()).products.find(item => item.id === product.id).name).toBe(name);
     await saveProductCatalogRecord({ productId: product.id, status: "draft", draft: {
       ...editor.draft, name: "档案票据夹", fieldEdits: { ...editor.draft.fieldEdits, name: true },
     } });

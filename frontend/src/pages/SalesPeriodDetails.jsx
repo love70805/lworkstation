@@ -8,7 +8,7 @@ import { combinedProfit, skuProfitBreakdown } from '../domain/salesProfitAnalysi
 import { amountText, groupedAmount, sumCostAmounts } from '../domain/profitAmounts';
 import ProfitableSkcs from './ProfitableSkcs';
 import ShopProfitTable from '../components/ShopProfitTable';
-import { shopProfitRate, shopTotalLabel } from '../domain/shopProfitBreakdown';
+import { profitRateValue, salesMarginText, salesProductProfit, shopProfitRate, shopTotalLabel } from '../domain/shopProfitBreakdown';
 
 const Exact = Decimal.clone({ precision: 80 });
 const PAGE_SIZE = 5;
@@ -45,12 +45,6 @@ function matchesProductView(row, view) {
   if (view === 'loss') return loss(row);
   if (view === 'earning') return row.profitExact != null && new Exact(row.profitExact).gt(0);
   return true;
-}
-const salesProductProfit = row => row?.dispatchAmountExact == null ? row?.profitExact : row.salesProfitExact;
-function margin(row, product) {
-  if (!product) return shopProfitRate(salesProductProfit(row),row.revenueExact);
-  return row?.profitExact != null && new Exact(row.revenueExact).gt(0)
-    ? new Exact(row.salesProfitExact ?? row.profitExact).div(row.revenueExact).times(100).toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed() + '%' : '—';
 }
 
 const skcColor = key => {
@@ -158,7 +152,7 @@ function StoreTrendRates({row, profit}) {
   return <ShopProfitTable initiallyExpanded profitLabel="商品利润" groups={[{store,hasProcurement:true,sections,total}]}/>;
 }
 
-export default function SalesPeriodDetails({ selection, data, error, metric, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
+export default function SalesPeriodDetails({ selection, data, error, metric, marginView, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
   const { date, period } = selection;
   const label = date || period;
   const headingRef = useRef(null), sectionRef = useRef(null);
@@ -204,7 +198,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, cho
     {splitShop && <StoreTrendRates row={selectedTotals} profit={salesProfit}/>}
     {loading ? <div className="sales-details-loading" aria-busy="true"><p role="status">正在读取 {label} {chosenStore ? '商品' : '店铺'}明细...</p></div>
       : error ? <p role="alert">{error}</p>
-      : <SalesDetailList key={date ?? selection.ledgerId} {...{ data, metric, chosenStore, selectedTotals, onChooseStore, productView, state, onStateChange, unitCosts, catalog, onOpenProduct, onOpenProfit }} />}
+      : <SalesDetailList key={date ?? selection.ledgerId} {...{ data, metric, marginView, chosenStore, selectedTotals, onChooseStore, productView, state, onStateChange, unitCosts, catalog, onOpenProduct, onOpenProfit }} />}
   </section>;
 }
 
@@ -221,7 +215,7 @@ function BreakdownAmount({ row, mode, activateStore }) {
   </button> : amount == null ? '待核' : money(amount);
 }
 
-function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseStore, productView, state, onStateChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
+function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals, onChooseStore, productView, state, onStateChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
   const { query, page, scrollLeft, lossOnly: savedLossOnly } = { ...EMPTY_STATE, ...state };
   const skuView = Boolean(chosenStore && productView !== 'skc');
   const isSkuSubset = skuView && ['earning', 'loss', 'pending'].includes(productView);
@@ -230,9 +224,10 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
   const quantityFirst = metric === 'quantityExact';
   const lossOnly = Boolean(chosenStore && data.hasProfitAnalysis && savedLossOnly && !skuView);
   const savedSort = state?.sort;
-  const defaultSort = productView === 'loss' && metric === 'profitExact' ? 'lossFirst' : metric;
-  const sort = (!data.hasProfitAnalysis && ['profitExact', 'lossFirst'].includes(savedSort)) || (savedSort === 'skuLoss' && !comparison)
-    ? metric : savedSort ?? (!data.hasProfitAnalysis && defaultSort === 'profitExact' ? 'revenueExact' : defaultSort);
+  const defaultSort = marginView && data.hasProfitAnalysis ? 'marginLow' : productView === 'loss' && metric === 'profitExact' ? 'lossFirst' : metric;
+  const requestedSort = savedSort ?? defaultSort;
+  const sort = !data.hasProfitAnalysis && ['profitExact','lossFirst','marginLow','marginHigh'].includes(requestedSort) ? 'revenueExact' :
+    requestedSort === 'skuLoss' && !comparison ? defaultSort : requestedSort;
   const searchId = useId(), sortId = useId(), searchRef = useRef(null), tableRef = useRef(null);
   const previousPage = useRef(page);
   const [highlighted, setHighlighted] = useState(null);
@@ -250,8 +245,10 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
     };
   }, [storeRows, isSkuSubset]);
   const sortedRows = useMemo(() => {
-    const ascending = sort === 'lossFirst' || sort === 'skuLoss';
-    const value = row => sort === 'skuLoss' ? row.breakdown?.lossExact : row[sort === 'lossFirst' ? 'profitExact' : sort];
+    const ascending = ['lossFirst','skuLoss','marginLow'].includes(sort);
+    const byRate = sort === 'marginLow' || sort === 'marginHigh';
+    const value = row => byRate ? profitRateValue(salesProductProfit(row),row.revenueExact) :
+      sort === 'skuLoss' ? row.breakdown?.lossExact : row[sort === 'lossFirst' ? 'profitExact' : sort];
     return storeRows.toSorted((a, b) => {
       const left = value(a), right = value(b);
       if ((left == null) !== (right == null)) return left == null ? 1 : -1;
@@ -333,16 +330,20 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
                 searchRef.current?.focus({ preventScroll: true });
               }}><X size={16} aria-hidden="true" /></button>}
             </div>
-            <label htmlFor={sortId}>排序<select id={sortId} aria-label="排序" value={sort} onChange={event => onStateChange({ sort: event.target.value, page: 0, scrollLeft: 0 })}>{data.hasProfitAnalysis ? <><option value="profitExact">利润从高到低</option><option value="lossFirst">利润从低到高</option></> : null}{comparison && <option value="skuLoss">SKU 亏损额从多到少</option>}<option value="revenueExact">销售额从高到低</option><option value="quantityExact">销量从高到低</option></select></label>
+            <label htmlFor={sortId}>排序<select id={sortId} aria-label="排序" value={sort} onChange={event => onStateChange({ sort: event.target.value, page: 0, scrollLeft: 0 })}>{data.hasProfitAnalysis ? <>
+              <option value="profitExact">利润从高到低</option><option value="lossFirst">利润从低到高</option>
+              <option value="marginLow">利润率从低到高</option><option value="marginHigh">利润率从高到低</option>
+            </> : null}{comparison && <option value="skuLoss">SKU 亏损额从多到少</option>}<option value="revenueExact">销售额从高到低</option><option value="quantityExact">销量从高到低</option></select></label>
             {chosenStore && !hasSkuDetail && !skuView && data.hasProfitAnalysis && <Button aria-pressed={Boolean(lossOnly)} onClick={() => onStateChange({ lossOnly: !lossOnly, page: 0, scrollLeft: 0 })}>只看亏损</Button>}
           </div>
           <div className={'sales-day-table' + (data.hasProfitAnalysis ? ' has-profit-columns' : '')} ref={tableRef} onScroll={event => onStateChange({ scrollLeft: event.currentTarget.scrollLeft })}>
             <table>
               <thead><tr><th>{chosenStore ? (skuView ? 'SKU / SKC' : 'SKC / SKU') : '店铺'}</th>
-                {comparison ? <><th>盈利 SKU</th><th>亏损 SKU</th><th>{data.hasDispatch && !skuView ? '利润贡献' : '商品利润'}<small>{data.hasDispatch && !skuView ? '销售利润率' : '利润率'}</small></th></> : data.hasProfitAnalysis ? <>
+                {comparison ? <><th>盈利 SKU</th><th>亏损 SKU</th><th>{data.hasDispatch && !skuView ? '利润贡献' : '商品利润'}</th></> : data.hasProfitAnalysis ? <>
                   <th>{quantityFirst ? '销量' : '销售原额'}<small>{quantityFirst ? '销售原额' : '销量'}{chosenStore && ' · 均价'}</small></th>
-                  <th>采购成本<small>仓储费</small></th><th>{data.hasDispatch && !skuView ? '利润贡献' : '商品利润'}<small>{data.hasDispatch && !skuView ? '销售利润率' : '利润率'}</small></th>
+                  <th>采购成本<small>仓储费</small></th><th>{data.hasDispatch && !skuView ? '利润贡献' : '商品利润'}</th>
                 </> : <><th>{quantityFirst ? '销量' : '销售原额'}</th><th>{quantityFirst ? '销售原额' : '销量'}</th>{chosenStore && <th>均价</th>}</>}
+                {data.hasProfitAnalysis && <th scope="col" className="sales-margin-col">商品利润率</th>}
               </tr></thead>
               <tbody>{pageRows.map(row => <tr key={row.key} onClick={event => selectRow(event, row)} data-highlighted={highlighted === row.key || undefined}
                 onKeyDown={event => { if (!chosenStore && event.key === 'Enter' && event.repeat) event.preventDefault(); }}>
@@ -358,15 +359,16 @@ function SalesDetailList({ data, metric, chosenStore, selectedTotals, onChooseSt
                   <td><BreakdownAmount row={row} mode="earning" activateStore={activateStore} /></td>
                   <td><BreakdownAmount row={row} mode="loss" activateStore={activateStore} /></td>
                   <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}
-                    {row.breakdown?.pending ? <small><button className="sales-amount-link" type="button" aria-label={shopName(row.store) + '，查看待核 SKU'} onClick={event => { event.stopPropagation(); activateStore(row, 'pending'); }}>{row.breakdown.pending} 个待核</button></small> : <small>{margin(row)}</small>}</td>
+                    {row.breakdown?.pending > 0 && <small><button className="sales-amount-link" type="button" aria-label={shopName(row.store) + '，查看待核 SKU'} onClick={event => { event.stopPropagation(); activateStore(row, 'pending'); }}>{row.breakdown.pending} 个待核</button></small>}</td>
                 </> : data.hasProfitAnalysis ? <>
                   <td>{quantityFirst ? showSalesValue(row.quantityExact)+' 件' : money(row.revenueExact)}<small>{quantityFirst ? money(row.revenueExact) : showSalesValue(row.quantityExact)+' 件'}{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + averagePriceText(row.averagePriceExact)}</span>}</small></td>
                   <td>{money(row.purchaseCostExact)}<small>{money(row.warehouseCostExact)}</small></td>
-                  <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}<small>{margin(row,chosenStore)}</small></td>
+                  <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}</td>
                 </> : <>
                   <td>{quantityFirst ? showSalesValue(row.quantityExact) : money(row.revenueExact)}</td><td>{quantityFirst ? money(row.revenueExact) : showSalesValue(row.quantityExact)}</td>
                   {chosenStore && <td title={row.averagePriceExact ?? '待查'}>{averagePriceText(row.averagePriceExact)}</td>}
                 </>}
+                {data.hasProfitAnalysis && <td className="sales-margin-col" title="销售商品利润 ÷ 销售原额">{salesMarginText(row)}</td>}
               </tr>)}</tbody>
             </table>
           </div>

@@ -153,9 +153,34 @@ export function skuProfitBreakdown(rows) {
   return { earningExact: pending === rows.length ? null : earnings.decimal(), lossExact: pending === rows.length ? null : losses.decimal(), earned, lost, pending };
 }
 
-export function combinedProfit(rows) {
+function profitFractionSum(rows) {
   if (!rows.length || rows.some(row => row?.profitExact == null)) return null;
-  return rows.reduce((sum, row) => sum.plus(row.profitFraction ?? row.profitExact), zero()).decimal();
+  return rows.reduce((sum, row) => sum.plus(row.profitFraction ?? row.profitExact), zero());
+}
+
+export function combinedProfit(rows) {
+  return profitFractionSum(rows)?.decimal() ?? null;
+}
+
+export function storeTotals(rows) {
+  if (!rows.length) return { revenueExact: null, quantityExact: null, profitExact: null };
+  const sum = key => rows.reduce((total, row) => total.plus(row[key] ?? 0), new Exact(0)).toFixed();
+  const profit = profitFractionSum(rows);
+  const totals = {
+    revenueExact: rows.every(row => row.revenueExact != null) ? sum('revenueExact') : null,
+    quantityExact: rows.every(row => row.quantityExact != null) ? sum('quantityExact') : null,
+    profitExact: profit?.decimal() ?? null,
+    profitFraction: profit?.pair(),
+  };
+  if (rows.some(row => row.dispatchAmountExact != null)) {
+    const sales = profitFractionSum(rows.map(row => row.dispatchAmountExact == null ? row :
+      { profitExact: row.salesProfitExact, profitFraction: row.salesProfitFraction }));
+    totals.dispatchAmountExact = sum('dispatchAmountExact');
+    totals.dispatchQuantityExact = sum('dispatchQuantityExact');
+    totals.salesProfitExact = sales?.decimal() ?? null;
+    totals.salesProfitFraction = sales?.pair();
+  }
+  return totals;
 }
 
 // A parent earns its place after all its variants, returns and selected stores net together.

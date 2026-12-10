@@ -39,6 +39,18 @@ describe("bounded ERP Chinese title suggestions", () => {
     expect(suggestErpProductTitles([rows[0], specRow("B", "票据夹", "")]).name).toBe("票据夹");
     expect(suggestErpProductTitles([specRow("A", "黑色单杯款展示架1个", ""), specRow("B", "白色双杯款展示架1个", "")]).name).toBe("展示架");
   });
+  it("recognizes a laundry bag across sibling sizes, without changing the source SKU titles", () => {
+    const names = ["洗衣袋L码1个", "洗衣袋Ｍ码１个", "洗衣袋mini码1个", "洗衣袋XL码"];
+    const siblings = names.map((name, i) => specRow("SKU-" + i, name, ""));
+    const result = suggestErpProductTitles(siblings);
+    expect(result).toMatchObject({ name: "洗衣袋", needsChoice: false });
+    expect(result.candidates[0].rawNames).toEqual(names.map(name => name.normalize('NFKC')));
+    expect(suggestErpProductTitles([siblings[0]]).name).toBe(names[0]);
+    expect(suggestErpProductTitles([siblings[0], {...siblings[1], platformSku: siblings[0].platformSku}]).needsChoice).toBe(true);
+    expect(suggestErpProductTitles([...siblings, specRow("OTHER", "洗衣袋拉链M码1个", "")]).needsChoice).toBe(true);
+    expect(suggestErpProductTitles(["型号 X200 L码", "型号 X200 M码"].map((n,i) => specRow(String(i), n, ""))).needsChoice).toBe(true);
+  });
+
   it("requires distinct sibling SKUs and keeps model names, accessories and structure differences", () => {
     const a = specRow("A", "胡桃木色票据夹", "");
     const b = specRow("B", "原色原木色票据夹", "");
