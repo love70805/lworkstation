@@ -87,6 +87,10 @@ export function isActiveErpCollection(task) {
   return task.status !== 'cost_complete' || hasPendingErpCatalog(task);
 }
 
+export function isCostCollectionInProgress(task) {
+  return isActiveErpCollection(task) && task.runMode !== 'catalog' && !erpCostCollectionTiming(task).completed;
+}
+
 // Task lists are newest first. An older paused task must not replace the
 // finished round's missing items and retry action on the ledger page.
 export function currentLedgerCollectionTask(tasks) {

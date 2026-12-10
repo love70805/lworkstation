@@ -12,8 +12,9 @@ export function useCostEditingGuard(workspaceId, ledgerId) {
     try { return { rows: await listErpCostAdoptionStates({ workspaceId }) }; }
     catch (error) { return { rows: [], error: error.message }; }
   }, [workspaceId, ledgerId, enabled]);
+  const checking = enabled && (collection.loading || !receipts);
   return { ...erpCostEditingGuard({ workspaceId, ledgerId,
     tasks: enabled ? collection.tasks : [], inboxes: receipts?.rows ?? [],
-    loading: enabled && (collection.loading || !receipts), error: enabled ? collection.error || receipts?.error : '' }),
-    refresh: collection.refresh };
+    loading: checking, error: enabled ? collection.error || receipts?.error : '' }),
+    checking, refresh: collection.refresh };
 }

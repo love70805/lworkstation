@@ -7,7 +7,7 @@ import { revealErpCollectionProgress } from '../components/ErpBackgroundNotice';
 import { registerCostCatalogCompanion } from "../data/repositories/erpCatalogRepository";
 import { erpLedgerVersion } from '../domain/erpLedgerVersion';
 import { runDerivedComputation } from '../data/repositories/derivedComputationService';
-import { canReviewErpCostRound, currentLedgerCollectionTask, erpCollectionPresentation, hasFinishedCostAttemptWithIssues, holdsErpCostRequest, isActiveErpCollection } from '../domain/erpCollectionStatus';
+import { canReviewErpCostRound, currentLedgerCollectionTask, erpCollectionPresentation, hasFinishedCostAttemptWithIssues, holdsErpCostRequest, isActiveErpCollection, isCostCollectionInProgress } from '../domain/erpCollectionStatus';
 import { useErpCollectionTasks } from '../hooks/useErpCollectionTasks';
 import ErpCollectionProgress from '../components/ErpCollectionProgress';
 import CostCollectionHistory from '../components/CostCollectionHistory';
@@ -1274,8 +1274,8 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
   const deliveryIds = new Set((progressTask?.batches ?? []).map(batch => batch.deliveryId).filter(Boolean));
   const localCostPending = workspaceInboxRecords.some(record => deliveryIds.has(record.deliveryId)
     && !['voided','rejected'].includes(record.status) && (record.adoptionPending || record.adoptionFailure));
-  const showTaskProgress = Boolean(progressTask && (finishedWithIssues || localCostPending || costGuard.blocked || collection.error
-    || collectionError || activeCollection && !collectionTask.batches?.every(batch => batch.deliveryId)));
+  const showTaskProgress = Boolean(progressTask && (finishedWithIssues || localCostPending || (costGuard.blocked && !costGuard.checking)
+    || collection.error || collectionError || isCostCollectionInProgress(collectionTask)));
   const recollectionLauncherProps = { onRecollect: canOfferRecollection ? openRecollection : undefined, recollectReady: canChooseScope, preparing: recollectionBusy || collectionBusy,
     onStart: narrowOnContinue ? startSupplement : undefined, supplement: Boolean(narrowOnContinue), ...(compact || expectedSkus.length ? { scopeEmpty: costScopeEmpty } : {}) };
   const taskActions = { retryScope, onRecollect: recollectionLauncherProps.onRecollect, recollectReady: recollectionLauncherProps.recollectReady,

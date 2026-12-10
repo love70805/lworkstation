@@ -25,7 +25,7 @@ import { presentReportProducts } from "../lib/profitPresentation";
 import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifiers";
 import { useLatestSalesImport } from "../hooks/useLatestSalesImport";
 import { useErpCollectionTasks } from "../hooks/useErpCollectionTasks";
-import { currentLedgerCollectionTask, erpCollectionPresentation } from "../domain/erpCollectionStatus";
+import { currentLedgerCollectionTask, erpCollectionPresentation, isCostCollectionInProgress } from "../domain/erpCollectionStatus";
 import { formatProfitAmount, summarizeProfitRows } from "../lib/profitPrecision";
 import { countProfitIdentities, groupProfitRowsBySkc } from "../lib/profit";
 import { storeIdentity, storeSkuKey } from "../domain/manualCostOverride";
@@ -400,7 +400,7 @@ function OpeningProfitTask({ ledger }) {
   const owned = tasks.filter(task => task.workspaceId === ledger.workspaceId && task.ledgerId === ledger.id && task.ledgerPeriod === ledger.period && task.runMode !== 'catalog');
   const task = currentLedgerCollectionTask(owned);
   return <Panel role="status" className="profit-opening">
-    {task && !error ? <p data-profit-task-status><strong>{erpCollectionPresentation(task).title}</strong>
+    {isCostCollectionInProgress(task) && !error ? <p data-profit-task-status><strong>{erpCollectionPresentation(task).title}</strong>
       {Number.isInteger(task.summary?.delivered) && Number.isInteger(task.summary?.total) ? ` · 已送达 ${task.summary.delivered} / ${task.summary.total} 个 SKC` : ''}</p> : null}
     <p>正在读取本月销售与成本，核算完成后显示利润明细。</p>
   </Panel>;

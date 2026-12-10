@@ -409,6 +409,14 @@ const formalCost = {
   publishedAt: '2026-09-01T00:00:00Z', resolutionStatus: 'resolved', evidenceComplete: true,
   selectedRecordIds: ['P-1'], purchaseRecords: [{ recordId: 'P-1', warehouseSku: 'WH-1', purchaseDate: '2026-08-10', quantity: 1, unitPrice: 10, eligible: true }],
 };
+it('keeps completed cost counts in history while the ledger is still loading adoption receipts', async () => {
+  completedCostTask();
+  window.shopeersDesktopRuntime.requestInbox = vi.fn();
+  await render(['SKC-A'],'ready',{compact:true});
+  expect(container.querySelector('#erp-cost-history')?.open).toBe(false);
+  expect(container.querySelector('#erp-collection-progress')).toBeNull();
+});
+
 it('places one secondary recollection action beside the completed scope and opens confirmation', async () => {
   completedCostTask();
   mocks.inboxRecords = [{ id:'IN-1',workspaceId:'W',ledgerId:'L',requestId:'OLD',deliveryId:'OLD-RECEIPT',status:'applied',appliedBatchId:'B-1' }];
