@@ -17,7 +17,7 @@ vi.mock('../lib/erpInboxTransport', async importOriginal => ({ ...await importOr
 vi.mock('../data/repositories/profitRepository', async importOriginal => ({ ...await importOriginal(), saveManualCostOverride: mocks.saveManual, revokeManualCostOverride: mocks.revokeManual }));
 vi.mock('../hooks/useErpCollectionTasks', () => ({ useErpCollectionTasks: () => ({ tasks: mocks.tasks ?? [], loading: false, error: '', refresh: () => {} }) }));
 vi.mock('../hooks/useLatestSalesImport', () => ({ useLatestSalesImport: () => mocks.snapshot }));
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query, _deps, initial) => query.toString().includes('listErpCostInbox') ? mocks.inboxRecords : query.toString().includes('listErpCostRequests') ? mocks.requests : initial }));
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query, _deps, initial) => query.toString().includes('listErpCostInbox') ? mocks.inboxRecords : query.toString().includes('listErpCostRequests') ? mocks.requests : query.toString().includes('listErpCostAdoptionStates') ? mocks.guardReceipts : initial }));
 vi.mock('../components/UI', async importOriginal => ({ ...await importOriginal(), useToast: () => ({ notify: mocks.notify }) }));
 vi.mock('../lib/autoErpRequest', async importOriginal => ({ ...await importOriginal(), ensureAutoErpRequest: mocks.register, cancelAutoErpRequest: mocks.cancel }));
 vi.mock('../data/repositories/erpCatalogRepository', () => ({ registerCostCatalogCompanion: vi.fn(async () => {}) }));
@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.requests = [];
   mocks.controlTask.mockReset().mockResolvedValue({ task: { status: 'stopped' } });
   mocks.latestRequest.mockReset().mockResolvedValue(null);
+  mocks.guardReceipts = undefined;
   mocks.switchInbox.mockReset(); mocks.readInbox.mockReset();
   mocks.saveManual.mockReset().mockResolvedValue({});
   mocks.revokeManual.mockReset().mockResolvedValue({});
@@ -412,6 +413,7 @@ const formalCost = {
 it('keeps completed cost counts in history while the ledger is still loading adoption receipts', async () => {
   completedCostTask();
   window.shopeersDesktopRuntime.requestInbox = vi.fn();
+  mocks.guardReceipts = { workspaceId: 'previous-workspace', rows: [] };
   await render(['SKC-A'],'ready',{compact:true});
   expect(container.querySelector('#erp-cost-history')?.open).toBe(false);
   expect(container.querySelector('#erp-collection-progress')).toBeNull();
