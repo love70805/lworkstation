@@ -159,8 +159,9 @@ it('compares weighted store margins and drills to each product using sales profi
   const rateButton = () => container.querySelector('.sales-metric-choices [value="margin"]');
   expect(rateButton().textContent).toContain('31.25%');
   await click(rateButton());
-  expect(container.querySelector('.sales-margin-total').textContent).toContain('31.25%75.00%16.67%');
-  await click(container.querySelector('.sales-margin-table [aria-label*="2026-08-31 店铺 27"]'));
+  expect(container.querySelector('.sales-margin-total').textContent).toContain('31.25%31.25%无记录');
+  await click(byLabel('店铺 27 综合，16.67%'));
+  await click(byLabel('2026-08-31 店铺 27 综合商品明细，16.67%'));
   expect(container.querySelector('.sales-details-heading').textContent).toContain('27店商品明细');
   const rates = () => [...container.querySelectorAll('.sales-day-table tbody .sales-margin-col')].map(el=>el.textContent);
   expect(rates()).toEqual(['-10.00%','30.00%']);
@@ -171,9 +172,33 @@ it('compares weighted store margins and drills to each product using sales profi
   await click(shop20);
   expect(rateButton().textContent).toContain('16.67%');
   await change(byLabel('趋势周期'),'monthly');
-  expect(container.querySelector('.sales-margin-table thead').textContent).toBe('月份所选合计27');
+  expect(container.querySelector('.sales-margin-table thead').textContent).toBe('月份销售原额商品利润利润率');
   expect(container.querySelector('.sales-margin-total')).toBeNull();
   expect(container.querySelector('.sales-margin-table tbody tr:last-child button').textContent).toBe('16.67%');
+  await click(button('店铺汇总'));
+  expect(container.querySelector('.sales-margin-table thead').textContent).toBe('店铺综合主店代采');
+  expect(byLabel('店铺 20 主店，75.00%')).toBeNull();
+});
+
+it('opens the selected source for the same SKU and restores its period list on return',async()=>{
+  const period='2026-08',date=period+'-31', ledger={id:'L',workspaceId:'sources',period,accountingMode:'weighted',warehouseRate:1};
+  const base={store:'27',platformSku:'SHARED',platformSkc:'ONE',supplierNumber:'SUP',quantityExact:'1',sourceAddedDate:date};
+  const rows=[{...base,amountExact:'100'},{...base,amountExact:'40',sourceKind:'store_procurement'}];
+  const costs=[{...base,unitCost:9,checkedPeriod:period,withinPeriod:true,resolutionStatus:'resolved',currency:'CNY'}];
+  mocks.month.mockResolvedValue({period,sourceRows:rows});
+  mocks.profit.mockImplementation(async opts=>buildSalesProfitAnalysis({ledger,identities:rows,rows,groups:groupReportSales(rows),approvals:[],costs,saleSource:opts.saleSource}));
+  mocks.detail.mockImplementation(async scope=>aggregatePeriodSalesDetails(rows,{...scope,period}));
+  await act(async()=>root.render(<SalesAnalytics {...props} workspaceId="sources" ledgers={[ledger]}/>));
+  await click(container.querySelector('.sales-metric-choices [value=margin]'));
+  expect(byLabel('店铺 27 主店，90.00%')).toBeTruthy();
+  await click(byLabel('店铺 27 代采，75.00%'));
+  expect(container.querySelector('.sales-margin-total').textContent).toContain('¥40.00¥30.0075.00%');
+  await click(byLabel(date+' 店铺 27 代采商品明细，75.00%'));
+  expect(container.querySelector('.sales-details-heading').textContent).toContain('代采');
+  expect(container.querySelector('tbody .sales-margin-col').textContent).toBe('75.00%');
+  expect(mocks.detail).toHaveBeenCalledWith(expect.objectContaining({store:'27',saleSource:'procurement'}));
+  await click(button('返回趋势'));
+  expect(container.querySelector('.sales-margin-heading').textContent).toContain('代采');
 });
 
 it('uses the visible shop cutoff, coverage and prior matching days for a single selected month',async()=>{

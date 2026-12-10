@@ -3,6 +3,7 @@ import { canonicalPlatformSku } from './identifiers';
 import { salesStoreKey } from './salesChartModel';
 import { parseSalesAddedDate } from './salesAnalytics';
 import { storeSkuKey } from './manualCostOverride';
+import { matchesSalesSource } from './procurementIdentity';
 import { canonicalStore } from './batchSalesImport';
 
 const Exact = Decimal.clone({ precision: 80 });
@@ -20,7 +21,7 @@ function average(row) {
 
 // Decode the date and store dictionaries before walking each chunk. Read product and amount
 // fields only for matching rows, while still counting unlocated sales in the selected stores.
-function* packedPeriodRows(chunks, { period, date, store }, coverage) {
+function* packedPeriodRows(chunks, { period, date, store, saleSource }, coverage) {
   const selected = store === 'all' ? null : canonicalStore(store);
   for (const { count, columns } of chunks) {
     const cells = Object.fromEntries(columns.map(([field, values, codes]) => [field, { values, codes }]));
@@ -35,11 +36,14 @@ function* packedPeriodRows(chunks, { period, date, store }, coverage) {
       return parsed.dateStatus === 'valid' ? parsed.sourceAddedDate : null;
     });
     const storeAt = accessor('store'), storeKeyAt = accessor('store', canonicalStore);
+    const sourceMatches = accessor('sourceKind', sourceKind => matchesSalesSource({sourceKind}, saleSource));
+    const legacyMatches = matchesSalesSource({}, saleSource);
     const deduction = accessor('isDeduction'), excluded = accessor('movementType', type => excludedMovement.test(type ?? ''));
     const skc = accessor('platformSkc'), sku = accessor('platformSku'), legacySku = accessor('sku');
     const amount = accessor('amountExact'), legacyAmount = accessor('amount');
     const quantity = accessor('quantityExact'), legacyQuantity = accessor('quantity');
     for (let i = 0; i < count; i++) {
+      if (saleSource && !(sourceMatches(i) ?? legacyMatches)) continue;
       if (deduction(i) || excluded(i) || (selected !== null && (storeKeyAt(i) ?? '') !== selected)) continue;
       const store = storeAt(i), day = dateAt(i);
       if (!inPeriod(coverage, day, date, store)) continue;
@@ -59,8 +63,9 @@ function inPeriod(coverage, day, selectedDay, store) {
   return !selectedDay || day === selectedDay;
 }
 
-function* rawPeriodRows(rows, { period, date }, coverage) {
+function* rawPeriodRows(rows, { period, date, store, saleSource }, coverage) {
   for (const row of rows) {
+    if (!matchesSalesSource(row, saleSource) || store !== 'all' && canonicalStore(row.store) !== canonicalStore(store)) continue;
     if (row.isDeduction || excludedMovement.test(row.movementType ?? '')) continue;
     const parsed = parseSalesAddedDate(row.sourceAddedDate, { period });
     if (inPeriod(coverage, parsed.dateStatus === 'valid' ? parsed.sourceAddedDate : null, date, row.store)) yield row;
@@ -68,12 +73,13 @@ function* rawPeriodRows(rows, { period, date }, coverage) {
 }
 
 // Monthly detail includes unlocated dates; daily detail cannot assign them to a day.
-export function aggregatePeriodSalesDetails(rows, { period, date = null, store = 'all', detailChunks }) {
+export function aggregatePeriodSalesDetails(rows, { period, date = null, store = 'all', saleSource, detailChunks }) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period ?? '')) throw new Error('分析月份无效。');
   if (date !== null && parseSalesAddedDate(date, { period }).dateStatus !== 'valid') throw new Error('请选择账本月份内的有效日期。');
   const totalsExact = empty(), stores = new Map(), groups = new Map(), skus = new Map();
   const coverage = { sourceCount: 0, unlocatedCount: 0, byStore: new Map() };
-  const selected = detailChunks ? packedPeriodRows(detailChunks, { period, date, store }, coverage) : rawPeriodRows(rows, { period, date }, coverage);
+  const scope = { period, date, store, saleSource };
+  const selected = detailChunks ? packedPeriodRows(detailChunks, scope, coverage) : rawPeriodRows(rows, scope, coverage);
   for (const row of selected) {
     const store = row.store || '店铺待查', storeKey = salesStoreKey(store);
     const platformSkc = String(row.platformSkc ?? '').normalize('NFKC').trim();

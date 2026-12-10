@@ -7,7 +7,7 @@ import { readPageSaleChunks } from './ledgerPageSalesRepository';
 import { periodDetailColumns } from '../../domain/ledgerPageSales';
 import { runDerivedComputation } from './derivedComputationService';
 import { canonicalStore } from "../../domain/batchSalesImport";
-import { salesStoreKey } from '../../domain/salesChartModel';
+import { salesDayStatus, salesStoreKey } from '../../domain/salesChartModel';
 
 const salesRevision = id => JSON.stringify(['salesRows','importBatches'].map(table => ledgerTableRevision(table,id)));
 async function fullMonthBatches(ledger) {
@@ -80,11 +80,13 @@ async function applyDateCoverage(scope, detail) {
   if (!scope.date) return detail;
   const { chartMonth } = await readLedgerSalesAnalytics({...scope,allowMissingStore:true});
   const day = chartMonth.daily.find(item => item.date === scope.date);
-  if (day?.status === 'data' || day?.status === 'known_zero') return {...detail,status:day.status};
-  return {...detail,status:'unknown',availability:day?.status,totalsExact:{...detail.totalsExact,revenueExact:null,quantityExact:null},rows:[],stores:[],skuRows:[]};
+  const status = scope.saleSource && day?.status === 'data' && !detail.rows.length
+    ? salesDayStatus(scope.date, false, chartMonth, chartMonth.today) : day?.status;
+  if (status === 'data' || status === 'known_zero') return {...detail,status};
+  return {...detail,status:'unknown',availability:status,totalsExact:{...detail.totalsExact,revenueExact:null,quantityExact:null},rows:[],stores:[],skuRows:[]};
 }
 
-export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, store = 'all', date = null }) {
+export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, store = 'all', date = null, saleSource }) {
   const scope = { workspaceId, ledgerId, store, date };
   return retrySourceRead(async () => {
     const revision = sourceRevision();
@@ -93,14 +95,14 @@ export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, stor
     if (!await observeSourceRevision()) await db.salesRows.count();
     const { period } = ledger;
     const detail = await cachedSales(ledgerId, {
-      scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), period, date],
-      formula: 'period-sku-details@2',
+      scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), period, date, saleSource ?? 'all'],
+      formula: 'period-sku-details@3',
       compute: async () => {
         const chunks = await readPageSaleChunks(workspaceId, ledgerId, { parent: ledger });
-        return runDerivedComputation('period-detail', { detailChunks: chunks.map(periodDetailColumns), workspaceId, store, period, date });
+        return runDerivedComputation('period-detail', { detailChunks: chunks.map(periodDetailColumns), workspaceId, store, period, date, saleSource });
       },
     });
-    const covered = await applyDateCoverage(scope, detail);
+    const covered = await applyDateCoverage({...scope,saleSource}, detail);
     assertSourceRevision(revision);
     return { ...covered, scope };
   });

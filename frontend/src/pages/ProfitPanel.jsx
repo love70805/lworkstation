@@ -9,7 +9,7 @@ import MonthlyProfitSummary from "./MonthlyProfitSummary";
 import ShopProfitRates from './ShopProfitRates';
 import { monthlyProfitSummary } from "../domain/monthlyProfitSummary";
 import { procurementProfitsByStore } from "../domain/storeProcurement";
-import { isProcurement } from "../domain/procurementIdentity";
+import { isProcurement, matchesSalesSource, salesSourceNames } from "../domain/procurementIdentity";
 import { displayMoney, groupedAmount } from "../domain/profitAmounts";
 import { formatAccountingUnitCost } from "../lib/profitPrecision";
 import ProfitGroups from "./ProfitGroups";
@@ -25,7 +25,7 @@ import { presentReportProducts } from "../lib/profitPresentation";
 import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifiers";
 import { useLatestSalesImport } from "../hooks/useLatestSalesImport";
 import { useErpCollectionTasks } from "../hooks/useErpCollectionTasks";
-import { currentLedgerCollectionTask, erpCollectionPresentation } from "../domain/erpCollectionStatus";
+import { currentLedgerCollectionTask, erpCollectionPresentation, isCostCollectionInProgress } from "../domain/erpCollectionStatus";
 import { formatProfitAmount, summarizeProfitRows } from "../lib/profitPrecision";
 import { countProfitIdentities, groupProfitRowsBySkc } from "../lib/profit";
 import { storeIdentity, storeSkuKey } from "../domain/manualCostOverride";
@@ -67,7 +67,8 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
     const skc = searchParams.get('focusSkc')?.trim();
     const sku = searchParams.get('focusSku')?.trim();
     if (!skc && !sku) return null;
-    return { label:skc || sku, skcKey:skc ? canonicalPlatformSkc(skc) : null, skuKey:sku ? canonicalPlatformSku(sku) : null,
+    const type = searchParams.get('saleSource');
+    return { saleSource: type === 'main' || type === 'procurement' ? type : null, label:skc || sku, skcKey:skc ? canonicalPlatformSkc(skc) : null, skuKey:sku ? canonicalPlatformSku(sku) : null,
       stores:searchParams.getAll('focusStore').map(storeIdentity), mode:searchParams.get('fromMode') };
   }, [searchParams]);
   const handledFocus = useRef(null);
@@ -178,7 +179,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
     if (!focus) return searchProfitRows(scopedRows, deferredQuery);
     return scopedRows.filter(row => (!focus.skcKey || (String(row.platformSkc ?? '').trim() && canonicalPlatformSkc(row.platformSkc) === focus.skcKey))
       && (!focus.skuKey || (String(row.platformSku ?? '').trim() && canonicalPlatformSku(row.platformSku) === focus.skuKey))
-      && (!focus.stores.length || focus.stores.includes(storeIdentity(row.store))));
+      && matchesSalesSource(row, focus.saleSource) && (!focus.stores.length || focus.stores.includes(storeIdentity(row.store))));
   }, [scopedRows, deferredQuery, focus]);
   useEffect(() => {
     if (!focus) { handledFocus.current = null; return; }
@@ -374,7 +375,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       <div className="profit-detail-area" ref={detailsPanel}>
       {focus && <div className="profit-product-context" tabIndex={-1} data-profit-focus>
         <strong>{snapshot.ledger.period} 月度利润明细 · {focus.label}</strong>
-        <span>{focus.stores.length ? '店铺 ' + focus.stores.join('、') : '全部店铺'}</span>
+        <span>{focus.stores.length ? '店铺 ' + focus.stores.join('、') : '全部店铺'}{focus.saleSource && ' · '+salesSourceNames[focus.saleSource]}</span>
         <button type="button" className="inline-link" onClick={() => changeFilter({query:'',storeFilter:'all'})}>查看全部商品</button>
       </div>}
       {scopeFilters}
@@ -399,7 +400,7 @@ function OpeningProfitTask({ ledger }) {
   const owned = tasks.filter(task => task.workspaceId === ledger.workspaceId && task.ledgerId === ledger.id && task.ledgerPeriod === ledger.period && task.runMode !== 'catalog');
   const task = currentLedgerCollectionTask(owned);
   return <Panel role="status" className="profit-opening">
-    {task && !error ? <p data-profit-task-status><strong>{erpCollectionPresentation(task).title}</strong>
+    {isCostCollectionInProgress(task) && !error ? <p data-profit-task-status><strong>{erpCollectionPresentation(task).title}</strong>
       {Number.isInteger(task.summary?.delivered) && Number.isInteger(task.summary?.total) ? ` · 已送达 ${task.summary.delivered} / ${task.summary.total} 个 SKC` : ''}</p> : null}
     <p>正在读取本月销售与成本，核算完成后显示利润明细。</p>
   </Panel>;

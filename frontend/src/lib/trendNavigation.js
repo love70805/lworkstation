@@ -32,11 +32,12 @@ export function trendReturnLocation(origin) {
   return { replace:true, state:{ trendEntry:origin.entry } };
 }
 
-export function productProfitHref({ ledgerId, skc, sku, stores = [], mode }) {
+export function productProfitHref({ ledgerId, skc, sku, stores = [], mode, saleSource }) {
   const params = new URLSearchParams({ ledger:ledgerId, view:'detail', q:sku || skc || '', store:stores.length === 1 ? stores[0] : 'all', missing:'0' });
   if (skc) params.set('focusSkc',skc);
   for (const store of stores) params.append('focusStore',store);
   if (sku) params.set('focusSku',sku);
   if (mode) params.set('fromMode',mode);
+  if (saleSource === 'main' || saleSource === 'procurement') params.set('saleSource',saleSource);
   return '/profit?' + params;
 }

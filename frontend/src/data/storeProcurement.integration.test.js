@@ -10,6 +10,7 @@ import { readWorkspaceScopeSummary } from './repositories/ledgerOverviewReposito
 import { readSalesProfitAnalysis } from './repositories/salesProfitAnalysisRepository';
 import { readLedgerPeriodSalesDetails } from './repositories/salesAnalyticsRepository';
 import { withDetailProfit } from '../domain/salesProfitAnalysis';
+import { shopProfitRate } from '../domain/shopProfitBreakdown';
 import { procurementFileStore, procurementItem } from '../domain/storeProcurement';
 import { createSalesSourceCoverage } from '../domain/selectionSalesLabels';
 import { readProcurementWorkbook } from '../lib/storeProcurementImport';
@@ -112,6 +113,16 @@ it('keeps one trend series per shop and reconciles main and procurement for a da
     expect(Object.keys(childOnly.salesSources)).toEqual(['procurement']);
     expect(childOnly.salesSources.procurement).toMatchObject({revenueExact:'30',profitExact:null});
     expect(detail.totalsExact).toMatchObject({quantityExact:'8',revenueExact:'92',profitExact:null});
+    for (const [saleSource,revenue,profit,rate] of [['main','20','12.62','63.10%'],['procurement','42','27.24','64.86%']]) {
+      const sourceScope = {...scope,store:'甲',saleSource};
+      const sourceAnalysis = await readSalesProfitAnalysis({...sourceScope,daily:Boolean(selectedDate),includeDispatch:false});
+      const scoped = withDetailProfit(await readLedgerPeriodSalesDetails({...sourceScope,date:selectedDate}),sourceAnalysis,selectedDate);
+      for (const aggregate of [scoped.totalsExact, scoped.stores[0], scoped.rows[0], scoped.stores[0].skuRows[0]]) {
+        expect(aggregate).toMatchObject({revenueExact:revenue,profitExact:profit});
+        expect(shopProfitRate(aggregate.profitExact,aggregate.revenueExact)).toBe(rate);
+      }
+      expect(scoped.hasDispatch).toBeFalsy();
+    }
   }
 });
 

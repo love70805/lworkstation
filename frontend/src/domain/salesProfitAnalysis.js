@@ -7,7 +7,7 @@ import { salesProductKey } from './salesPeriodDetails';
 import { salesStoreKey } from './salesChartModel';
 import { parseSalesAddedDate } from './salesAnalytics';
 import { canonicalPlatformSkc, canonicalPlatformSku } from './identifiers';
-import { isProcurement, PROCUREMENT } from './procurementIdentity';
+import { isProcurement, matchesSalesSource, PROCUREMENT } from './procurementIdentity';
 
 const zero = () => new CostFraction(0n);
 const bucket = () => ({ revenue: new Exact(0), quantity: new Exact(0), warehouse: new Exact(0), purchase: zero(), profit: zero(), missing: false, priced: false });
@@ -60,14 +60,14 @@ function priceSku(revenue, quantity, unitCost, rate) {
 
 // Establish identity and price against the whole ledger, even when a day or store is selected.
 // Monthly dispatch and deductions have no sale-line identity. The monthly profit report owns them.
-export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals, groups, rows, store = 'all' }) {
+export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals, groups, rows, store = 'all', saleSource }) {
   const lines = priceReportGroups({ ledger, salesRows: identities, erpCosts: costs, approvals, allowMissing: true }, groups, profitCostWithinPeriod);
   const inScope = name => store === 'all' || salesStoreKey(name) === salesStoreKey(store);
   const month = periodBucket(), days = new Map(), prices = new Map(), costSources = new Map();
   const warehouseRate = ledger.warehouseRate ?? '0.7';
   const splitStores = new Set(lines.filter(isProcurement).map(line => salesStoreKey(line.store)));
   for (const line of lines) {
-    if (!inScope(line.store)) continue;
+    if (!inScope(line.store) || !matchesSalesSource(line, saleSource)) continue;
     addLine(month, line, splitStores);
     const key = storeSkuKey(line.store, line.platformSku);
     prices.set(key, line.unitCostFraction ?? line.unitCostExact);
@@ -76,7 +76,7 @@ export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals,
   if (rows) {
     const byDaySku = new Map();
     for (const sale of rows) {
-      if (!inScope(sale.store) || /盘亏/.test(sale.movementType ?? '')) continue;
+      if (!inScope(sale.store) || !matchesSalesSource(sale, saleSource) || sale.isDeduction || /盘亏|扣款|罚款|违约/.test(sale.movementType ?? '')) continue;
       const { sourceAddedDate: date, dateStatus } = parseSalesAddedDate(sale.sourceAddedDate, { period: ledger.period });
       if (dateStatus !== 'valid') continue;
       const sku = sale.platformSku ?? sale.sku;

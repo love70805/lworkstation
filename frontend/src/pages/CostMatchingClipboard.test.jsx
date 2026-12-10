@@ -17,7 +17,7 @@ vi.mock('../lib/erpInboxTransport', async importOriginal => ({ ...await importOr
 vi.mock('../data/repositories/profitRepository', async importOriginal => ({ ...await importOriginal(), saveManualCostOverride: mocks.saveManual, revokeManualCostOverride: mocks.revokeManual }));
 vi.mock('../hooks/useErpCollectionTasks', () => ({ useErpCollectionTasks: () => ({ tasks: mocks.tasks ?? [], loading: false, error: '', refresh: () => {} }) }));
 vi.mock('../hooks/useLatestSalesImport', () => ({ useLatestSalesImport: () => mocks.snapshot }));
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query, _deps, initial) => query.toString().includes('listErpCostInbox') ? mocks.inboxRecords : query.toString().includes('listErpCostRequests') ? mocks.requests : initial }));
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query, _deps, initial) => query.toString().includes('listErpCostInbox') ? mocks.inboxRecords : query.toString().includes('listErpCostRequests') ? mocks.requests : query.toString().includes('listErpCostAdoptionStates') ? mocks.guardReceipts : initial }));
 vi.mock('../components/UI', async importOriginal => ({ ...await importOriginal(), useToast: () => ({ notify: mocks.notify }) }));
 vi.mock('../lib/autoErpRequest', async importOriginal => ({ ...await importOriginal(), ensureAutoErpRequest: mocks.register, cancelAutoErpRequest: mocks.cancel }));
 vi.mock('../data/repositories/erpCatalogRepository', () => ({ registerCostCatalogCompanion: vi.fn(async () => {}) }));
@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.requests = [];
   mocks.controlTask.mockReset().mockResolvedValue({ task: { status: 'stopped' } });
   mocks.latestRequest.mockReset().mockResolvedValue(null);
+  mocks.guardReceipts = undefined;
   mocks.switchInbox.mockReset(); mocks.readInbox.mockReset();
   mocks.saveManual.mockReset().mockResolvedValue({});
   mocks.revokeManual.mockReset().mockResolvedValue({});
@@ -409,6 +410,15 @@ const formalCost = {
   publishedAt: '2026-09-01T00:00:00Z', resolutionStatus: 'resolved', evidenceComplete: true,
   selectedRecordIds: ['P-1'], purchaseRecords: [{ recordId: 'P-1', warehouseSku: 'WH-1', purchaseDate: '2026-08-10', quantity: 1, unitPrice: 10, eligible: true }],
 };
+it('keeps completed cost counts in history while the ledger is still loading adoption receipts', async () => {
+  completedCostTask();
+  window.shopeersDesktopRuntime.requestInbox = vi.fn();
+  mocks.guardReceipts = { workspaceId: 'previous-workspace', rows: [] };
+  await render(['SKC-A'],'ready',{compact:true});
+  expect(container.querySelector('#erp-cost-history')?.open).toBe(false);
+  expect(container.querySelector('#erp-collection-progress')).toBeNull();
+});
+
 it('places one secondary recollection action beside the completed scope and opens confirmation', async () => {
   completedCostTask();
   mocks.inboxRecords = [{ id:'IN-1',workspaceId:'W',ledgerId:'L',requestId:'OLD',deliveryId:'OLD-RECEIPT',status:'applied',appliedBatchId:'B-1' }];
@@ -416,6 +426,15 @@ it('places one secondary recollection action beside the completed scope and open
   const actions = [...container.querySelectorAll('button')].filter(node=>node.textContent==='重新获取 ERP 成本');
   expect(actions).toHaveLength(1);
   expect(actions[0].closest('.profit-collection-toolbar')).toBeTruthy();
+  const history = container.querySelector('#erp-cost-history');
+  expect(history.open).toBe(false);
+  expect(container.querySelector('#erp-collection-progress')).toBeNull();
+  await act(async () => {history.open=true;history.dispatchEvent(new Event('toggle'));});
+  expect(history.textContent).toContain('本次 2 款 / 2 个 SKU');
+  expect(history.textContent).toContain('店铺 甲');
+  await act(async () => history.querySelector('.cost-history-entry').click());
+  expect(history.textContent).toContain('原任务范围');
+  expect(history.querySelector('.page-actions')).toBeNull();
   await act(async()=>actions[0].click());
   expect(container.querySelector('[role="dialog"]').textContent).toContain('重新获取 ERP 成本');
   expect(window.shopeersDesktopRuntime.startErpCollection).not.toHaveBeenCalled();

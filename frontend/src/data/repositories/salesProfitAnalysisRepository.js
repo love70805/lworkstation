@@ -11,7 +11,7 @@ import { readPageSaleChunks } from './ledgerPageSalesRepository';
 import { runDerivedComputation } from './derivedComputationService';
 import { REPORT_FORMULA_VERSION } from '../../domain/profitReports';
 
-const trendFormula = REPORT_FORMULA_VERSION + ':shop-sources@1';
+const trendFormula = REPORT_FORMULA_VERSION + ':shop-sources@2';
 
 const localCostTables = ['erpCostRows', 'erpCostBatches'];
 const sharedEvidence = [...localCostTables, 'erpCostInbox', 'erpCostRequests'].map(tableRevisionReader);
@@ -38,7 +38,7 @@ export function readSalesProfitAnalysis(options, previousMonth) {
       ...tables.map(name => ledgerTableRevision(name, ledgerId)),
       ...(historyLedgers ? sharedEvidence.map(read => read() ?? sourceRevision()) : []),
     ]);
-    const scope = [workspaceId, ledgerId, ledger.period, store, mode, ledger.warehouseRate, includeDispatch, historyLedgers, options.daily];
+    const scope = [workspaceId, ledgerId, ledger.period, store, mode, ledger.warehouseRate, includeDispatch, historyLedgers, options.daily, options.saleSource ?? 'all'];
     const revision = revisionReader();
     const visibleVersion = JSON.stringify([scope, revision]);
     // The chart already holds the visible months, even when the general cache
@@ -53,7 +53,7 @@ export function readSalesProfitAnalysis(options, previousMonth) {
   });
 }
 
-function calculateSalesProfit({ workspaceId, ledgerId, store = 'all', daily = true, includeDispatch = true, requestedMode }) {
+function calculateSalesProfit({ workspaceId, ledgerId, store = 'all', daily = true, includeDispatch = true, requestedMode, saleSource }) {
   return retrySourceRead(async () => {
     const snapshot = await getLedgerSnapshot(ledgerId, { summaryOnly: true, profitPage: true, requestedMode });
     if (!snapshot || snapshot.ledger.workspaceId !== workspaceId) throw new Error('账本不属于当前工作区。');
@@ -61,11 +61,11 @@ function calculateSalesProfit({ workspaceId, ledgerId, store = 'all', daily = tr
     if (pageSales.reportError) throw new Error(pageSales.reportError);
     const revisionReader = ledger.accountingMode === 'historical_lowest' ? inventoryLowestRevision : inventoryCalculationRevision;
     const result = await cachedDerived({
-      scope: [workspaceId, ledgerId, store, daily, ledger.accountingMode, ledger.warehouseRate],
+      scope: [workspaceId, ledgerId, store, daily, ledger.accountingMode, ledger.warehouseRate, saleSource ?? 'all'],
       formula: trendFormula + ':sales-product', revision: dataVersion, revisionReader, boundedMemory: true,
       compute: async () => {
         const pageChunks = daily ? await readPageSaleChunks(workspaceId, ledgerId, { parent: ledger }) : undefined;
-        return runDerivedComputation('sales-profit', { ledger, identities: rows, approvals, costs, groups: pageSales.groups, store, workspaceId, pageChunks });
+        return runDerivedComputation('sales-profit', { ledger, identities: rows, approvals, costs, groups: pageSales.groups, store, workspaceId, pageChunks, saleSource });
       },
     });
     let dispatch = null;

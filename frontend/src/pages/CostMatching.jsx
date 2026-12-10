@@ -7,9 +7,10 @@ import { revealErpCollectionProgress } from '../components/ErpBackgroundNotice';
 import { registerCostCatalogCompanion } from "../data/repositories/erpCatalogRepository";
 import { erpLedgerVersion } from '../domain/erpLedgerVersion';
 import { runDerivedComputation } from '../data/repositories/derivedComputationService';
-import { canReviewErpCostRound, currentLedgerCollectionTask, erpCollectionPresentation, hasFinishedCostAttemptWithIssues, holdsErpCostRequest, isActiveErpCollection } from '../domain/erpCollectionStatus';
+import { canReviewErpCostRound, currentLedgerCollectionTask, erpCollectionPresentation, hasFinishedCostAttemptWithIssues, holdsErpCostRequest, isActiveErpCollection, isCostCollectionInProgress } from '../domain/erpCollectionStatus';
 import { useErpCollectionTasks } from '../hooks/useErpCollectionTasks';
 import ErpCollectionProgress from '../components/ErpCollectionProgress';
+import CostCollectionHistory from '../components/CostCollectionHistory';
 import { formatAccountingUnitCost } from "../lib/profitPrecision";
 import PurchaseEvidenceDetails from '../components/PurchaseEvidenceDetails';
 import { erpAdoptionReadiness } from "../domain/erpAdoptionReadiness";
@@ -1270,7 +1271,11 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
   const canOfferRecollection = Boolean(collectionTask || selectedRecollection || persistedCostRows.length || workspaceInboxRecords.length);
   const quietRecollection = compact && reviewReady && !costGuard.blocked && costScopeEmpty && missingStoreSkus === 0
     && expectedSkus.length > 0 && canOfferRecollection && Boolean(globalThis.window?.shopeersDesktopRuntime?.startErpCollection);
-  const showTaskProgress = finishedWithIssues || activeCollection && !collectionTask.batches?.every(batch => batch.deliveryId);
+  const deliveryIds = new Set((progressTask?.batches ?? []).map(batch => batch.deliveryId).filter(Boolean));
+  const localCostPending = workspaceInboxRecords.some(record => deliveryIds.has(record.deliveryId)
+    && !['voided','rejected'].includes(record.status) && (record.adoptionPending || record.adoptionFailure));
+  const showTaskProgress = Boolean(progressTask && (finishedWithIssues || localCostPending || (costGuard.blocked && !costGuard.checking)
+    || collection.error || collectionError || isCostCollectionInProgress(collectionTask)));
   const recollectionLauncherProps = { onRecollect: canOfferRecollection ? openRecollection : undefined, recollectReady: canChooseScope, preparing: recollectionBusy || collectionBusy,
     onStart: narrowOnContinue ? startSupplement : undefined, supplement: Boolean(narrowOnContinue), ...(compact || expectedSkus.length ? { scopeEmpty: costScopeEmpty } : {}) };
   const taskActions = { retryScope, onRecollect: recollectionLauncherProps.onRecollect, recollectReady: recollectionLauncherProps.recollectReady,
@@ -1297,11 +1302,12 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
       ready={registrationReady && !scopeHasIdentityConflict && !costScopeEmpty} task={collectionTask} onStarted={collection.refresh} onRegistrationRetry={retryCollectionRegistration} {...recollectionLauncherProps} />}
     <CostAttention guard={costGuard} noCostCount={reviewReady ? noCostRows.length : undefined} missing={missingStoreSkus} hasAnomalies={reviewReady && hasPendingAnomalies}
       collected={reviewReady}>{anomalyActions}</CostAttention>
-    {collectionTask ? <details className="profit-task-record" open={showTaskProgress ? true : undefined}>
-      <summary>{showTaskProgress ? (finishedWithIssues && costGuard.title || erpCollectionPresentation(progressTask).title) : '成本采集记录'}</summary>
-      <ErpCollectionProgress {...taskActions} onRecollect={quietRecollection ? undefined : taskActions.onRecollect} costScopeEmpty={costScopeEmpty} retryScopeEmpty={retryScopeEmpty} editingGuard={costGuard} task={progressTask} inboxes={workspaceInboxRecords} onControl={controlCollection} busy={collectionBusy}
-        locked={locked} error={collectionError || collection.error} statusError={collection.error} />
-    </details> : collection.error ? <ErpCollectionProgress error={collection.error} onRefresh={collection.refresh} /> : null}
+    {showTaskProgress && <ErpCollectionProgress {...taskActions} onRecollect={quietRecollection ? undefined : taskActions.onRecollect} costScopeEmpty={costScopeEmpty} retryScopeEmpty={retryScopeEmpty} editingGuard={costGuard} task={progressTask} inboxes={workspaceInboxRecords} onControl={controlCollection} busy={collectionBusy}
+      locked={locked} error={collectionError || collection.error} statusError={collection.error} />}
+    {!collectionTask && collection.error && <ErpCollectionProgress error={collection.error} onRefresh={collection.refresh}/>}
+    <CostCollectionHistory key={JSON.stringify([snapshot.ledger.id, profitFilter.storeFilter, progressTask?.taskId, showTaskProgress])}
+      tasks={collection.tasks.filter(task => !showTaskProgress || task.taskId !== progressTask.taskId)}
+      store={profitFilter.storeFilter} inboxes={workspaceInboxRecords} requests={requestRecords}/>
     {taskRegistrationNotice}
     {registrationState.status === 'failed' ? <p role="alert">{registrationState.message}<Button onClick={() => setRegistrationRetry(value => value + 1)}>重试连接</Button></p> : null}
     {scopeHasIdentityConflict ? <p role="alert">部分 SKU 的台账归属有冲突，请先检查导入映射。</p> : null}

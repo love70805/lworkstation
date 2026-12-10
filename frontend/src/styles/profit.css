@@ -10,6 +10,11 @@
 .profit-report-top summary { cursor:pointer; padding:8px 0; }
 .profit-cost-tools { margin:0 0 16px; padding:14px 18px; background:var(--surface); border:1px solid var(--border); border-radius:10px; min-width:0; }
 .profit-cost-tools .erp-collection-progress { margin-top:12px; box-shadow:none; padding:14px; }
+.cost-history-list { margin-top:8px; }
+.cost-history-entry { display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 14px; width:100%; padding:9px 6px; border:0; border-bottom:1px solid var(--border); background:transparent; color:var(--text-muted); text-align:left; font:inherit; cursor:pointer; }
+.cost-history-entry strong { color:var(--text); }
+.cost-history-entry span:last-child { margin-inline-start:auto; }
+.cost-history-entry:hover strong, .cost-history-entry[aria-expanded=true] strong { color:var(--primary); }
 .erp-anomaly-actions { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:12px 0 8px; }
 .erp-anomaly-actions small { color:var(--text-muted); flex:1 1 240px; line-height:1.6; }
 .cost-attention { margin:14px 0; border-radius:8px; }
