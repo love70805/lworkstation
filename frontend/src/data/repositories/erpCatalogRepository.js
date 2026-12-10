@@ -37,8 +37,18 @@ async function confirmedIdentities(context, snapshot = null) {
   };
   if (snapshot) snapshot.salesRows.forEach(addSale);
   else await db.salesRows.where('workspaceId').equals(context.workspaceId).each(addSale);
+  // One index per trusted snapshot. A SKU with more than one parent remains
+  // ambiguous even if the requested pair is itself present.
   const identities = [...byIdentity.values()];
-  return { products: visible, identities, ledgers };
+  const parents = new Map(), productPairs = new Map();
+  for (const identity of identities) {
+    const sku = canonicalPlatformSku(identity.platformSku);
+    if (!parents.has(sku)) parents.set(sku, new Set());
+    parents.get(sku).add(skc(identity));
+    if (!productPairs.has(identity.productId)) productPairs.set(identity.productId, new Set());
+    productPairs.get(identity.productId).add(pair(identity));
+  }
+  return { products: visible, identities, ledgers, parents, productPairs, productIds };
 }
 
 // Catalog metadata can be used after durable verified receipt, even when the
@@ -56,17 +66,13 @@ export async function readTrustedErpCostInboxCatalogRecords(context, snapshot = 
   const requests = providedRequests ?? await db.erpCostRequests.where('workspaceId').equals(context.workspaceId).toArray();
   const local = await confirmedIdentities(context, snapshot);
   const requestById = new Map(requests.filter(item => item.workspaceId === context.workspaceId).map(item => [item.id, item]));
-  const known = new Set(local.identities.map(pair));
-  const skcsBySku = new Map();
-  for (const identity of local.identities) {
-    const sku = canonicalPlatformSku(identity.platformSku);
-    if (!skcsBySku.has(sku)) skcsBySku.set(sku, new Set());
-    skcsBySku.get(sku).add(skc(identity));
-  }
   const trustedRequests = new Map();
   const trustedRequest = request => {
     if (!trustedRequests.has(request.id)) trustedRequests.set(request.id, Boolean(request.expectedSkus?.length)
-      && request.expectedSkus.every(item => known.has(pair(item)) && skcsBySku.get(canonicalPlatformSku(item.platformSku))?.size === 1));
+      && request.expectedSkus.every(item => {
+        const parents = local.parents.get(canonicalPlatformSku(item.platformSku));
+        return parents?.size === 1 && parents.has(skc(item));
+      }));
     return trustedRequests.get(request.id);
   };
   const ledgerById = new Map(local.ledgers.filter(item => item.workspaceId === context.workspaceId).map(item => [item.id, item]));
@@ -94,16 +100,21 @@ export async function readTrustedErpCostInboxCatalogRecords(context, snapshot = 
 async function assertConfirmedRequest(request, context, localSnapshot = null) {
   if (request.workspaceId !== context.workspaceId) throw new Error("ERP 资料请求不属于当前工作区。");
   const local = localSnapshot ?? await confirmedIdentities(context);
-  const known = new Set(local.identities.map(pair));
+  const confirmed = new Set();
   for (const identity of request.confirmedSkus) {
-    if (!known.has(pair(identity))) throw new Error(`平台 SKU ${identity.platformSku} 缺少本机已确认的 SKC 关系。`);
-    if (local.identities.some(item => canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(identity.platformSku) && skc(item) !== skc(identity))) throw new Error(`平台 SKU ${identity.platformSku} 的本机身份存在冲突。`);
+    const parents = local.parents.get(canonicalPlatformSku(identity.platformSku));
+    if (!parents?.has(skc(identity))) throw new Error(`平台 SKU ${identity.platformSku} 缺少本机已确认的 SKC 关系。`);
+    if (parents.size > 1) throw new Error(`平台 SKU ${identity.platformSku} 的本机身份存在冲突。`);
+    confirmed.add(pair(identity));
   }
-  if (request.sourceProductIds.some(id => !local.products.some(product => product.id === id))) throw new Error("ERP 资料请求的商品来源已失效或无权访问。");
-  const sourceProducts = local.products.filter(product => request.sourceProductIds.includes(product.id));
-  if (sourceProducts.some(product => !request.platformSkcs.some(target => skc(target) === skc(product))
-    || !local.identities.some(identity => identity.productId === product.id && request.confirmedSkus.some(confirmed => pair(confirmed) === pair(identity))))) throw new Error("ERP 资料请求的商品来源与已确认身份或目标范围不匹配。");
-  if (!request.sourceRequestId && request.platformSkcs.some(target => !sourceProducts.some(product => skc(product) === skc(target)))) throw new Error("ERP 资料请求的目标范围没有对应商品来源。");
+  const requestedProducts = new Set(request.sourceProductIds);
+  if (request.sourceProductIds.some(id => !local.productIds.has(id))) throw new Error("ERP 资料请求的商品来源已失效或无权访问。");
+  const targets = new Set(request.platformSkcs.map(skc));
+  const sourceProducts = local.products.filter(product => requestedProducts.has(product.id));
+  if (sourceProducts.some(product => !targets.has(skc(product))
+    || !Array.from(local.productPairs.get(product.id) ?? []).some(key => confirmed.has(key)))) throw new Error("ERP 资料请求的商品来源与已确认身份或目标范围不匹配。");
+  const sourceSkcs = new Set(sourceProducts.map(skc));
+  if (!request.sourceRequestId && request.platformSkcs.some(target => !sourceSkcs.has(skc(target)))) throw new Error("ERP 资料请求的目标范围没有对应商品来源。");
   if (request.sourceRequestId) {
     const source = await db.erpCostRequests.get(request.sourceRequestId);
     if (!source || source.workspaceId !== context.workspaceId || source.ledgerId !== request.ledgerId || source.ledgerPeriod !== request.ledgerPeriod || request.platformSkcs.some(target => !source.platformSkcs.some(item => skc(item) === skc(target)))) throw new Error("ERP 资料请求的原核算来源或范围不匹配。");

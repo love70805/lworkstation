@@ -69,7 +69,7 @@ it('opens an explicit home month with all shops and strips profit search and fil
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   mocks.member.mockResolvedValue({ workspaceId: 'HOME-W' });
   mocks.ledgers.mockResolvedValue([{ id: 'nov', workspaceId: 'HOME-W' }, { id: 'oct', workspaceId: 'HOME-W' }]);
-  mocks.rows.mockResolvedValue([{ store: '27', supplierNumber: 'A' }, { store: '20', supplierNumber: 'B' }]);
+  mocks.rows.mockClear();
   function HomeScope() {
     const { context } = useWorkspaceLedgerScope(undefined, { home: true });
     const { search, state } = useLocation();
@@ -77,10 +77,12 @@ it('opens an explicit home month with all shops and strips profit search and fil
   }
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(<MemoryRouter initialEntries={[{ pathname: '/workspace', search: '?ledger=oct&store=27&q=sku&missing=1&supplier=A', state: { trendEntry: 'entry' } }]}><HomeScope /></MemoryRouter>));
-  for (let attempt = 0; attempt < 30 && host.querySelector('output')?.textContent !== JSON.stringify(['?ledger=oct','entry','oct','all',['20','27']]); attempt++) {
+  for (let attempt = 0; attempt < 30 && host.querySelector('output')?.textContent !== JSON.stringify(['?ledger=oct','entry','oct','all',[]]); attempt++) {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   }
-  expect(JSON.parse(host.querySelector('output').textContent)).toEqual(['?ledger=oct','entry','oct','all',['20','27']]);
+  expect(JSON.parse(host.querySelector('output').textContent)).toEqual(['?ledger=oct','entry','oct','all',[]]);
+  // The trend derives the actual store legend, including dispatch-only shops.
+  expect(mocks.rows).not.toHaveBeenCalled();
 });
 it('blocks opening the old month while the selected ledger is loading', async () => {
   const rows = await mount();

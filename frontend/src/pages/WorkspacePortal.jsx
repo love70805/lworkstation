@@ -80,7 +80,7 @@ function CompletedMonthFlow({ period, action, children }) {
   </section>;
 }
 
-export default function WorkspacePortal() {
+export default function WorkspacePortal({ onInitialTrend }) {
   const navigate = useNavigate();
   const location = useLocation();
   const historyEntry = location.state?.trendEntry ?? location.key;
@@ -88,6 +88,10 @@ export default function WorkspacePortal() {
   const trendCheckpoint = useRef(null);
   const workflowLedger = ledgerScope.ready && !ledgerScope.context?.error ? ledgerScope.context?.selected : null;
   const [refresh, setRefresh] = useState(0);
+  const deferSecondary = Boolean(onInitialTrend && !refresh);
+  useEffect(() => {
+    if (ledgerScope.ready && !workflowLedger) onInitialTrend?.();
+  }, [ledgerScope.ready, workflowLedger, onInitialTrend]);
   const [healthChecked, setHealthChecked] = useState(false);
   const portalData = useLiveQuery(async () => {
     try {
@@ -104,17 +108,18 @@ export default function WorkspacePortal() {
     };
     } catch (error) { return { refresh, error: error.message }; }
   }, [refresh], null);
+  const overviewLedger = deferSecondary ? null : workflowLedger;
   const monthData = useLiveQuery(async () => {
-    if (!workflowLedger) return null;
+    if (!overviewLedger) return null;
     try {
-      const [ledger] = await withCurrentLedgerResults([workflowLedger]);
-      if (ledger?.id !== workflowLedger.id || ledger.workspaceId !== workflowLedger.workspaceId ||
-          (await getActiveMemberContext()).workspaceId !== workflowLedger.workspaceId) {
+      const [ledger] = await withCurrentLedgerResults([overviewLedger]);
+      if (ledger?.id !== overviewLedger.id || ledger.workspaceId !== overviewLedger.workspaceId ||
+          (await getActiveMemberContext()).workspaceId !== overviewLedger.workspaceId) {
         throw new Error('账本已变更，请重新选择月份。');
       }
-      return { source: workflowLedger, refresh, ledger };
-    } catch (error) { return { source: workflowLedger, refresh, error: error.message }; }
-  }, [workflowLedger, refresh], null);
+      return { source: overviewLedger, refresh, ledger };
+    } catch (error) { return { source: overviewLedger, refresh, error: error.message }; }
+  }, [overviewLedger, refresh], null);
   const checkingHealth = Boolean(refresh && portalData?.refresh !== refresh);
   useEffect(() => {
     if (refresh && portalData?.refresh === refresh) setHealthChecked(!portalData.error);
@@ -206,7 +211,7 @@ export default function WorkspacePortal() {
         <div className="workspace-primary">
           <section className="workspace-daily-trend" aria-label="销售与利润趋势">
             {ledgerScope.ready && ledgerScope.context?.selected ? <SalesAnalytics key={`${ledgerScope.context.workspaceId}:${ledgerScope.context.selected.id}:${ledgerScope.context.store}`} workspaceId={ledgerScope.context.workspaceId} ledgerId={ledgerScope.context.selected.id} store={ledgerScope.context.store} stores={ledgerScope.context.stores}
-              ledgers={ledgerScope.context.ledgers} historyEntry={historyEntry} checkpointRef={trendCheckpoint} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
+              ledgers={ledgerScope.context.ledgers} onInitialTrend={onInitialTrend} historyEntry={historyEntry} checkpointRef={trendCheckpoint} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
               onOpenProduct={(id, scope) => {
                 const params = new URLSearchParams({ product:id, ledger:scope.ledgerId, mode:scope.mode });
                 for (const name of scope.stores) params.append('store',name);
@@ -250,7 +255,7 @@ export default function WorkspacePortal() {
             </> : <div className="task-empty"><CircleDollarSign size={20} /><span>当前没有待办事项。</span></div>}
           </Panel>
 
-          <WorkspaceCostObservation workspaceId={ledgerScope.context?.workspaceId} refresh={refresh} navigate={href => {
+          <WorkspaceCostObservation workspaceId={deferSecondary ? undefined : ledgerScope.context?.workspaceId} refresh={refresh} navigate={href => {
             trendCheckpoint.current?.();
             navigate(href,{state:{trendOrigin:{...trendOrigin,area:'observation'}}});
           }} />

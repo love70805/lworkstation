@@ -13,6 +13,7 @@ import { reconcileErpCostRows } from '../domain/erpCosts';
 import { previewPendingErpCostAnomalies, previewErpCostAnomalyReview, reviewErpAnomalyReceipt } from '../domain/erpAnomalyPreview';
 import { reportSourceFingerprint } from '../domain/reportSourceState';
 import { expandPageSales } from '../domain/ledgerPageSales';
+import { erpCatalogReferenceCosts } from '../domain/erpCatalogReference';
 
 export function computeDerived(kind, input) {
   if (input.pageChunks) {
@@ -28,7 +29,14 @@ export function computeDerived(kind, input) {
   if (kind === 'erp-anomaly-review') return previewErpCostAnomalyReview(input);
   if (kind === 'erp-anomaly-receipt') return reviewErpAnomalyReceipt(input);
   if (kind === 'selection-facts') return packSelectionSalesFacts(prepareSelectionSalesFacts(input), input.ledgers[0]);
-  if (kind === 'selection') return buildSelectionReferenceRows({ ...input, compactEvidence: true, includeStoreTags: true });
+  if (kind === 'selection') {
+    // Derive reference prices from the same verified envelopes in the worker.
+    // Keep the detailed catalog path and formal monthly prices independent.
+    const { catalogEnvelopes, ...snapshot } = input;
+    if (catalogEnvelopes) snapshot.erpCatalogReferences = catalogEnvelopes.flatMap(source =>
+      erpCatalogReferenceCosts(source.envelope, source));
+    return buildSelectionReferenceRows({ ...snapshot, compactEvidence: true, includeStoreTags: true });
+  }
   if (kind === 'period-detail') return aggregatePeriodSalesDetails(input.rows, input);
   if (kind === 'sales-profit') return buildSalesProfitAnalysis(input);
   if (kind === 'sales') {

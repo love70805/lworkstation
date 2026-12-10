@@ -11,7 +11,7 @@ if (!desktopInstance.acquired) {
   app.exit(0);
   return;
 }
-const { autoUpdater, CancellationToken } = require("electron-updater");
+let autoUpdater;
 const { createUpdateInstaller } = require('./update-install.cjs');
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -1236,12 +1236,15 @@ function readUpdateSettings({ allowLoopback = false } = {}) {
 }
 
 function configureAutoUpdater() {
+  // Start the local shell and workspace before loading the updater and its providers.
+  const updater = require("electron-updater");
+  autoUpdater = updater.autoUpdater;
   const allowLoopback = process.env.SHOPEERS_DESKTOP_UPDATE_SMOKE === "1";
   const settings = readUpdateSettings({ allowLoopback });
   updateRuntime = createUpdateRuntime({
     edition,
     updater: autoUpdater,
-    CancellationToken,
+    CancellationToken: updater.CancellationToken,
     currentVersion: app.getVersion(),
     enabled: app.isPackaged && settings.enabled,
     feedConfig: settings.feedConfig,

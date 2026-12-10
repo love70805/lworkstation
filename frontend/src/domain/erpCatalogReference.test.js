@@ -2,8 +2,18 @@ import { expect, it } from "vitest";
 import { erpCatalogReferenceCosts } from "./erpCatalogReference";
 import { calculateWarehouseCostDecision } from "./erpCostResolution";
 import { buildSelectionReferenceRows } from "../lib/selectionReferences";
+import { computeDerived } from "../workers/derivedComputations";
 
 const envelope = (price, ratio = "1-1") => ({ workspaceId: "W", query: { platformSkcs: ["P"] }, rows: [{ platformSku: "S", platformSkc: "P", warehouseSku: "WH", purchaseCatalog: { purchaseProportion1688: ratio } }], warehouseEvidence: [{ warehouseSku: "WH", evidenceRef: "warehouse:WH", evidenceComplete: true, purchaseRecords: [{ recordId: "R", warehouseSku: "WH", purchaseDate: "2026-08-28", quantity: 6, unitPrice: price, totalPrice: 6 * price, purchaseCatalog: { purchaseProportion1688: ratio } }, { recordId: "FUTURE", warehouseSku: "WH", purchaseDate: "2026-09-01", quantity: 100, unitPrice: 99 }] }] });
+
+it("uses identical ERP reference prices when the worker receives verified source envelopes", () => {
+  const source = { envelope: envelope(4), batchId: "B", period: "2026-08" };
+  const rows = { erpCatalogRows: [{ ...source.envelope.rows[0], catalogQuerySkcs: ["P"] }] };
+  const projected = computeDerived("selection", { ...rows, catalogEnvelopes: [source] });
+  expect(projected).toEqual(computeDerived("selection", { ...rows,
+    erpCatalogReferences: erpCatalogReferenceCosts(source.envelope, source) }));
+  expect(projected[0].referenceUnitCost).toBe(4);
+});
 
 it("does not choose a reference across contradictory warehouse catalog mappings", () => {
   const rows = buildSelectionReferenceRows({ erpCatalogRows: [

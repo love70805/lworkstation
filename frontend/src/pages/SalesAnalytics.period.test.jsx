@@ -59,6 +59,23 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 
+it('starts profit with sales and waits for both before showing the first home chart', async () => {
+  let finishSales, finishProfit;
+  mocks.month.mockImplementationOnce(() => new Promise(resolve => { finishSales = resolve; }));
+  mocks.profit.mockClear().mockImplementationOnce(() => new Promise(resolve => { finishProfit = resolve; }));
+  const ready = vi.fn();
+  await act(async () => root.render(<SalesAnalytics {...props} ledgers={history} historyEntry="opening" onInitialTrend={ready} />));
+  expect(mocks.profit.mock.calls[0][0]).toMatchObject({ ledgerId: 'L', workspaceId: 'W', daily: true });
+  const sales = ['27', '20'].map(store => source('2026-08', store)[0]);
+  await act(async () => finishSales({ period: '2026-08', sourceRows: sales }));
+  expect(container.querySelector('.sales-daily-bar')).toBeNull();
+  expect(ready).not.toHaveBeenCalled();
+  await act(async () => finishProfit(undefined));
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
+  expect([...container.querySelectorAll('.sales-store-legend [aria-pressed="true"]')].map(node => node.textContent)).toEqual(['20', '27']);
+  await vi.waitFor(() => expect(ready).toHaveBeenCalledOnce());
+});
+
 const openStore = async (name = '甲') => {
   const entry = [...container.querySelectorAll('.sales-store-entry')].find(node => node.textContent.includes(name));
   await click(entry);

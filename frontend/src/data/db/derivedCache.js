@@ -269,6 +269,20 @@ function persistEntry(entry, revision, revisionReader) {
           await derivedCacheDb.entries.put(entry);
           await derivedCacheDb.metadata.put({ key: entry.key, bytes: entry.bytes, createdAt: entry.createdAt, namespace: entry.namespace });
           const entries = await derivedCacheDb.metadata.orderBy('createdAt').reverse().toArray();
+          // A single inbox recovery can insert a dozen short-lived results.
+          // Keep a bounded set of recent chart results ahead of those entries.
+          // Both groups still share the original count and byte limits.
+          const charts = new Set();
+          let chartBytes = 0;
+          for (const item of entries) {
+            if (charts.size >= 6) break;
+            const [formula] = JSON.parse(item.key);
+            if (typeof formula !== 'string' || !(formula.startsWith('daily-sales@') || formula.endsWith(':monthly-trend'))) continue;
+            if (chartBytes + item.bytes > 12 * 1024 * 1024) continue;
+            charts.add(item.key);
+            chartBytes += item.bytes;
+          }
+          entries.sort((a, b) => Number(charts.has(b.key)) - Number(charts.has(a.key)));
           let size = 0, count = 0;
           const expired = entries.filter(item => {
             // Superseded final projections must not crowd out unchanged ledger

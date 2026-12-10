@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createBrowserRouter, RouterProvider, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { LoaderCircle } from "lucide-react";
 import SelectionPrestorageAutomation from "./components/SelectionPrestorageAutomation";
@@ -313,9 +313,20 @@ function CloudSyncListener() {
 function AppContent() {
   const erpAssistantRouteTarget = getErpAssistantRouteTarget();
   const { pathname } = useLocation();
+  const home = pathname === '/' || /^\/workspace\/?$/.test(pathname);
+  const [openingHome, setOpeningHome] = useState(home);
+  const finishOpening = useCallback(() => setOpeningHome(false), []);
+  useEffect(() => {
+    if (!openingHome) return;
+    if (!home) { finishOpening(); return; }
+    // Slow, empty and failed ledgers must never block receipt recovery.
+    const fallback = setTimeout(finishOpening, 1800);
+    return () => clearTimeout(fallback);
+  }, [home, openingHome, finishOpening]);
+  const loadingTrend = openingHome && home;
   const profitRoute = /^\/profit\/?$/.test(pathname);
   const maintenancePage = /^\/(diagnostics|data-security)\/?$/.test(pathname);
-  const allowPrestorage = !profitRoute && !maintenancePage;
+  const allowPrestorage = !loadingTrend && !profitRoute && !maintenancePage;
   const [prestorageReady, setPrestorageReady] = useState(false);
   useEffect(() => {
     if (!allowPrestorage) { setPrestorageReady(false); return; }
@@ -330,14 +341,14 @@ function AppContent() {
             <WorkspacePreferenceRecoveryGate>
             <MemberContextGate>
               <DesktopAccountingBridge />
-              <ErpInboxListener maintenancePage={maintenancePage} />
+              {!loadingTrend && <ErpInboxListener maintenancePage={maintenancePage} />}
               {allowPrestorage && prestorageReady && <SelectionPrestorageAutomation />}
-              <LegacySelectionInboxRecovery />
+              {!loadingTrend && <LegacySelectionInboxRecovery />}
               <CloudSyncListener />
               <Suspense fallback={<RouteLoader />}>
                 <Routes>
                   <Route path="/" element={<Navigate to="/workspace" replace />} />
-                  <Route path="/workspace" element={<WorkspacePortal />} />
+                  <Route path="/workspace" element={<WorkspacePortal onInitialTrend={loadingTrend ? finishOpening : undefined} />} />
                   <Route path="/products" element={<ProductLibrary />} />
                   <Route path="/capture" element={<CaptureQueue />} />
                   <Route path="/products/edit" element={<ProductEditor />} />
