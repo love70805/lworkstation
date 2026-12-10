@@ -51,6 +51,50 @@ describe("bounded ERP Chinese title suggestions", () => {
     expect(suggestErpProductTitles(["型号 X200 L码", "型号 X200 M码"].map((n,i) => specRow(String(i), n, ""))).needsChoice).toBe(true);
   });
 
+  it.each([
+    ["玻璃量筒", ["玻璃量筒（30ml）2只","玻璃量筒[50ml]4只"], ["30ml","50ml"]],
+    ["云杉风铃", ["云杉（朝雾）风铃","云杉【落霞】风铃"], ["图案:朝雾","图案:落霞"]],
+    ["隔热茶垫", ["隔热茶垫【云岚】","隔热茶垫【山岫】"], ["云岚","山岫"]],
+    ["折叠量勺", ["雾凇蓝折叠量勺20cm","樱茶粉折叠量勺25cm"], ["颜色:雾凇蓝","颜色:樱茶粉"]],
+    ["防滑棋垫", ["1个黑色防滑棋垫","1个沙杏色防滑棋垫"], ["颜色:黑色(防滑) 尺寸:小号","颜色:沙杏色(防滑) 尺寸:大号"]],
+    ["棉麻格纹书衣", ["棉麻格纹白书衣","棉麻格纹咖书衣"], ["颜色:棉麻格纹白","颜色:棉麻格纹咖"]],
+    ["水彩礼袋", ["水彩海星礼袋2个","水彩海月礼袋3个"], ["多色-灰色海星","多色-紫色海月"]],
+  ])("infers %s from sibling titles and their own independent option values", (name, titles, attributes) => {
+    const rows = titles.map((title,i) => ({ ...specRow('ITEM-'+i,title,''), platformSkc:'unseen-family',attribute:attributes[i] }));
+    const saved = structuredClone(rows);
+    const result = suggestErpProductTitles(rows);
+    expect(result).toMatchObject({name, needsChoice:false, candidates:[{rawNames:titles.map(t=>t.normalize('NFKC')),platformSkus:['ITEM-0','ITEM-1']}]});
+    expect(suggestErpProductTitles([rows[1],rows[0],rows[1]]).name).toBe(name);
+    expect(rows).toEqual(saved);
+  });
+
+  it("keeps a choice for competing subjects even when a majority of variants shares one title", () => {
+    const rows = ['A','B','C','D'].map((sku,i) => ({...specRow(sku,i===3?'香料架底座':'香料架（'+(i+2)+'0cm）',''),attribute:i===3?'颜色:底座':'规格:长度'}));
+    expect(suggestErpProductTitles(rows)).toMatchObject({name:'',suggestedName:'香料架',needsChoice:true,
+      candidates:[{name:'香料架',platformSkus:['A','B','C']},{name:'香料架底座'}]});
+    for(const pair of [['投影笔 X200','投影笔 X300'],['304调味罐','316调味罐'],['支架L型','支架M型'],
+      ['滤筒','滤筒替换芯'],['指挥棒8档调节','指挥棒10档调节'],['折叠架2件组合','折叠架3件组合']]) {
+      const variants=pair.map((title,i)=>({...specRow(String(i),title,''),attribute:i?'M':'L'}));
+      expect(suggestErpProductTitles(variants)).toMatchObject({name:'',needsChoice:true});
+    }
+    expect(erpProductTitle('Brush123')).toBe('Brush123');
+  });
+
+  it("uses each independent SKU once and requires trusted options for unfamiliar labels", () => {
+    const first = {...specRow('A','铅笔盒甲辰',''),attribute:'图案:甲辰'};
+    const second = {...specRow('B','铅笔盒乙巳',''),attribute:'图案:乙巳'};
+    expect(suggestErpProductTitles([first,second]).name).toBe('铅笔盒');
+    for(const other of [{...second,platformSku:'a'}, {...second,attributeConflict:true}, {...second,workspaceId:'other'}, {...second,platformSkc:'OTHER'}]) {
+      expect(suggestErpProductTitles([first,other]).needsChoice).toBe(true);
+    }
+    const conflicting={...first,erpCatalogFields:{productName:{candidates:[{value:'铅笔盒甲辰'},{value:'墨水瓶'}]}}};
+    const unresolved=suggestErpProductTitles([first,conflicting,second]);
+    expect(unresolved.name).toBe('');
+    expect(unresolved.candidates.map(c=>c.name)).toContain('铅笔盒乙巳');
+    const missing=specRow('X','M码1个','');
+    expect(suggestErpProductTitles([missing,specRow('Y','未命名商品','')])).toMatchObject({name:'',candidates:[],needsChoice:false});
+  });
+
   it("requires distinct sibling SKUs and keeps model names, accessories and structure differences", () => {
     const a = specRow("A", "胡桃木色票据夹", "");
     const b = specRow("B", "原色原木色票据夹", "");
