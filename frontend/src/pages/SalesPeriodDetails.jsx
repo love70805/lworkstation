@@ -160,7 +160,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, mar
   const headingId = useId();
   const selectedTotals = chosenStore && data?.status !== 'unknown' ? data?.stores.find(item => salesStoreKey(item.store) === chosenStore) : null;
   const hasShopSales = selectedTotals?.hasPriced != null && !selectedTotals.dispatchOnly;
-  const splitShop = hasShopSales && Boolean(selectedTotals.salesSources?.procurement);
+  const splitShop = !selection.saleSource && hasShopSales && Boolean(selectedTotals.salesSources?.procurement);
   const salesProfit = salesProductProfit(selectedTotals);
   const loading = !data && !error;
   const periodTotalLabel = chosenStore ? '店铺合计' : (date ? '当日' : '当月') + (data?.hasStoreSelection ? '所选店铺合计' : '全部店铺合计');
@@ -190,7 +190,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, mar
       </div>
     </div>
     <div className="sales-details-heading"><div>
-      <h3 id={headingId} ref={headingRef} tabIndex={-1} aria-live="polite">{periodName(label)} · {chosenStore ? shopName(selectedTotals?.store ?? chosenStore)+'商品明细' : '店铺明细'}</h3>
+      <h3 id={headingId} ref={headingRef} tabIndex={-1} aria-live="polite">{periodName(label)} · {selection.saleSource === 'procurement' ? '代采 · ' : selection.saleSource === 'main' ? '主店 · ' : ''}{chosenStore ? shopName(selectedTotals?.store ?? chosenStore)+'商品明细' : '店铺明细'}</h3>
       {data ? <p className={chosenStore ? 'sales-selected-store-totals' : undefined}>{periodTotalLabel} · {metric === 'profitExact' ? `${data.hasDispatch ? '利润贡献' : '商品利润'} ${money(totals?.profitExact)} · ` : ''}{pair(totals)}
         {hasShopSales && !splitShop && ' · 商品利润率 '+shopProfitRate(salesProfit,selectedTotals.revenueExact)}</p> : null}
       {data?.hasDispatch && <DispatchSummary totals={totals ?? (chosenStore ? data.dispatchStores?.find(row => salesStoreKey(row.store) === chosenStore) : data.totalsExact)} undated={chosenStore ? data.undatedDispatchByStore?.[chosenStore] : data.undatedDispatchQuantity} />}

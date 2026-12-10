@@ -18,7 +18,7 @@ import { addDispatchContribution } from '../domain/salesDispatchContribution';
 const Exact = Decimal.clone({ precision: 80 });
 const workspaceColors = new Map();
 const empty = [];
-const detailKey = (period, storeKey, productView = 'skc') => JSON.stringify([period.ledgerId, period.date, storeKey, period.storeKeys, storeKey ? productView : null]);
+const detailKey = (period, storeKey, productView = 'skc') => JSON.stringify([period.ledgerId, period.date, storeKey, period.storeKeys, storeKey ? productView : null, ...(period.saleSource ? [period.saleSource] : [])]);
 
 function filterChartMonth(month, hidden, includeDays) {
   if (!month || !hidden.length || month.missingLedger || month.missingStore) return month;
@@ -69,6 +69,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const [selection, setSelection] = useState(initial.selection ?? null);
   const [monthMode, setMonthMode] = useState(initial.monthMode ?? 'comparison');
   const [chartWindow, setChartWindow] = useState(initial.chartWindow ?? null);
+  const [marginFocus, setMarginFocus] = useState(initial.marginFocus ?? null);
   const [marginPage, setMarginPage] = useState(initial.marginPage ?? 0);
   const [pinnedDate, setPinnedDate] = useState(initial.pinnedDate ?? null);
   if (!workspaceColors.has(workspaceId)) workspaceColors.set(workspaceId, new Map());
@@ -193,8 +194,12 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     if (!selection) return null;
     if (selection.ledgerId.startsWith('missing:')) return { scope: detailScope, data: { period: selection.period, status: 'unknown', totalsExact: { revenueExact: null, quantityExact: null }, stores: [], rows: [] } };
     try {
-      const detail = await readLedgerPeriodSalesDetails({ workspaceId, ledgerId: selection.ledgerId, store, ...(selection.date ? { date: selection.date } : {}) });
-      return { scope: detailScope, data: detail };
+      const scope = { workspaceId, ledgerId: selection.ledgerId, store:selection.saleSource && selection.directStore || store, ...(selection.saleSource && {saleSource:selection.saleSource}) };
+      const [detail, sourceProfit] = await Promise.all([
+        readLedgerPeriodSalesDetails({ ...scope, ...(selection.date && {date:selection.date}) }),
+        selection.saleSource ? readSalesProfitAnalysis({ ...scope, daily:Boolean(selection.date), includeDispatch:false }) : null,
+      ]);
+      return { scope: detailScope, data: detail, sourceProfit };
     } catch (error) { return { scope: detailScope, error: error.message }; }
   }, [workspaceId, store, selection]);
   const contextKey = selection ? detailKey(selection, chosenStore, productView) : 'trend';
@@ -236,10 +241,12 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
         summary: summaryRef.current?.getBoundingClientRect().height,
       });
     }
+    if (marginFocus?.shop != null && keys && !keys.includes(marginFocus.shop)) { setMarginFocus(null); setMarginPage(0); }
     setIncludedStores(keys);
   }
   function changeRange(next) {
     setMonthFilter(next);
+    setMarginFocus(null);
     setMarginPage(0);
     setPinnedDate(null);
     setChartWindow(null);
@@ -291,7 +298,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     } else if (day && day.status !== 'data') {
       source = {...source,status:'unknown',availability:day.status,stores:[],rows:[],skuRows:[],totalsExact:{revenueExact:null,quantityExact:null}};
     }
-    const detail = withDetailProfit(source,profitData?.byLedger[selection.ledgerId],selection.date);
+    const amounts = selection.saleSource ? details.sourceProfit : profitData?.byLedger[selection.ledgerId];
+    const saleOnly = preferredMetric === 'margin' && amounts?.dispatch ? {...amounts, dispatch:null} : amounts;
+    const detail = withDetailProfit(source, saleOnly, selection.date);
     if (!detail || !selection?.storeKeys) return detail;
     const keys = new Set(selection.storeKeys);
     const selected = detail.stores.filter(item => keys.has(salesStoreKey(item.store)));
@@ -305,9 +314,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       undatedDispatchQuantity:undated.toFixed(), totalsExact: detail.status === 'unknown' ? unknownTotals : knownZero ? {...detail.totalsExact,profitExact:'0'} : totalsExact,
       unlocatedCount: [...keys].reduce((sum, key) => sum + (detail.unlocatedByStore?.[key] ?? 0), 0),
       hasStoreSelection: true, missingStores: knownZero ? [] : missingStores };
-  }, [details, detailScope, selection, profitData, selectedMonth]);
+  }, [details, detailScope, selection, profitData, selectedMonth, preferredMetric]);
   function checkpoint(anchor) {
-    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,marginPage,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
+    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,marginPage,marginFocus,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
   }
   useEffect(() => {
     if (homePreference) saveTrendCheckpoint(homePreference, scope, {
@@ -354,7 +363,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     : salesGroupedScale(plottedMonths, metric, { monthly: true }), [daily, plottedMonths, metric]);
   const totals = useMemo(() => storeTotals(chartAmounts), [chartAmounts]);
   const undated = knownMonths.reduce((sum, item) => sum.plus(item.undatedDispatchQuantity ?? 0), new Exact(0)).toFixed();
-  const hasDispatch = selection ? (scopedDetail?.hasDispatch ?? rangeMonths.find(item => item.ledgerId === selection.ledgerId)?.hasDispatch)
+  const hasDispatch = selection?.saleSource ? false : selection ? (scopedDetail?.hasDispatch ?? rangeMonths.find(item => item.ledgerId === selection.ledgerId)?.hasDispatch)
     : actualMonths.some(item => item.hasDispatch);
   const profitTitle = hasDispatch ? '利润贡献' : '商品利润';
   const scopeNames = storeNames.filter(name => visibleStoreKeys.includes(salesStoreKey(name)));
@@ -409,7 +418,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       {profitData && Object.keys(profitData.errors).length > 0 && <p className="sales-profit-caption" role="status">利润读取提示 · {Object.values(profitData.errors)[0]}</p>}
       {!selection && <div className="sales-overview-totals" ref={summaryRef} style={{minHeight:noStores ? emptyLayout?.summary : undefined}}>
         <div className="sales-month-totals">
-          <p className="sales-summary-scope">{totalLabel}</p>
+          <p className="sales-summary-scope">{totalLabel}{marginView && (scopeLabel ? ' · 综合' : ' · 全部店铺综合')}</p>
           <div className="sales-metric-choices" role="group" aria-label="趋势指标">{metrics.map(item=>
             <button type="button" key={item.id} value={item.id} aria-pressed={selectedMetric===item.id} disabled={noStores || item.disabled}
               onClick={()=>setPreferredMetric(item.id)}><span>{item.label}</span><b>{noStores ? '—' : item.value}</b></button>)}</div>
@@ -440,7 +449,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       </div>}
     <div ref={chartRef} className="sales-analysis-body">
       {!selection && noStores ? <div className="sales-empty-chart" role="status">暂无数据</div> : !selection && waitingForProfit ? <div className="sales-chart-loading" role="status">正在核对各月成本和代发…</div> : !selection ? <div className="sales-charts-area">
-        {marginView ? <SalesMarginTable months={visibleMonths} stores={scopeNames} daily={daily} page={marginPage} onPage={setMarginPage}
+        {marginView ? <SalesMarginTable months={visibleMonths} stores={scopeNames} daily={daily} focus={marginFocus} onFocus={setMarginFocus} page={marginPage} onPage={setMarginPage}
           onSelect={item => select(narrowed ? {...item, storeKeys:visibleStoreKeys} : item)} />
           : daily ? <SalesMonthChart key={rangeLabel} showRangeShortcuts={activeRange !== 'all'} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
           chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />
@@ -450,7 +459,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
         {profitData && <SalesReconciliation workspaceId={workspaceId} months={knownMonths} />}
       </div> : <SalesPeriodDetails key={chosenStore ?? ''} selection={selection} data={scopedDetail} error={details?.scope === detailScope ? details.error : null}
         unitCosts={profitData?.byLedger[selection.ledgerId]?.unitCosts} catalog={catalog} onOpenProduct={onOpenProduct && ((id, stores, skc) => leaveTrend('product',skc,onOpenProduct,id,{ledgerId:selection.ledgerId,mode:profitData?.byLedger[selection.ledgerId]?.accountingMode,stores,skc}))}
-        onOpenProfit={onOpenProfit && ((skc,stores) => leaveTrend('profit',skc,onOpenProfit,{ledgerId:selection.ledgerId,mode:profitData?.byLedger[selection.ledgerId]?.accountingMode,stores,skc}))}
+        onOpenProfit={onOpenProfit && ((skc,stores) => leaveTrend('profit',skc,onOpenProfit,{ledgerId:selection.ledgerId,...(selection.saleSource && {saleSource:selection.saleSource}),mode:profitData?.byLedger[selection.ledgerId]?.accountingMode,stores,skc}))}
         metric={metric} marginView={marginView} chosenStore={chosenStore} onChooseStore={chooseStore} productView={productView} state={listStates[listKey]} onStateChange={updateList}
         onBack={listStore ? () => chooseStore(null) : close} onTrend={listStore ? close : null}
         periods={periods} onPeriodChange={changePeriod} />}

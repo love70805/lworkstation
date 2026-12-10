@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.7 稳定版
+
+首页可分别查看主店和代采的商品利润率，并追溯到同一来源的商品明细。利润核算的已完成采集按原任务范围保存在历史列表中。[2.5.7 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.7)
+
 ## 2.5.6 稳定版
 
 商品档案通过同款多规格的原始品名、属性和采购规格识别共同名称。预存列表和编辑页共用品名，型号与配件冲突时保留候选。[2.5.6 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.6)

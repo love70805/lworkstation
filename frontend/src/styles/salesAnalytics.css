@@ -48,22 +48,24 @@
 .sales-analytics .sales-summary-scope { margin: 0 0 5px; color: var(--text-muted); font-size: 12px; }
 .sales-metric-choices { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; margin-bottom: 8px; }
 .sales-margin-section { margin-block:12px 4px; }
-.sales-margin-section h3 { margin:0; font-size:15px; }
-.sales-margin-section > p { color:var(--text-muted); font-size:12px; margin:4px 0 12px; }
+.sales-margin-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.sales-margin-heading h3 { margin:0; font-size:15px; }
+.sales-margin-section > p { color:var(--text-muted); font-size:12px; margin:4px 0 10px; }
 .sales-margin-scroll { overflow:auto; max-width:100%; }
-.sales-margin-table { border-collapse:separate; border-spacing:0; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
-.sales-margin-table :is(td,th) { padding:6px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap; }
-.sales-analytics .sales-margin-table th:first-child { position:sticky; left:0; width:14ch; text-align:left; background:var(--surface); z-index:1; }
-.sales-analytics .sales-margin-table :is(thead tr,.sales-margin-total) > * { background:var(--surface-muted); }
-.sales-margin-total .sales-margin-value { font-weight:600; }
-.sales-margin-table th { font-weight:600; }
-.sales-margin-table th i { display:inline-block; width:8px; height:8px; margin-inline-end:5px; border-radius:2px; }
-.sales-margin-value { display:inline-block; min-width:5.5ch; padding:3px 6px; border:0; border-radius:4px; color:var(--text); font:inherit; text-align:right; }
-button.sales-margin-value[data-tone="value"] { background:var(--primary-soft); color:var(--primary); }
-.sales-margin-value[data-tone="negative"] { color:var(--danger); background:var(--danger-bg); }
-.sales-margin-value[data-tone="empty"] { color:var(--text-muted); background:transparent; }
-button.sales-margin-value { cursor:pointer; }
-button.sales-margin-value:hover { text-decoration:underline; }
+.sales-margin-table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+.sales-margin-table :is(td,th) { padding:5px 10px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap; }
+.sales-margin-table th:first-child { text-align:left; }
+.sales-margin-table thead th { font-size:12px; color:var(--text-muted); font-weight:500; }
+.sales-margin-table tbody th { font-weight:500; }
+.sales-margin-table .sales-margin-total > * { background:var(--surface-muted); font-weight:650; }
+.sales-margin-table th i { display:inline-block; width:8px; height:8px; margin-inline-end:7px; border-radius:2px; }
+.sales-margin-value, .sales-margin-back { border:0; background:transparent; color:var(--primary); font:inherit; cursor:pointer; }
+.sales-margin-value { padding:4px 0 4px 5px; font-variant-numeric:tabular-nums; }
+.sales-margin-value[data-negative] { color:var(--danger); }
+.sales-margin-muted { color:var(--text-muted); font-size:12px; }
+.sales-margin-back { display:inline-flex; gap:4px; align-items:center; padding:4px; font-size:12px; }
+.sales-margin-value:hover, .sales-margin-back:hover { text-decoration:underline; }
+@container (max-width:440px) { .sales-margin-table :is(td,th) { padding-inline:4px; } }
 .sales-margin-pages { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-block-start:6px; color:var(--text-muted); font-size:12px; }
 .sales-margin-pages button { display:grid; place-items:center; width:30px; height:30px; border:0; background:transparent; color:var(--primary); cursor:pointer; }
 .sales-margin-pages button:disabled { color:var(--text-muted); opacity:.5; cursor:default; }

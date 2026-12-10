@@ -64,13 +64,13 @@ function CostIssueList({ title, issues }) {
     {issues.map((issue, index) => <p key={index}>{issue.platformSku ? `平台 SKU：${issue.platformSku} · ` : ''}{issue.platformSkc ? `SKC：${issue.platformSkc} · ` : ''}{issue.warehouseSku ? `仓库 SKU：${issue.warehouseSku} · ` : ''}{issue.message}</p>)}
   </details>;
 }
-export default function ErpCollectionProgress({ task, inboxes = [], editingGuard, reviewReady, onRefresh, onControl, busy = false, locked = false, error = '', statusError = '', showCatalog = false, catalogOnly = false, costScopeEmpty = false, retryScopeEmpty = costScopeEmpty, retryScope, onRecollect, recollectReady }) {
+export default function ErpCollectionProgress({ task, historical = false, originalScope, inboxes = [], editingGuard, reviewReady, onRefresh, onControl, busy = false, locked = false, error = '', statusError = '', showCatalog = false, catalogOnly = false, costScopeEmpty = false, retryScopeEmpty = costScopeEmpty, retryScope, onRecollect, recollectReady }) {
   const refreshButton = onRefresh && <Button variant="ghost" onClick={onRefresh}>刷新采集状态</Button>;
   if (!task) return error ? <p className="cost-registration-status" role="status">采集任务状态暂不可用：{error} {refreshButton}</p> : null;
   const batches = task.batches ?? [];
   const expectedSkus = task.expectedSkus ?? task.requestSnapshot?.expectedSkus ?? [];
-  const stores = [...new Set(expectedSkus.map(item => item.store).filter(Boolean))];
-  const skuCount = new Set(expectedSkus.map(item => canonical(item.platformSku)).filter(Boolean)).size;
+  const stores = originalScope?.stores ?? [...new Set(expectedSkus.map(item => item.store).filter(Boolean))];
+  const skuCount = originalScope?.skuCount || new Set(expectedSkus.map(item => canonical(item.platformSku)).filter(Boolean)).size;
   const delivered = batches.filter(batch => batch.deliveryId);
   const collected = batches.filter(batch => batch.collectedAt || batch.deliveryId);
   const received = new Set(delivered.map(batch => batch.deliveryId));
@@ -83,8 +83,8 @@ export default function ErpCollectionProgress({ task, inboxes = [], editingGuard
   const catalog = catalogTaskScope(task);
   const catalogIssues = batches.filter(batch => batch.catalogStatus === 'failed');
   const count = list => scopeSkcs(list).length;
-  const total = count(batches);
-  const deliveredCount = count(delivered);
+  const total = originalScope?.total || count(batches);
+  const deliveredCount = originalScope && batches.length && delivered.length === batches.length ? total : count(delivered);
   const localFailure = outcomes.find(inbox => inbox.adoptionFailure && !['rejected', 'voided'].includes(inbox.status))?.adoptionFailure;
   const localPending = outcomes.some(inbox => inbox.adoptionPending && !['rejected', 'voided'].includes(inbox.status));
   const timing = erpCostCollectionTiming(task);
@@ -119,14 +119,14 @@ export default function ErpCollectionProgress({ task, inboxes = [], editingGuard
   const progressTotal = showStage ? stage?.total : total;
   const progressValue = showStage ? stage?.completed : catalogOnly ? catalog.checked : deliveredCount;
   const Icon = view.running ? LoaderCircle : view.tone === 'warning' ? AlertCircle : view.tone === 'success' ? CheckCircle2 : Info;
-  return <Panel className="erp-collection-progress" id="erp-collection-progress" tabIndex={-1}>
-    <div className="panel-header"><div><h2>{catalogOnly ? '商品档案获取进度' : 'ERP 采集任务'}</h2><p>{task.ledgerPeriod} · 范围 {total} 个 SKC{(catalogOnly ? catalog.skuCount : skuCount) > 0 ? ` / ${catalogOnly ? catalog.skuCount : skuCount} 个 SKU` : ''}</p></div>
-      <div className="page-actions">
+  return <Panel className="erp-collection-progress" id={historical ? undefined : 'erp-collection-progress'} tabIndex={-1}>
+    <div className="panel-header"><div><h2>{historical ? '本次成本采集结果' : catalogOnly ? '商品档案获取进度' : 'ERP 采集任务'}</h2><p>{task.ledgerPeriod} · {historical ? '原任务范围' : '范围'} {historical && !total ? '未记录' : total+' 个 SKC'}{(catalogOnly ? catalog.skuCount : skuCount) > 0 ? ` / ${catalogOnly ? catalog.skuCount : skuCount} 个 SKU` : ''}</p></div>
+      {!historical && <div className="page-actions">
         {!awaitingLocal && (view.running || view.state === 'queued' || task.status === 'ready' && ['waiting_login','sync_error'].includes(view.state)) ? <Button disabled={busy || Boolean(statusError) || task.status === 'pausing'} onClick={() => onControl('pause')}>暂停采集</Button> : null}
         {view.canStop && (!view.catalogOnly || view.running) ? <Button disabled={busy || Boolean(statusError)} onClick={() => onControl('stop')}>停止采集</Button> : null}
         {view.canResume && !catalogOnly && (showCatalog || !view.catalogOnly) ? <Button disabled={busy || locked || costScopeEmpty && !view.catalogOnly} onClick={() => onControl(view.catalogOnly ? 'catalog' : 'resume')}>{view.catalogOnly ? '继续获取商品档案' : '继续原任务'}</Button> : null}
         {finishedWithIssues && onRecollect && <Button variant="ghost" disabled={busy || locked || !recollectReady} onClick={onRecollect}>重新获取 ERP 成本</Button>}
-      </div>
+      </div>}
     </div>
     <div className={`erp-collection-activity erp-activity-${view.tone}`} role="status" aria-live="polite">
       <Icon size={20} className={view.running ? 'spin' : ''} aria-hidden="true" />
@@ -134,7 +134,7 @@ export default function ErpCollectionProgress({ task, inboxes = [], editingGuard
         ? `本轮可重试 ${retryScope.platformSkcs.length} 个 SKC / ${retryScope.expectedSkus.length} 个 SKU。` : view.description}</p></div>
     </div>
     {catalogOnly ? <div className="erp-collection-counts" role="status"><span>已检查 <strong>{catalog.checked} / {total}</strong> SKC</span><span>档案已取回 <strong>{catalog.complete}</strong> SKC</span>{catalog.remaining > 0 && <span>待补资料 <strong>{catalog.remaining}</strong> SKC</span>}</div>
-      : <div className="erp-collection-counts" role="status"><span>已采集 <strong>{count(collected)} / {total}</strong> SKC</span><span>已送达 <strong>{deliveredCount} / {total}</strong> SKC</span><span>已采用 <strong>{adopted.size}</strong> SKU{manual.size ? ` · 已保留人工价 ${manual.size} 项` : ''}</span></div>}
+      : <div className="erp-collection-counts" role="status"><span>已采集 <strong>{historical && batches.length && collected.length === batches.length ? total || '—' : count(collected)} / {historical ? total || '—' : total}</strong> SKC</span><span>已送达 <strong>{historical && !total ? '—' : deliveredCount} / {historical ? total || '—' : total}</strong> SKC</span><span>已采用 <strong>{adopted.size}</strong> SKU{manual.size ? ` · 已保留人工价 ${manual.size} 项` : ''}</span></div>}
     {!catalogOnly && (localFailure ? <p role="status">本机核算未完成：{localFailure.message || '成本采用处理失败，请查看成本核对中的重试处理入口。'}。已送达证据保留，请以成本采用明细为准。</p>
       : localPending ? <p role="status">正在本机核验并采用成本；采购证据送达不代表核算完成，请以成本采用明细为准。</p> : null)}
     {(active || showCatalog && !catalogOnly) && <div className="erp-collection-meter" role="status">

@@ -8,6 +8,16 @@ export function hasPendingErpCatalog(task) {
 }
 
 const scopeKey = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
+export function originalCostScope(task, request) {
+  const expected = task.expectedSkus?.length ? task.expectedSkus : task.requestSnapshot?.expectedSkus ?? request?.expectedSkus ?? [];
+  const batches = (task.batches ?? []).flatMap(batch => batch.platformSkcs ?? []);
+  const recorded = batches.length ? batches : task.platformSkcs?.length ? task.platformSkcs : expected.map(row => row.platformSkc);
+  const parents = new Set((recorded.some(scopeKey) ? recorded : request?.platformSkcs ?? []).map(scopeKey).filter(Boolean));
+  const rows = expected.filter(row => !row.platformSkc || parents.has(scopeKey(row.platformSkc)));
+  return { total:parents.size, skuCount:new Set(rows.map(row => scopeKey(row.platformSku)).filter(Boolean)).size,
+    stores:[...new Set(rows.map(row => row.store).filter(Boolean))] };
+}
+
 export function catalogTaskScope(task) {
   const states = new Map();
   for (const batch of task?.batches ?? []) for (const value of batch.platformSkcs ?? []) {

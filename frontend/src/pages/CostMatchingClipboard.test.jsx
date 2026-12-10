@@ -416,6 +416,15 @@ it('places one secondary recollection action beside the completed scope and open
   const actions = [...container.querySelectorAll('button')].filter(node=>node.textContent==='重新获取 ERP 成本');
   expect(actions).toHaveLength(1);
   expect(actions[0].closest('.profit-collection-toolbar')).toBeTruthy();
+  const history = container.querySelector('#erp-cost-history');
+  expect(history.open).toBe(false);
+  expect(container.querySelector('#erp-collection-progress')).toBeNull();
+  await act(async () => {history.open=true;history.dispatchEvent(new Event('toggle'));});
+  expect(history.textContent).toContain('本次 2 款 / 2 个 SKU');
+  expect(history.textContent).toContain('店铺 甲');
+  await act(async () => history.querySelector('.cost-history-entry').click());
+  expect(history.textContent).toContain('原任务范围');
+  expect(history.querySelector('.page-actions')).toBeNull();
   await act(async()=>actions[0].click());
   expect(container.querySelector('[role="dialog"]').textContent).toContain('重新获取 ERP 成本');
   expect(window.shopeersDesktopRuntime.startErpCollection).not.toHaveBeenCalled();
