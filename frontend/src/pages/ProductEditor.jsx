@@ -14,7 +14,7 @@ import { productLibraryReturnPath } from "../components/productLibraryViewState"
 import { Badge, Button, Modal, Panel, useToast } from "../components/UI";
 import { getActiveMemberContext, getProductEditorSnapshot, getSelectionReferenceSnapshot, getSelectionStatusDefinitions, saveCatalogManualCost, saveProductCatalogRecord, updateCaptureDraft } from "../data/database";
 import { productPrestorageReadiness } from "../domain/productPrestorage";
-import { normalizeProductTags, productDraftReferences, productSaveReadiness, productReadinessIssueLabel } from "../domain/productSelectionDraft";
+import { normalizeProductTags, productSaveReadiness, productReadinessIssueLabel } from "../domain/productSelectionDraft";
 import { ERP_CATALOG_GROUPS } from "../domain/erpCatalogRequest";
 import { erpSupplierLinks } from "../domain/erpCatalogPresentation";
 import { mergeErpCatalogSuppliers } from "../domain/erpProductCatalog";
@@ -349,7 +349,6 @@ function ProductEditor() {
   }, [snapshot, saving]);
 
   const historicalRows = useMemo(() => referenceSnapshot ? buildSelectionReferenceRows(referenceSnapshot) : [], [referenceSnapshot]);
-  const draftReferences = useMemo(() => productDraftReferences(draft ?? {}, historicalRows), [draft, historicalRows]);
   const accounting = useProductSkuAccounting(referenceSnapshot?.workspaceId ?? snapshot?.context?.workspaceId, historicalRows, searchParams);
   const userStatus = useMemo(() => resolveProductStatus(draft ?? {}, salesStatusDefinitions), [draft, salesStatusDefinitions]);
   const selectedStatusDefinition = useMemo(() => selectionStatusById(salesStatusDefinitions, userStatus.statusId), [userStatus.statusId, salesStatusDefinitions]);
@@ -365,6 +364,7 @@ function ProductEditor() {
   const isPrestorageFlow = snapshot?.mode !== "capture" && (persistedProduct ?? snapshot?.product)?.status !== "active"
     && Boolean(snapshot?.product?.status === "draft" || referenceSkc || referenceSku || returnTo === "/products?view=reference");
   const prestorageReadiness = useMemo(() => productPrestorageReadiness({ draft: draft ?? {}, prefill: snapshot?.prefill, historicalRows }), [draft, snapshot?.prefill, historicalRows]);
+  const draftReferences = prestorageReadiness.references;
   const coreReadReady = snapshotRead.status === "ready" && statusRead.status === "ready";
   const canSavePrestorage = coreReadReady && !saveReadiness.validation.blockingIssues.some(issue => issue !== "product_name_required") && !statusChoiceRequired && !unresolvedConflicts.length;
   const canSave = coreReadReady && saveReadiness.valid && !statusChoiceRequired && !unresolvedConflicts.length && (!isPrestorageFlow || prestorageReadiness.ready);
@@ -656,7 +656,7 @@ function ProductEditor() {
     setEditing(false);
   };
   const breadcrumbTarget = returnTo;
-  const referenceCostCount = draft.variants.filter((variant,index) => accountingForVariant(accounting,variant).costs.some(row => row.unit != null) || draftReferences[index]?.unitCost != null).length;
+  const referenceCostCount = draftReferences.filter(reference => reference.unitCost != null).length;
   const isAccountingDraft = snapshot.mode === "new" && (snapshot.prefill?.source === "erp" || Boolean(referenceSkc || referenceSku));
   const issueText = issue => saveReadiness.issues.includes(issue) ? productReadinessIssueLabel(issue) : null;
   const showFieldIssue = (id, issue) => issueText(issue) ? <small id={id} className="field-error" role="status">{issueText(issue)}</small> : null;

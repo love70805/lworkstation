@@ -17,6 +17,10 @@ function pick(row, fields) {
 
 export const profitSaleFields = row => pick(row, saleFields);
 
+export function comparePublishedRows(a, b) {
+  return String(a.publishedAt ?? '').localeCompare(String(b.publishedAt ?? '')) || Number(a.id ?? 0) - Number(b.id ?? 0);
+}
+
 // Built from the owned source row. The write, export and audit paths always verify the original evidence.
 export function profitCostFields(row, period) {
   const result = pick(row, costFields);

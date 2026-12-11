@@ -22,3 +22,19 @@ it('accepts all retained supplier links without choosing one common URL', () => 
   expect(productPrestorageReadiness({ draft: { ...draft, sourceUrl: '', suppliers }, historicalRows }).ready).toBe(true);
   expect(productPrestorageReadiness({ draft: { ...draft, sourceUrl: '', suppliers: [{ sourceLinks: [{ url: 'javascript:alert(1)' }] }] }, historicalRows }).labels).toContain('供应商来源链接');
 });
+
+it('uses current adopted ERP evidence only for its own shop and preserves an editable independent quote', () => {
+  const source = { kind:'ledger', status:'ready', store:'店', ledgerId:'nov', value:1.16 };
+  const item = { ...draft, variants:[{...draft.variants[0], salePrice:1.16, salePriceSource:source}] };
+  const row = { platformSku:'A', canonicalPlatformSku:'A', platformSkc:'S', ledgerSalePrice:source,
+    referenceKind:'adopted_erp', referenceUnitCost:'1.07', referenceLedgerId:'nov', referenceStore:'店' };
+  const assess = (edited = item, history = row) => productPrestorageReadiness({draft:edited, historicalRows:[history]});
+  expect(assess()).toMatchObject({ready:true, references:[{sourceLabel:'台账已采用 ERP'}]});
+  const quote = {...item, variants:[{...item.variants[0], purchaseUnitPrice:2, purchasePackCount:1, unitsPerPack:1}]};
+  expect(assess(quote).references[0]).toMatchObject({referenceKind:'supplier_landed', unitCost:2});
+  expect(assess({...item, store:'另一店'}).labels).toEqual(expect.arrayContaining(['售价','参考成本']));
+  expect(assess({...item, platformSkc:'另一款'}).labels).toContain('参考成本');
+  expect(assess(item, {...row, ledgerSalePrice:{...source, status:'choose', value:null}}).labels).toContain('售价');
+  expect(assess(item, {...row, referenceUnitCost:null}).labels).toContain('参考成本');
+  expect(assess({...item, variants:[{...item.variants[0], salePrice:'', salePriceSource:{kind:'manual'}}]}).labels).toContain('售价');
+});

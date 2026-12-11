@@ -197,3 +197,60 @@ it("never fills a tied or manually cleared current price with historical average
   const [cleared] = buildSelectionReferenceRows({ ...input, salesRows: [input.salesRows[0]], platformSkus: [{ platformSku: "A", productId: "P", salePrice: null, salePriceSource: { kind: "manual" } }], products: [{ id: "P", platformSkc: "S", attributes: { fieldEdits: { variants: { A: { salePrice: true } } } } }] });
   expect(cleared).toMatchObject({ catalogSalePrice: null, averageSalePrice: null, referenceUnitProfit: null });
 });
+
+describe('current shop ledger evidence for an identified SKU', () => {
+  const workspaceId = 'W', store = '627', platformSkc = 'BAG', platformSku = 'BAG-S';
+  const old = {id:'OCT', workspaceId, period:'2026-10'}, latest = {id:'NOV', workspaceId, period:'2026-11'};
+  const sale = {ledgerId:latest.id, workspaceId, batchId:'B', platformSku, platformSkc, store, quantity:1,
+    unitPriceRaw:'1.16', rawAddedAt:'2026-11-09 12:00:00', sourceRow:2};
+  const applied = {ledgerId:latest.id, period:latest.period, platformSku, platformSkc, store, unitCost:'1.07', warehouseRate:'0.70', sourceRecordId:11};
+  const input = {workspaceId, ledgers:[old,latest], products:[{id:'P', platformSkc, store}],
+    platformSkus:[{productId:'P', platformSku, platformSkc}], ledgerIdentityRows:[sale], salesRows:[sale],
+    importBatches:[{id:'B', workspaceId, ledgerId:latest.id, store, status:'completed'}],
+    erpCosts:[{workspaceId, ledgerId:old.id, platformSkc, platformSku:'BAG-M', unitCost:1.4}],
+    adoptedErpCosts:[applied]};
+  const project = changes => buildSelectionReferenceRows({...input,...changes}).find(row => row.platformSku === platformSku);
+
+  it('uses the latest sale and the applied ERP cost in the same shop and month even when the catalog receipt covers an older month', () => {
+    expect(project()).toMatchObject({averageSalePrice:1.16, referenceUnitCost:1.07, referenceKind:'adopted_erp',
+      referenceLedgerId:'NOV', referencePeriod:'2026-11', referenceStore:'627', referenceCostId:11, referenceUnitProfit:-0.61,
+      referenceCalculationMode:'reference', latestPeriod:null, latestProfit:null});
+    expect(project({salesRows:[{...sale,unitPriceRaw:'1.165'}],adoptedErpCosts:[{...applied,warehouseRate:'0.123'}]}).referenceUnitProfit).toBe(-0.028);
+    expect(project({adoptedErpCosts:[{...applied,unitCost:'0'}]}).referenceUnitCost).toBe(0);
+    expect(project({supplierOffers:[{platformSku,landedUnitCost:0.5}]})).toMatchObject({referenceUnitCost:0.5,referenceKind:'supplier_landed'});
+  });
+
+  it('requires an owned product, unambiguous identity and sale, and one exact applied ERP match', () => {
+    for (const changes of [
+      {products:[]}, {salesRows:[]}, {salesRows:[{...sale,unitPriceRaw:''}]},
+      {salesRows:[sale,{...sale,sourceRow:3,unitPriceRaw:'1.30'}]},
+      {ledgerIdentityRows:[sale,{...sale,platformSkc:'OTHER'}]},
+      {adoptedErpCosts:[applied,applied]}, {adoptedErpCosts:[{...applied,platformSkc:'OTHER'}]},
+      {adoptedErpCosts:[{...applied,ledgerId:'OCT'}]}, {adoptedErpCosts:[{...applied,store:'660'}]},
+    ]) expect(project(changes).referenceUnitCost).toBeNull();
+    const cleared = project({products:[{...input.products[0],attributes:{fieldEdits:{variants:{[platformSku]:{salePrice:true}}}}}],
+      platformSkus:[{...input.platformSkus[0],salePrice:null,salePriceSource:{kind:'manual'}}]});
+    expect(cleared).toMatchObject({averageSalePrice:null,referenceUnitProfit:null});
+  });
+
+  it('keeps the owning shop visible once when another shop sold the SKU more recently', () => {
+    const later = {id:'DEC',workspaceId,period:'2026-12'};
+    const row = project({ledgers:[...input.ledgers,later],importBatches:[...input.importBatches,{id:'B2',workspaceId,ledgerId:later.id,store:'660',status:'completed'}],
+      salesRows:[sale,{...sale,ledgerId:later.id,batchId:'B2',store:'660',rawAddedAt:'2026-12-04 17:00:00',unitPriceRaw:'9.00'}]});
+    expect(row.currentPrices.map(({store,ledgerId,value}) => [store,ledgerId,value])).toEqual([['627','NOV','1.16'],['660','DEC','9']]);
+    expect(row).toMatchObject({ledgerSalePrice:{store:'627',ledgerId:'NOV'},referenceUnitProfit:-0.61});
+  });
+
+  it('leaves an unresolved latest month pending even when an older month has a price', () => {
+    const batches = [...input.importBatches,{id:'B1',ledgerId:old.id,workspaceId,store,status:'completed'}];
+    const olderSale = {...sale,ledgerId:old.id,batchId:'B1',rawAddedAt:'2026-10-01 12:00:00'};
+    expect(project({importBatches:batches,salesRows:[olderSale,{...sale,unitPriceRaw:''}]})).toMatchObject({
+      ledgerSalePrice:{ledgerId:'NOV',status:'missing'},averageSalePrice:null,referenceUnitCost:null,
+    });
+    const duplicate = project({ledgers:[...input.ledgers,{...latest,id:'NOV-2'}],
+      importBatches:[...batches,{id:'B2',ledgerId:'NOV-2',workspaceId,store,status:'completed'}],
+      salesRows:[sale,olderSale,{...sale,batchId:'B2',ledgerId:'NOV-2'}]});
+    expect(duplicate.currentPrices).toMatchObject([{store,ledgerId:null,status:'choose'}]);
+    expect(duplicate).toMatchObject({averageSalePrice:null,referenceUnitCost:null});
+  });
+});

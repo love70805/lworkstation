@@ -38,6 +38,8 @@ import { cachedDerived, sourceRevision, tableRevisionReader, observeSourceRevisi
 import { runDerivedComputation } from "./derivedComputationService";
 import { unpackSelectionFactIdentities } from "../../domain/selectionSalesFactsCodec";
 import { projectSelectionErpCost } from './selectionReadProjection';
+import { selectionCostHeads, selectionAdoptedErpCosts } from './selectionAdoptedCosts';
+import { selectionCostConflicts } from '../../domain/selectionSalesFacts';
 import { prestorageAttemptFingerprint } from '../../lib/prestorageAttemptFingerprint';
 const salesFactReaders = ['salesRows', 'importBatches'].map(tableRevisionReader);
 const salesFactsRevision = () => {
@@ -823,7 +825,8 @@ export async function listProductCatalogRecords({ includeDrafts = true, onProduc
         const unitCost = projectedReference?.referenceUnitCost ?? null;
         const source = projectedReference?.referenceKind === "erp_history" ? "erp"
           : projectedReference?.referenceKind === "erp_catalog_reference" ? "erp_reference" : projectedReference?.referenceKind ?? null;
-        const referenceProfit = source && salePrice != null
+        const referenceProfit = source === 'adopted_erp' ? {profit:projectedReference.referenceUnitProfit, profitRate:projectedReference.referenceProfitRate}
+          : source && salePrice != null
           ? calculateReferenceProfitLine({
             revenue: salePrice,
             quantity: 1,
@@ -850,7 +853,7 @@ export async function listProductCatalogRecords({ includeDrafts = true, onProduc
         };
       });
       const referenceCosts = skuReferences.map((item) => item.unitCost).filter((amount) => amount != null);
-      const erpCoveredSkuCount = skuReferences.filter((item) => item.source === "erp").length;
+      const erpCoveredSkuCount = skuReferences.filter((item) => item.source === "erp" || item.source === "adopted_erp").length;
       const erpReferenceCoveredSkuCount = skuReferences.filter((item) => item.source === "erp_reference").length;
       const manualCoveredSkuCount = skuReferences.filter((item) => item.source === "manual_confirmed").length;
       const finalizedCoveredSkuCount = skuReferences.filter((item) => item.source === "finalized_profit_history").length;
@@ -1104,7 +1107,7 @@ export async function bulkUpdateProductCatalogSalesStatus({ productIds, salesSta
   const updatedAt = new Date().toISOString();
   const updatedProducts = [];
 
-  await db.transaction("rw", db.products, db.auditEvents, db.platformSkus, db.supplierOffers, db.catalogManualCosts, db.erpCostRows, db.erpCostBatches, db.erpCostRequests, db.erpCostInbox, db.profitLines, db.salesRows, db.ledgers, db.importBatches, db.settings, db.workspaces, async () => {
+  await db.transaction("rw", db.products, db.auditEvents, db.platformSkus, db.supplierOffers, db.catalogManualCosts, db.costApprovals, db.erpCostRows, db.erpCostBatches, db.erpCostRequests, db.erpCostInbox, db.profitLines, db.salesRows, db.ledgers, db.importBatches, db.settings, db.workspaces, async () => {
     const currentContext = await getActiveMemberContext();
     if (currentContext.workspaceId !== context.workspaceId || currentContext.memberId !== context.memberId) throw new Error("工作区或账号已变化，请重新选择商品。");
     const definitions = await getSelectionStatusDefinitions();
@@ -1342,6 +1345,7 @@ export async function saveProductCatalogRecord({
     db.captures,
     db.auditEvents,
     db.catalogManualCosts,
+    db.costApprovals,
     db.erpCostRows,
     db.erpCostBatches,
     db.erpCostRequests,
@@ -1735,7 +1739,7 @@ export async function promoteSelectionPrestorageRecords({ productIds = [], expec
   const ids = [...new Set(productIds.filter(Boolean))].slice(0, 20);
   if (!ids.length) return [];
   return db.transaction('rw', db.products, db.platformSkus, db.supplierOffers, db.captures, db.auditEvents,
-    db.catalogManualCosts, db.erpCostRows, db.erpCostBatches, db.erpCostRequests, db.erpCostInbox,
+    db.catalogManualCosts, db.costApprovals, db.erpCostRows, db.erpCostBatches, db.erpCostRequests, db.erpCostInbox,
     db.profitLines, db.salesRows, db.ledgers, db.importBatches, db.settings, db.workspaces, async () => {
       const context = await getActiveMemberContext();
       if (context.workspaceId !== expectedWorkspaceId) return ids.map(() => ({ skipped: 'workspace_changed' }));
@@ -1833,19 +1837,28 @@ export async function getSelectionReferenceSnapshot(options = {}) {
   }
   const context = await getActiveMemberContext();
   const batchRead = options.projectedCatalogCosts ? Promise.resolve(options.projectedCatalogCosts.batches) : readSelectionBatches(options.signal);
-  const [platformSkus, products, supplierOffers, catalogManualCosts, erpCosts, profitLines, salesRows, ledgers, importBatches, erpBatches, erpRequests] = await Promise.all([
+  const ledgerRead = db.ledgers.where('workspaceId').equals(context.workspaceId).toArray();
+  const costRead = options.projectedCatalogCosts ?? (options.projectCostEvidence
+    ? Promise.all([batchRead, ledgerRead]).then(([batches, ledgers]) => readSelectionCostProjection(batches, ledgers, options.signal))
+    : db.erpCostRows.toArray().then(costs => ({ costs })));
+  const [platformSkus, products, supplierOffers, catalogManualCosts, costData, profitLines, allSales, ledgers, importBatches, erpBatches, erpRequests] = await Promise.all([
     db.platformSkus.toArray(),
     db.products.toArray(),
     db.supplierOffers.toArray(),
     db.catalogManualCosts.toArray(),
-    options.projectedCatalogCosts?.costs ?? (options.projectCostEvidence ? batchRead.then(batches => readSelectionCostProjection(batches, options.signal)) : db.erpCostRows.toArray()),
+    costRead,
     db.profitLines.toArray(),
-    options.selectionSalesFacts ? [] : options.projectSales ? readSelectionSalesProjection(context.workspaceId, null, options.signal) : db.salesRows.where("workspaceId").equals(context.workspaceId).toArray(),
-    db.ledgers.toArray(),
+    options.selectionSalesFacts ? [] : ledgerRead.then(owned => {
+      const query = db.salesRows.where('ledgerId').anyOf(owned.map(ledger => ledger.id));
+      return options.projectSales ? readSelectionSalesProjection(query, options.signal) : query.toArray();
+    }),
+    ledgerRead,
     db.importBatches.toArray(),
     batchRead,
     db.erpCostRequests.toArray(),
   ]);
+  const erpCosts = costData.costs;
+  const salesRows = allSales.filter(row => row.workspaceId === context.workspaceId).sort((a, b) => Dexie.cmp(a.id, b.id));
   options.signal?.throwIfAborted();
   if (options.selectionSalesFacts && options.selectionSalesFacts.workspaceId !== context.workspaceId) throw new Error("工作区已变化，请重新读取商品资料。");
   const sourceSnapshot = { platformSkus, products, salesRows: options.selectionSalesFacts?.ledgerIdentityRows ?? salesRows, ledgers, importBatches };
@@ -1909,6 +1922,15 @@ export async function getSelectionReferenceSnapshot(options = {}) {
       ...pendingCatalogRecords.flatMap(record => erpProductCatalogRowsFromEnvelope(record.envelope, record))];
   const archives = await db.settings.where('key').startsWith('product-archive:' + context.workspaceId + ':').toArray();
   const privateSkus = new Set(platformSkus.filter(sku => !visibleProductIds.has(sku.productId)).map(sku => canonicalPlatformSku(sku.platformSku)));
+  let heads = costData.heads;
+  if (!heads) {
+    const collector = selectionCostHeads(ledgers, erpBatches, true);
+    erpCosts.forEach(collector.add);
+    heads = collector.heads;
+  }
+  const costConflicts = new Set(options.selectionSalesFacts?.packedParts?.flatMap(part => part.costConflicts) ?? selectionCostConflicts(allSales, context.workspaceId));
+  const adoptedErpCosts = await selectionAdoptedErpCosts({heads, ledgerById, costConflicts, identities:ledgerIdentityRows,
+    platformSkus:platformSkus.filter(workspaceMatch), visibleProducts});
   const archiveRows = archives.length ? projectProductArchiveRows({
     archives,
     platformSkus: platformSkus.filter(row => visibleProductIds.has(row.productId)), products: visibleProducts,
@@ -1926,6 +1948,7 @@ export async function getSelectionReferenceSnapshot(options = {}) {
     [...(existingMetadata.get(canonicalPlatformSku(row.platformSku)) ?? [])].map(field => [field, ''])) }));
   return {
     workspaceId: context.workspaceId,
+    adoptedErpCosts,
     ...(options.selectionSalesFacts ? { selectionSalesFacts: options.selectionSalesFacts } : {}),
     salesRows: salesRows.filter(row => workspaceMatch(row) && batchById.get(row.batchId)?.ledgerId === row.ledgerId),
     importBatches: [...batchById.values()],
@@ -1970,8 +1993,9 @@ async function readSelectionBatches(signal) {
   return rows;
 }
 
-async function readSelectionCostProjection(batches, signal) {
+async function readSelectionCostProjection(batches, ledgers, signal) {
   const keys = await db.erpCostRows.toCollection().primaryKeys(), rows = [];
+  const collector = selectionCostHeads(ledgers, batches);
   const costOnly = new Set(batches.filter(batch => batch.sourceContract?.sourceMeta?.catalogPublication?.mode === 'on_demand').map(batch => batch.id));
   // Drop repeated raw/financial evidence after each bounded read, before the
   // next chunk or Worker clone. Original rows are never modified.
@@ -1981,17 +2005,20 @@ async function readSelectionCostProjection(batches, signal) {
     const chunk = Number.isSafeInteger(first) && Number.isSafeInteger(last) && last - first === ids.length - 1
       ? await db.erpCostRows.where(':id').between(first, last, true, true).toArray()
       : await db.erpCostRows.bulkGet(ids);
-    for (const row of chunk) if (row) rows.push(projectSelectionErpCost(row, { costOnly: costOnly.has(row.batchId) }));
+    for (const row of chunk) if (row) {
+      collector.add(row);
+      rows.push(projectSelectionErpCost(row, { costOnly: costOnly.has(row.batchId) }));
+    }
   }
-  return rows;
+  return { costs:rows, heads:collector.heads };
 }
-async function readSelectionSalesProjection(workspaceId, ledgerId = null, signal) {
-  const keys = await db.salesRows.where(ledgerId ? "ledgerId" : "workspaceId").equals(ledgerId ?? workspaceId).primaryKeys();
+async function readSelectionSalesProjection(query, signal) {
+  const keys = await query.primaryKeys();
   const rows = [];
   for (let offset = 0; offset < keys.length; offset += 4000) {
     signal?.throwIfAborted();
     const chunk = await db.salesRows.bulkGet(keys.slice(offset, offset + 4000));
-    for (const row of chunk) if (row && row.workspaceId === workspaceId) {
+    for (const row of chunk) if (row) {
       const projected = {};
       for (const field of selectionSaleFields) if (row[field] !== undefined) projected[field] = row[field];
       rows.push(projected);
@@ -2020,11 +2047,11 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
         // Facts consume identity/period, sales and import coverage only. Formal
         // cost/status changes still invalidate the final reference projection.
         const factsLedger = { id: ledger.id, workspaceId: ledger.workspaceId, period: ledger.period };
-        const facts = await runDerivedComputation("selection-facts", { pageChunks, requireExplicitOwner: true, ledgers: [factsLedger], importBatches: importBatches.filter(batch => batch.ledgerId === ledger.id), workspaceId: context.workspaceId }, { signal });
+        const facts = await runDerivedComputation("selection-facts", { pageChunks, preserveMissingOwner:true, ledgers: [factsLedger], importBatches: importBatches.filter(batch => batch.ledgerId === ledger.id), workspaceId: context.workspaceId }, { signal });
         if (factsRevision) assertSourceRevision(factsRevision, salesFactsRevision);
         return facts;
       };
-      return observable && factsRevision ? cachedDerived({ scope: [context.workspaceId, ledger.id, ledger.period], formula: "selection-ledger-facts@6-listing-default", revision: factsRevision, revisionReader: salesFactsRevision, boundedMemory: true, compute: computeFacts }) : computeFacts();
+      return observable && factsRevision ? cachedDerived({ scope: [context.workspaceId, ledger.id, ledger.period], formula: "selection-ledger-facts@7-cost-identity", revision: factsRevision, revisionReader: salesFactsRevision, boundedMemory: true, compute: computeFacts }) : computeFacts();
     }
     // Cost rows are projected in bounded chunks while the sales worker builds
     // monthly facts. Keep sales reads sequential across ledgers.
@@ -2034,7 +2061,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
       return parts;
     }
     const [parts, projectedCatalogCosts] = await Promise.all([readAllFacts(), readSelectionBatches(signal).then(async batches =>
-      ({ batches, costs: await readSelectionCostProjection(batches, signal) }))]);
+      ({ batches, ...await readSelectionCostProjection(batches, ledgers, signal) }))]);
     if (factsRevision) assertSourceRevision(factsRevision, salesFactsRevision);
     const selectionSalesFacts = { workspaceId: context.workspaceId, packedParts: parts, ledgerIdentityRows: parts.flatMap(unpackSelectionFactIdentities).sort((a, b) => Number(a.sourceOrder) - Number(b.sourceOrder)) };
     assertSourceRevision(revision, selectionReferenceRevision);
@@ -2049,7 +2076,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
   const key = observable && revision && JSON.stringify([scope, revision]);
   const displayed = key && lastSelectionRead?.key === key ? lastSelectionRead.snapshot.deref() : null;
   const result = displayed || (observable ? await cachedDerived({
-    scope, formula: "selection-reference@9-listing-default", revision, revisionReader:selectionReferenceRevision, compute,
+    scope, formula: "selection-reference@10-adopted-erp", revision, revisionReader:selectionReferenceRevision, compute,
   }) : await compute());
   assertSourceRevision(revision, selectionReferenceRevision);
   if (key && !displayed && typeof WeakRef !== 'undefined') {

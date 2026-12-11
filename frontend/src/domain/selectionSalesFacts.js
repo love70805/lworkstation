@@ -2,7 +2,21 @@ import Decimal from "decimal.js";
 import { buildSelectionLedgerPriceIndex } from "./selectionLedgerPrices";
 import { prepareSelectionSalesLabelFacts } from "./selectionSalesLabels";
 import { hasPositiveCatalogSale } from "./ledgerCatalogDraft";
+import { buildLedgerSkuIdentityIndex } from './ledgerCostIdentity';
 const ExactQuantity = Decimal.clone({ precision: 80 });
+
+// Older valid sales can lack a batch or row-level workspace. They still
+// participate in the monthly financial SKU-to-parent check.
+export function selectionCostConflicts(rows, workspaceId) {
+  const conflicts = [];
+  const owned = rows.filter(row => !row.workspaceId || row.workspaceId === workspaceId);
+  for (const [ledgerId, sales] of Map.groupBy(owned, row => row.ledgerId)) {
+    for (const [sku, identity] of buildLedgerSkuIdentityIndex(sales)) {
+      if (identity.platformSkcs.size > 1) conflicts.push(JSON.stringify([ledgerId, sku]));
+    }
+  }
+  return conflicts;
+}
 
 // Immutable, disposable facts only. Original business rows and source evidence
 // remain in the ledger; no catalog ownership or manual field is cached here.
@@ -49,6 +63,7 @@ export function prepareSelectionSalesFacts({ salesRows = [], ledgers = [], impor
   const coverRows = [...coverGroups.values()].map(row => ({ ...row, quantityExact: String(row.quantityExact) }));
   for (const row of coverDuplicates) coverRows.push({ id: row.id, workspaceId, ledgerId: row.ledgerId, batchId: row.batchId, platformSkc: row.platformSkc, platformSku: row.platformSku ?? row.sku, store: row.store, sourceSheet: row.sourceSheet, sourceRow: row.sourceRow, quantityExact: row.quantityExact ?? row.quantity ?? row.qty });
   return { workspaceId, sourceRowCount: rows.length, ledgerIdentityRows: [...identities.values()], ledgerPriceIndex,
+    costConflicts:selectionCostConflicts(salesRows, workspaceId),
     coverRows, labelFacts: prepareSelectionSalesLabelFacts({ salesRows: rows, importBatches, ledgers, workspaceId }) };
 }
 

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProductEditor from "./ProductEditor";
+import { AccountingCosts, SkuUnitProfit } from "./ProductSkuAccounting";
 import ProductLibrary from "./ProductLibrary";
 import { ToastProvider } from "../components/UI";
 import { db, saveProductCatalogRecord, createManualCaptureRecord, updateCaptureDraft, setActiveMemberContext } from "../data/database";
@@ -384,6 +385,28 @@ describe("product editing workflow", () => {
     expect(cells()[2].textContent).toContain('¥0');
     expect(cells()[3].textContent).toContain('¥6.5');expect(cells()[3].querySelector('input,button')).toBeNull();
     expect(cells()[4].textContent).toContain('¥6.05');
+  });
+  it("shows an adopted ERP fallback once and never applies it to a different shop or month", async () => {
+    const reference = {referenceKind:'adopted_erp', unitCost:'1.07', sourceLabel:'台账已采用 ERP',
+      historical:{referenceStore:'627', referencePeriod:'2026-11', referenceLedgerId:'NOV'}};
+    const cost = {ledgerId:'NOV', period:'2026-11', store:'627', source:'erp', mode:'weighted', rate:'0.70', unit:'1.07'};
+    const price = {ledgerId:'NOV', period:'2026-11', store:'627', status:'ready', value:'1.16'};
+    async function show(costs, prices) {
+      await act(async () => root.render(<><AccountingCosts costs={costs} reference={reference} />
+        <SkuUnitProfit costs={costs} reference={reference} prices={prices} /></>));
+    }
+    await show([cost], [price]);
+    expect(container.querySelectorAll('.catalog-cost-cell strong')).toHaveLength(1);
+    expect(container.textContent).toContain('627 店 · 2026-11 · 台账已采用 ERP');
+    expect(container.textContent).toContain('¥-0.61');
+    await show([{...cost, source:'manual_override', unit:'0.9'}], [price]);
+    expect(container.querySelectorAll('.catalog-cost-cell strong')).toHaveLength(2);
+    expect(container.textContent).toContain('人工更正');
+    expect(container.textContent).toContain('¥-0.44');
+    await show([cost], [{...price, ledgerId:'OCT'}]);
+    expect(container.textContent).toContain('待同店成本与费率');
+    await show([{...cost, store:'628', unit:null}], [{...price, store:'628'}]);
+    expect(container.textContent).toContain('待同店成本与费率');
   });
   it("shows current quote and missing sale price, then persists sequential raw tags", async () => {
     const { product } = await saveProductCatalogRecord({ draft });

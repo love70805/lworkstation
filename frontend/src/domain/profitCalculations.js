@@ -17,10 +17,10 @@ function finiteDecimal(value, label) {
   return amount;
 }
 
-function calculateValues({ revenue, quantity, unitCost, warehouseRate, penalty, erpPrecision = false, decision = null }) {
+function calculateValues({ revenue, quantity, unitCost, warehouseRate, penalty, erpPrecision = false, decision = null, preserveInputs = Boolean(decision) }) {
   const inputAmount = (value, label) => {
     const amount = finiteDecimal(value, label);
-    return decision ? amount : amount.toDecimalPlaces(2, Decimal.ROUND_DOWN);
+    return preserveInputs ? amount : amount.toDecimalPlaces(2, Decimal.ROUND_DOWN);
   };
   const revenueValue = inputAmount(revenue, "销售金额");
   const quantityValue = finiteDecimal(quantity, "销量");
@@ -102,7 +102,8 @@ export function calculateReferenceProfitLine({
     revenue,
     quantity,
     unitCost: referenceCost.unitCost ?? referenceCost.amount,
-    erpPrecision: ["erp", "erp_history"].includes(referenceCost.referenceKind ?? referenceCost.kind),
+    erpPrecision: ["erp", "erp_history", "adopted_erp"].includes(referenceCost.referenceKind ?? referenceCost.kind),
+    preserveInputs: referenceCost.referenceKind === "adopted_erp",
     warehouseRate,
     penalty,
   });

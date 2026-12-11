@@ -16,6 +16,7 @@ export function packSelectionSalesFacts(facts, ledger) {
     return [scope.store, scopeFields.map(field => scope[field]), [...scope.totals], candidates(scope.candidates), useDay ? candidates(scope.dayCandidates) : [], packSources(scope.missingSources), useDay ? packSources(scope.dayMissingSources) : []];
   })]);
   return { format: 1, workspaceId: facts.workspaceId, ledgerId: ledger.id, period: ledger.period, sourceRowCount: facts.sourceRowCount,
+    costConflicts:facts.costConflicts,
     identities: packRows(facts.ledgerIdentityRows, identityFields), cover: packRows(facts.coverRows, coverFields), prices,
     labels: packRows(facts.labelFacts.rows, labelFields), conflicts: packRows(facts.labelFacts.conflicts, labelFields), completeMonths: [...facts.labelFacts.completeMonths].map(([store, months]) => [store, [...months]]), completeProductMonths: [...(facts.labelFacts.completeProductMonths ?? [])].map(([identity, months]) => [identity, [...months]]), completeStoreNames: facts.labelFacts.completeStoreNames };
 }

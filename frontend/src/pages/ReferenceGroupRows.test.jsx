@@ -30,6 +30,17 @@ afterEach(async () => {
 });
 
 describe("selection reference shared SKU rows", () => {
+  it("shows the shop and month of an adopted ERP cost even before the first profit report", async () => {
+    await render([variant("SKU-S", {referenceKind:"adopted_erp", referenceStore:"627", referencePeriod:"2026-11",
+      referenceUnitCost:1.07, averageSalePrice:1.16, catalogSalePrice:1.16, referenceUnitProfit:-0.61, latestPeriod:null, latestLedgerId:null})]);
+    const cost = container.querySelector(".reference-cost-cell").textContent;
+    expect(cost).toContain("1.07");
+    expect(cost).toContain("台账已采用 ERP");
+    expect(cost).toContain("627 店 · 2026-11");
+    expect(container.querySelector(".reference-unit-profit-cell").textContent).toContain("0.61");
+    expect(container.querySelector(".reference-unit-profit-cell").textContent).toMatch(/售价\s*[¥￥]1\.16/);
+    expect(container.querySelector(".reference-period-cell").textContent).toBe("暂无报表");
+  });
   it("shows verified ERP purchase references separately with zero and small positive precision", async () => {
     await render([variant("UNSOLD-ZERO", { referenceKind: "erp_catalog_reference", authoritativeSource: "erp_reference", referenceUnitCost: 0, latestLedgerId: null, latestPeriod: null }), variant("UNSOLD-TINY", { referenceKind: "erp_catalog_reference", authoritativeSource: "erp_reference", referenceUnitCost: 0.0003 })]);
     const rows = [...container.querySelectorAll("tbody > tr")];

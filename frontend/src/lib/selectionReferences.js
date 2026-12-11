@@ -1,5 +1,6 @@
 import { selectSelectionReferenceCost } from "../domain/costPolicy";
 import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifiers";
+import { storeIdentity } from "../domain/manualCostOverride";
 import { calculateReferenceProfitLine, DEFAULT_WAREHOUSE_RATE } from "../domain/profitCalculations";
 import { sumMoney } from "./money";
 import { buildReferenceIdentityIndex, projectReferenceIdentity } from "../domain/selectionReferenceIdentity";
@@ -8,7 +9,7 @@ import { buildSelectionSalesLabels, prepareSelectionSalesLabelFacts } from "../d
 import { selectCurrentErpCatalogCoverage } from "../domain/erpCatalogFields";
 import { resolveProductStatus } from "../domain/selectionStatuses";
 import Decimal from "decimal.js";
-import { currentSkuPrices, buildSelectionLedgerPriceIndex, selectionLedgerPrice, selectionCatalogLedgerBySkc } from "../domain/selectionLedgerPrices";
+import { currentSkuPrices, buildSelectionLedgerPriceIndex, selectionLedgerPrice } from "../domain/selectionLedgerPrices";
 import { combineSelectionSalesFacts } from "../domain/selectionSalesFacts";
 import { unpackSelectionSalesFacts } from "../domain/selectionSalesFactsCodec";
 const ExactQuantity = Decimal.clone({ precision: 80 });
@@ -89,12 +90,26 @@ function coverSalesBySku({ erpCatalogRows, erpCosts, salesRows, importBatches, l
   return new Map([...totals].filter(([sku]) => !conflicts.has(sku)).map(([sku, quantity]) => [sku, quantity.toNumber()]));
 }
 
+function adoptedErpReference(costs, product, identity, salePrice, erpCatalog) {
+  if (!product?.platformSkc || !identity.platformSkc || identity.platformSkcConflict || erpCatalog?.relationshipConflict
+    || salePrice.status !== 'ready' || !storeIdentity(product.store) || storeIdentity(product.store) !== storeIdentity(salePrice.store)) return null;
+  const skc = canonicalPlatformSkc(product.platformSkc);
+  if (canonicalPlatformSkc(identity.platformSkc) !== skc) return null;
+  const matches = costs?.filter(cost => cost.ledgerId === salePrice.ledgerId && cost.period === salePrice.period
+    && storeIdentity(cost.store) === storeIdentity(salePrice.store) && cost.platformSkc && canonicalPlatformSkc(cost.platformSkc) === skc);
+  if (matches?.length !== 1) return null;
+  const [cost] = matches;
+  if (cost.unitCost == null || String(cost.unitCost).trim() === '' || !Number.isFinite(Number(cost.unitCost)) || Number(cost.unitCost) < 0) return null;
+  return { ...cost, id:cost.sourceRecordId, unitCost:Number(cost.unitCost), referenceKind:'adopted_erp', authoritativeSource:'erp' };
+}
+
 export function buildSelectionReferenceRows({
   platformSkus = [],
   products = [],
   supplierOffers = [],
   catalogManualCosts = [],
   erpCosts = [],
+  adoptedErpCosts = [],
   erpCatalogRows = [],
   profitLines = [],
   ledgerIdentityRows = [],
@@ -120,6 +135,7 @@ export function buildSelectionReferenceRows({
   ]));
   const productById = new Map(products.map((item) => [item.id, item]));
   const erpBySku = groupBySku(erpCosts);
+  const adoptedBySku = groupBySku(adoptedErpCosts);
   const manualCostHistoryBySku = groupBySku(catalogManualCosts);
   const manualCostBySku = groupBySku((catalogManualCosts ?? []).filter((item) => item.status === "active"));
   const profitBySku = groupBySku(profitLines);
@@ -139,7 +155,6 @@ export function buildSelectionReferenceRows({
   }
   const ledgerIdentitiesBySku = groupBySku(ledgerIdentityRows);
   const ledgerPrices = selectionSalesFacts?.ledgerPriceIndex ?? buildSelectionLedgerPriceIndex({ salesRows, importBatches, ledgers, workspaceId, compactEvidence });
-  const catalogLedgers = selectionCatalogLedgerBySkc([...erpCosts, ...erpCatalogRows]);
   const coverSales = coverSalesBySku({ erpCatalogRows, erpCosts, salesRows: selectionSalesFacts?.coverRows ?? salesRows, importBatches, ledgers, workspaceId });
   const allSkus = new Set([
     ...platformSkuByCanonical.keys(),
@@ -163,6 +178,8 @@ export function buildSelectionReferenceRows({
     const finalizedHistory = (profitBySku.get(canonicalSku) ?? [])
       .toSorted((a, b) => String(b.period ?? "").localeCompare(String(a.period ?? "")) || timestamp(b) - timestamp(a));
     const supplierOffer = latest(offerBySku.get(canonicalSku));
+    const identity = projectReferenceIdentity(skuRecord, identityBySku.get(canonicalSku));
+    const ledgerSalePrice = selectionLedgerPrice(ledgerPrices, canonicalSku, { store:store !== "all" ? store : product?.store });
     const referenceCost = selectSelectionReferenceCost({
       erpHistory: erpHistory.filter(row => row.catalogEligible !== false),
       manualConfirmedCost: manualCost ? {
@@ -175,7 +192,7 @@ export function buildSelectionReferenceRows({
       finalizedProfitHistory: finalizedHistory,
       erpCatalogReference: erpCatalog?.relationshipConflict ? null : latest(catalogCostBySku.get(canonicalSku)),
       supplierLandedCost: supplierReference(supplierOffer),
-    });
+    }) ?? adoptedErpReference(adoptedBySku.get(canonicalSku), product, identity, ledgerSalePrice, erpCatalog);
     const latestProfit = finalizedHistory[0] ?? null;
     const recentPeriods = [...new Set(finalizedHistory.map((item) => item.period).filter(Boolean))].slice(0, 3);
     const recentHistory = finalizedHistory.filter((item) => recentPeriods.includes(item.period));
@@ -183,9 +200,7 @@ export function buildSelectionReferenceRows({
     const recentRevenue = sumMoney(recentHistory.map((item) => item.revenue));
     const recentProfit = sumMoney(recentHistory.map((item) => item.profit));
     const latestQuantity = Number(latestProfit?.quantity ?? 0);
-    const identity = projectReferenceIdentity(skuRecord, identityBySku.get(canonicalSku));
     const variantEdits = product?.attributes?.fieldEdits?.variants?.[canonicalSku] ?? {};
-    const ledgerSalePrice = selectionLedgerPrice(ledgerPrices, canonicalSku, { ledgerId: identity.platformSkc ? catalogLedgers.get(canonicalPlatformSkc(identity.platformSkc))?.ledgerId : null, store: store !== "all" ? store : product?.store });
     const manualSalePrice = variantEdits.salePrice || (skuRecord && skuRecord.salePriceSource?.kind !== "ledger" && skuRecord.salePrice != null);
     const rawSalePrice = manualSalePrice ? skuRecord?.salePrice ?? skuRecord?.price : ledgerSalePrice.status === "ready" ? ledgerSalePrice.value : skuRecord?.salePriceSource?.kind === "ledger" ? null : skuRecord?.salePrice ?? skuRecord?.price;
     const catalogSalePrice = rawSalePrice == null || String(rawSalePrice).trim() === "" ? NaN : Number(rawSalePrice);
@@ -195,12 +210,13 @@ export function buildSelectionReferenceRows({
     const latestWarehouseRate = latestQuantity > 0
       ? Number(latestProfit.warehouseCost ?? 0) / latestQuantity
       : DEFAULT_WAREHOUSE_RATE;
-    const referenceProfit = referenceCost && averageSalePrice != null
+    const warehouseRate = referenceCost?.referenceKind === 'adopted_erp' ? referenceCost.warehouseRate : latestWarehouseRate;
+    const referenceProfit = referenceCost && averageSalePrice != null && warehouseRate != null
       ? calculateReferenceProfitLine({
         revenue: averageSalePrice,
         quantity: 1,
         referenceCost,
-        warehouseRate: latestWarehouseRate,
+        warehouseRate,
       })
       : null;
     const platformSku = skuRecord?.platformSku
@@ -218,7 +234,7 @@ export function buildSelectionReferenceRows({
       productId: product?.id ?? null,
       productName: catalogProductName(product?.name || product?.title) || erpName.value || "未建立商品档案",
       imageUrl: product?.attributes?.fieldEdits?.imageUrl ? product.imageUrl ?? "" : product?.imageUrl || product?.image || (product?.attributes?.fieldEdits?.variants?.[canonicalSku]?.imageUrl ? skuRecord?.imageUrl ?? "" : skuRecord?.imageUrl || erpImage.value),
-      ledgerSalePrice, currentPrices: currentSkuPrices(ledgerPrices, canonicalSku),
+      ledgerSalePrice, currentPrices: currentSkuPrices(ledgerPrices, canonicalSku, product?.store),
       erpPurchaseState: referenceCost ? "available" : erpCatalog?.relationshipConflict ? "mapping_conflict" : (() => {
         const coverage = identity.platformSkc ? selectCurrentErpCatalogCoverage(coverageBySkc.get(canonicalPlatformSkc(identity.platformSkc))) : null;
         const evidence = coverage?.groups?.purchaseEvidence;
@@ -244,6 +260,7 @@ export function buildSelectionReferenceRows({
       referenceCostId: referenceCost?.id ?? null,
       referenceLedgerId: referenceCost?.ledgerId ?? null,
       referencePeriod: referenceCost?.period ?? null,
+      referenceStore: referenceCost?.store ?? null,
       referenceEvidence: referenceCost?.referenceOnly ? { evidenceRef: referenceCost.evidenceRef, warehouseSku: referenceCost.warehouseSku, selectedRecordIds: referenceCost.selectedRecordIds, unitConversion: referenceCost.unitConversion, batchId: referenceCost.batchId } : null,
       referenceApprovalId: referenceCost?.costApprovalId ?? referenceCost?.approvalId ?? null,
       referenceCurrency: referenceCost?.currency ?? "CNY",

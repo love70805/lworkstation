@@ -39,7 +39,7 @@ export function packPageSales(rows, workspaceId) {
   return { count: owned.length, columns, stores, foreign };
 }
 
-export function expandPageSales(chunks, kind, { workspaceId, store = 'all', requireExplicitOwner = false }) {
+export function expandPageSales(chunks, kind, { workspaceId, store = 'all', requireExplicitOwner = false, preserveMissingOwner = false }) {
   const fields = new Set(kind === 'profit-page-sales' ? saleFields : kind === 'selection-facts' ? selectionSaleFields
     : kind === 'sales-profit' ? [...chartFields, 'platformSku', 'sku', 'platformSkc', 'sourceKind'] : chartFields);
   const selectedStore = store === 'all' ? null : canonicalStore(store);
@@ -56,7 +56,7 @@ export function expandPageSales(chunks, kind, { workspaceId, store = 'all', requ
     for (const row of rows) {
       if (!row.workspaceId) {
         if (requireExplicitOwner) continue;
-        row.workspaceId = workspaceId;
+        if (!preserveMissingOwner) row.workspaceId = workspaceId;
       }
       if (selectedStore === null || canonicalStore(row.store) === selectedStore) result.push(row);
     }

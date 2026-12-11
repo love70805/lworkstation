@@ -6,6 +6,7 @@ import { buildSelectionReferenceRows } from "../lib/selectionReferences";
 import { syncErpCatalogPublications, readErpCatalogPublicationGate } from './repositories/erpCatalogPublicationRepository';
 import { buildErpCatalogRequest } from '../domain/erpCatalogRequest';
 import { saveErpCatalogRequest, receiveErpCatalogInboxEnvelope } from './repositories/erpCatalogRepository';
+import { getSelectionPrestorageSnapshot, promoteSelectionPrestorageRecord, listProductCatalogRecords } from './repositories/selectionRepository';
 import { createOrGetMonthlyLedger, db, getProductEditorSnapshot, getSelectionReferenceSnapshot, receiveErpCostInboxEnvelope, saveErpCostRequest, saveProductCatalogRecord, setActiveMemberContext, voidPublishedErpCostBatch } from "./database";
 
 beforeEach(async () => { await db.delete(); await db.open(); await setActiveMemberContext({ workspaceId: "workspace-default" }); });
@@ -23,6 +24,46 @@ async function nativeCatalogDelivery(options = {}) {
   const { batch, envelope, catalogEnvelope } = await verifyErpCatalogTransport({ workspaceId: ledger.workspaceId, ledgerId: ledger.id, requestId: request.id, expectedSkus, includeConflict: false, ...options });
   return { ledger, request, batch, envelope, catalogEnvelope };
 }
+
+it('uses an adopted cost-only receipt for the same shop SKU in prestorage and after promotion', async () => {
+  const expectedSkus = ['SKU-RED','SKU-BLUE'].map(platformSku => ({platformSku,platformSkc:'SKC-CATALOG'}));
+  const { ledger, envelope } = await nativeCatalogDelivery({legacyScope:false, expectedSkus});
+  const { workspaceId } = ledger;
+  const store = '隔离测试店铺';
+  const { product } = await saveProductCatalogRecord({status:'draft', draft:{
+    name:'合成商品', platformSkc:'SKC-CATALOG', store, productStatus:'observing', prestorage:true,
+    imageUrl:'https://example.com/photo', sourceUrl:'https://example.com/source',
+    variants:[{platformSku:'SKU-RED',attribute:'红色'},{platformSku:'SKU-BLUE',attribute:'蓝色'}],
+  }});
+  await db.importBatches.add({id:'IMPORT-COST-SCOPE',workspaceId,ledgerId:ledger.id,store,status:'completed'});
+  await db.salesRows.where('ledgerId').equals(ledger.id).modify(row => {
+    row.amount = 5.19 * row.quantity;
+    row.amountExact = String(row.amount);
+    row.unitPriceRaw = '5.19';
+    row.quantityExact = String(row.quantity);
+    row.rawAddedAt = '2026-09-10 12:00:00';
+    row.sourceRow = row.platformSku === 'SKU-RED' ? 2 : 3;
+  });
+  await db.ledgers.update(ledger.id, {warehouseRate:0.80});
+  const receipt = await receiveErpCostInboxEnvelope({envelope, receivedVia:'isolated-prestorage'});
+  expect(receipt.status, receipt.adoptionError).toBe('applied');
+  const snapshot = await getSelectionPrestorageSnapshot();
+  const row = snapshot.rows.find(item => item.platformSku === 'SKU-RED');
+  expect(row).toMatchObject({referenceKind:'adopted_erp',referenceUnitCost:5,referenceUnitProfit:-0.61,
+    referenceStore:store, referencePeriod:'2026-09', catalogSalePrice:5.19});
+  expect(snapshot.products.find(item => item.id === product.id)?.readiness.ready).toBe(true);
+  const originalCosts = await db.erpCostRows.toArray();
+  const outcome = await promoteSelectionPrestorageRecord({productId:product.id,expectedWorkspaceId:workspaceId});
+  expect(outcome.product.status).toBe('active');
+  const catalog = (await listProductCatalogRecords()).find(item => item.id === product.id);
+  expect(catalog.skuReferences.find(item => item.platformSku === 'SKU-RED')).toMatchObject({unitCost:5, salePrice:5.19, referenceUnitProfit:-0.61});
+  expect(await db.erpCostRows.toArray()).toEqual(originalCosts);
+  expect((await getSelectionReferenceSnapshot()).erpCatalogRows).toEqual([]);
+  await voidPublishedErpCostBatch({inboxId:receipt.id, reason:'隔离测试撤回'});
+  const after = await getSelectionPrestorageSnapshot();
+  expect(after.rows.find(item => item.platformSku === 'SKU-RED')?.referenceUnitCost).toBeNull();
+  expect((await db.products.get(product.id)).status).toBe('active');
+});
 
 it('adopts current cost-only receipts without product projection until a separate manual catalog receipt arrives', async () => {
   const { envelope, ledger, request, catalogEnvelope } = await nativeCatalogDelivery({ legacyScope: false,
