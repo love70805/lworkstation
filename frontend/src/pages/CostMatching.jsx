@@ -129,11 +129,20 @@ function EvidencePreview({ variants }) {
   );
 }
 
+const COST_HISTORY_VISIBILITY = 'lworkstation:show-cost-history';
+
 function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, compact = false, reviewTarget = null, onReviewClose, onReviewReasons, procurement, lastProcurement }) {
   const desktop = isDesktopRuntime();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { notify } = useToast();
+  const [historyVisible, setHistoryVisible] = useState(() => {
+    try { return window.localStorage.getItem(COST_HISTORY_VISIBILITY) === '1'; } catch { return false; }
+  });
+  function changeHistoryVisibility(visible) {
+    setHistoryVisible(visible);
+    try { window.localStorage.setItem(COST_HISTORY_VISIBILITY, visible ? '1' : '0'); } catch { /* Use the current view if storage is unavailable. */ }
+  }
   const fileInputRef = useRef(null);
   const ledgerId = validatedContext?.ledgerId ?? searchParams.get("ledger");
   const filterSearchKey = searchParams.toString();
@@ -1184,6 +1193,12 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
     </Modal>
   );
 
+  const historyToggle = <label className="cost-history-option"><input type="checkbox" id="erp-cost-history-toggle" checked={historyVisible}
+    aria-controls={historyVisible ? 'erp-cost-history' : undefined} onChange={event => changeHistoryVisibility(event.target.checked)} />显示全部采集记录</label>;
+  const historyPanel = currentTaskId => historyVisible && <CostCollectionHistory period={snapshot.ledger.period} tasks={collection.tasks}
+    inboxes={workspaceInboxRecords} requests={requestRecords} loading={collection.loading} error={collection.error} onRefresh={collection.refresh}
+    currentTaskId={currentTaskId} onShowCurrent={revealErpCollectionProgress}/>;
+
   if (snapshot === undefined) {
     return <Panel className="route-loader">正在读取月度账本...</Panel>;
   }
@@ -1194,6 +1209,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
         {!desktop ? <div className="page-back-row cost-page-toolbar"><Button icon={PlugZap} onClick={() => setErpAssistantOpen(true)}>安装 ERP 助手</Button></div> : null}
         {!validatedContext ? <PageHeader title="ERP 成本核对" description="先导入月度销售台账，再采集一次 ERP 成本供本月反复核对和复用。" /> : null}
         <Panel><EmptyState icon={Warehouse} title="没有可核对的月度销售明细" description="导入台账后，本页会按平台 SKU 列出所有需要 ERP 成本的明细。" action={<Button variant="primary" icon={Upload} onClick={openLedgerImport}>导入月度台账</Button>} /></Panel>
+        {compact && snapshot?.ledger && <section className="profit-cost-tools" aria-label="成本采集记录设置">{historyToggle}{historyPanel(null)}</section>}
         {erpAssistantDialog}
         {deleteBatchDialog}
         {voidBatchDialog}
@@ -1293,6 +1309,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
       canStart={procurementReady && !recollectionBusy && !collectionBusy && Boolean(window.shopeersDesktopRuntime?.startErpCollection)} onCollect={openProcurementCosts}/>
     <div className="profit-collection-toolbar">
       <p className="profit-collection-scope">当前筛选范围 · {describeProfitFilter(profitFilter)} · {platformSkcs.length} 个 SKC / {expectedSkus.length} 个 SKU</p>
+      {historyToggle}
       {quietRecollection && <Button variant="ghost" className="profit-recollect-link"
         disabled={!canChooseScope || recollectionBusy || collectionBusy} onClick={openRecollection}>重新获取 ERP 成本</Button>}
     </div>
@@ -1305,9 +1322,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
     {showTaskProgress && <ErpCollectionProgress {...taskActions} onRecollect={quietRecollection ? undefined : taskActions.onRecollect} costScopeEmpty={costScopeEmpty} retryScopeEmpty={retryScopeEmpty} editingGuard={costGuard} task={progressTask} inboxes={workspaceInboxRecords} onControl={controlCollection} busy={collectionBusy}
       locked={locked} error={collectionError || collection.error} statusError={collection.error} />}
     {!collectionTask && collection.error && <ErpCollectionProgress error={collection.error} onRefresh={collection.refresh}/>}
-    <CostCollectionHistory key={JSON.stringify([snapshot.ledger.id, profitFilter.storeFilter, progressTask?.taskId, showTaskProgress])}
-      tasks={collection.tasks.filter(task => !showTaskProgress || task.taskId !== progressTask.taskId)}
-      store={profitFilter.storeFilter} inboxes={workspaceInboxRecords} requests={requestRecords}/>
+    {historyPanel(showTaskProgress ? progressTask.taskId ?? progressTask.requestId : null)}
     {taskRegistrationNotice}
     {registrationState.status === 'failed' ? <p role="alert">{registrationState.message}<Button onClick={() => setRegistrationRetry(value => value + 1)}>重试连接</Button></p> : null}
     {scopeHasIdentityConflict ? <p role="alert">部分 SKU 的台账归属有冲突，请先检查导入映射。</p> : null}

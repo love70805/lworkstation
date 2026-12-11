@@ -415,7 +415,8 @@ it('keeps completed cost counts in history while the ledger is still loading ado
   window.shopeersDesktopRuntime.requestInbox = vi.fn();
   mocks.guardReceipts = { workspaceId: 'previous-workspace', rows: [] };
   await render(['SKC-A'],'ready',{compact:true});
-  expect(container.querySelector('#erp-cost-history')?.open).toBe(false);
+  expect(container.querySelector('#erp-cost-history-toggle').checked).toBe(false);
+  expect(container.querySelector('#erp-cost-history')).toBeNull();
   expect(container.querySelector('#erp-collection-progress')).toBeNull();
 });
 
@@ -426,10 +427,9 @@ it('places one secondary recollection action beside the completed scope and open
   const actions = [...container.querySelectorAll('button')].filter(node=>node.textContent==='重新获取 ERP 成本');
   expect(actions).toHaveLength(1);
   expect(actions[0].closest('.profit-collection-toolbar')).toBeTruthy();
-  const history = container.querySelector('#erp-cost-history');
-  expect(history.open).toBe(false);
   expect(container.querySelector('#erp-collection-progress')).toBeNull();
-  await act(async () => {history.open=true;history.dispatchEvent(new Event('toggle'));});
+  await act(async () => container.querySelector('#erp-cost-history-toggle').click());
+  const history = container.querySelector('#erp-cost-history');
   expect(history.textContent).toContain('本次 2 款 / 2 个 SKU');
   expect(history.textContent).toContain('店铺 甲');
   await act(async () => history.querySelector('.cost-history-entry').click());
@@ -438,6 +438,59 @@ it('places one secondary recollection action beside the completed scope and open
   await act(async()=>actions[0].click());
   expect(container.querySelector('[role="dialog"]').textContent).toContain('重新获取 ERP 成本');
   expect(window.shopeersDesktopRuntime.startErpCollection).not.toHaveBeenCalled();
+});
+
+it('shows every cost record for the ledger across store changes and removes the whole list when hidden', async () => {
+  completedCostTask();
+  const old = mocks.tasks[0];
+  mocks.tasks.push(
+    {...old, taskId:'OTHER', requestId:'OTHER', expectedSkus:[{platformSkc:'SKC-B',platformSku:'B-2',store:'乙'}]},
+    {...old, taskId:'LEGACY', requestId:'LEGACY'},
+    {...old, taskId:'CATALOG', requestId:'CATALOG', runMode:'catalog', batches:[]},
+  );
+  const options = {compact:true, stores:['甲','乙'], contextStore:'甲'};
+  await render(['SKC-A','SKC-B'],'ready',options);
+  const toggle = () => container.querySelector('#erp-cost-history-toggle');
+  const shops = () => [...container.querySelectorAll('.cost-history-entry strong')].map(el=>el.textContent);
+  expect(shops()).toEqual([]);
+  await act(async () => toggle().click());
+  expect(shops()).toEqual(['店铺 甲','店铺 乙','店铺未记录']);
+  await render(['SKC-A','SKC-B'],'ready',{...options,contextStore:'乙'});
+  expect(container.querySelector('.profit-collection-scope').textContent).toContain('店铺：乙');
+  expect(shops()).toEqual(['店铺 甲','店铺 乙','店铺未记录']);
+  await act(async () => root.render(null));
+  await render(['SKC-A','SKC-B'],'ready',options);
+  expect(toggle().checked).toBe(true);
+  await act(async () => container.querySelector('.cost-history-entry').click());
+  await act(async () => toggle().click());
+  expect(container.querySelector('#erp-cost-history')).toBeNull();
+  expect(container.textContent).not.toContain('本次成本采集结果');
+  await act(async () => root.render(null));
+  await render(['SKC-A','SKC-B'],'ready',options);
+  expect(toggle().checked).toBe(false);
+});
+
+it('keeps live collection controls reachable in both views and lists the live run once', async () => {
+  completedCostTask();
+  Object.assign(mocks.tasks[0], {status:'running',runMode:'cost',runnerId:'runner',batches:[{status:'running',platformSkcs:['SKC-A']}]});
+  await render(['SKC-A'],'ready',{compact:true});
+  const progress = container.querySelector('#erp-collection-progress');
+  expect(progress).toBeTruthy();
+  expect(container.querySelector('#erp-cost-history')).toBeNull();
+  await act(async () => container.querySelector('#erp-cost-history-toggle').click());
+  const rows = container.querySelectorAll('.cost-history-entry');
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toContain('查看当前进度');
+  await act(async () => rows[0].click());
+  expect(document.activeElement).toBe(progress);
+  expect(container.querySelectorAll('.erp-collection-progress')).toHaveLength(1);
+});
+
+it('keeps the history switch usable for a ledger with no remaining sales', async () => {
+  await render([],'ready',{compact:true});
+  expect(container.querySelector('#erp-cost-history')).toBeNull();
+  await act(async () => container.querySelector('#erp-cost-history-toggle').click());
+  expect(container.querySelector('#erp-cost-history').textContent).toContain('本账本暂无成本采集记录');
 });
 
 it('continues an unstarted whole-ledger task with only the still-unpriced SKU, even on the all-products view', async () => {
