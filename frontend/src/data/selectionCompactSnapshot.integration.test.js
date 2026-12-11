@@ -76,6 +76,54 @@ it('reuses after process cache clear, then invalidates same-count edit, replacem
   expect((await getSelectionReferenceSnapshot({ compact: true })).computedReferenceRows).toHaveLength(0);
 });
 
+it('projects only the current owned ERP adoption into full, compact and transactional catalog reads', async () => {
+  const workspaceId = 'W', ledgerId = 'L', platformSku = 'SKU-A', platformSkc = 'SKC-A', store = '甲';
+  const scope = {workspaceId, ledgerId, platformSku, platformSkc};
+  await db.products.add({id:'QA-P', workspaceId, name:'QA', status:'draft', productStatus:'on_sale', platformSkc, store});
+  await db.platformSkus.add({id:'QA-S', workspaceId, productId:'QA-P', platformSku, canonicalPlatformSku:platformSku, platformSkc});
+  await db.ledgers.update(ledgerId, {warehouseRate:'0.41'});
+  const batch = {id:'QA-COST', workspaceId, ledgerId, status:'published', sourceContract:{sourceMeta:{catalogPublication:{mode:'on_demand'}}}};
+  await db.erpCostBatches.add(batch);
+  const record = {recordId:'QA-PO', warehouseSku:'QA-WH', purchaseDate:'2026-08-01', unitPrice:1.079, quantity:2};
+  const cost = {...scope, batchId:batch.id, warehouseSku:'QA-WH', unitCost:1.079, publishedAt:'2026-08-10',
+    resolutionStatus:'resolved', purchaseRecords:[record], selectedRecordIds:[record.recordId]};
+  const sourceRecordId = await db.erpCostRows.add({...cost});
+  const read = () => getSelectionReferenceSnapshot();
+  const compactRow = async () => (await getSelectionReferenceSnapshot({compact:true})).computedReferenceRows.find(row=>row.platformSku===platformSku);
+  expect((await read()).adoptedErpCosts).toEqual([{ledgerId,period:'2026-08',store,platformSku,platformSkc,
+    unitCost:'1.07',sourceRecordId,warehouseRate:'0.41'}]);
+  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.07});
+  const { workspaceId: _owner, ...historicalCost } = cost;
+  const invalid = await db.erpCostRows.add({...historicalCost,publishedAt:'2026-08-11',resolutionStatus:'missing'});
+  expect((await read()).adoptedErpCosts).toEqual([]);
+  expect(await compactRow()).toMatchObject({referenceUnitCost:null});
+  await db.erpCostRows.delete(invalid);
+  const oldSale = await db.salesRows.add({ledgerId,store,platformSku,platformSkc:'QA-OLD-PARENT',quantity:1,amount:2});
+  expect((await read()).adoptedErpCosts).toEqual([]);
+  expect(await compactRow()).toMatchObject({referenceUnitCost:null});
+  await db.salesRows.update(oldSale, {workspaceId:'ANOTHER'});
+  expect((await read()).adoptedErpCosts).toHaveLength(1);
+  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.07});
+  await db.salesRows.delete(oldSale);
+  await db.costApprovals.add({id:'QA-OVERRIDE', ...scope, status:'approved', approvedAmount:0, currency:'CNY',
+    approvedBy:'M', approvedAt:'2026-08-11', reason:'QA', referenceSnapshot:{kind:'manual_override',store}});
+  expect(await compactRow()).toMatchObject({referenceUnitCost:null});
+  await db.transaction('rw',db.tables,async()=>{
+    await db.costApprovals.update('QA-OVERRIDE', {status:'revoked'});
+    expect((await read()).adoptedErpCosts).toHaveLength(1);
+  });
+  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp'});
+  await db.erpCostBatches.add({...batch,id:'QA-NEW',status:'voided'});
+  const replacement = await db.erpCostRows.add({...cost,batchId:'QA-NEW',publishedAt:'2026-08-11'});
+  expect((await read()).adoptedErpCosts).toEqual([]);
+  expect(await compactRow()).toMatchObject({referenceUnitCost:null});
+  await db.erpCostBatches.update('QA-NEW',{status:'published'});
+  await db.erpCostRows.update(replacement,{purchaseRecords:[{...record,purchaseDate:'2026-09-01'}]});
+  expect((await read()).adoptedErpCosts).toEqual([]);
+  await db.erpCostRows.update(replacement,{purchaseRecords:[record],platformSkc:'QA-OTHER'});
+  expect((await read()).adoptedErpCosts).toEqual([]);
+});
+
 it('observes an ERP cost write even when a live reader starts from a shared cache hit', async () => {
   await getSelectionReferenceSnapshot({ compact: true });
   await new Promise((resolve, reject) => {
@@ -163,8 +211,8 @@ it('reuses immutable ledger facts after a real product save, including after pro
     await getSelectionReferenceSnapshot({ compact: true });
   }
   const keys = await derivedCacheDb.entries.toCollection().primaryKeys();
-  expect(keys.filter(key => key.includes('selection-reference@9-listing-default'))).toHaveLength(1);
-  expect(keys.filter(key => key.includes('selection-ledger-facts@6-listing-default'))).toHaveLength(1);
+  expect(keys.filter(key => key.includes('selection-reference@10-adopted-erp'))).toHaveLength(1);
+  expect(keys.filter(key => key.includes('selection-ledger-facts@7-cost-identity'))).toHaveLength(1);
   expect(read).not.toHaveBeenCalled();
 });
 

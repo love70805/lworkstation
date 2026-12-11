@@ -1,6 +1,12 @@
 import { canonicalProductStatusId } from "./selectionStatuses";
-import { canonicalPlatformSku } from "./identifiers";
+import { canonicalPlatformSkc, canonicalPlatformSku } from "./identifiers";
+import { storeIdentity } from "./manualCostOverride";
 import { calculateSupplierLandedUnitCost, validateProductDraft, validateProductSalesReadiness } from "./productCatalog";
+
+export const referenceSourceLabels = {
+  erp_catalog_reference: "ERP 采购参考", erp_history: "ERP 历史", manual_confirmed: "人工确认",
+  finalized_profit_history: "历史盘点", supplier_landed: "1688 参考", adopted_erp: "台账已采用 ERP",
+};
 
 export function normalizeProductTags(value) {
   const values = Array.isArray(value) ? value : String(value ?? "").split(/[,，、\n]/);
@@ -16,6 +22,7 @@ export function productSalePrice(value) {
 
 export function productDraftReferences(draft = {}, historicalRows = []) {
   const history = new Map(historicalRows.map((row) => [row.canonicalPlatformSku ?? canonicalPlatformSku(row.platformSku), row]));
+  const draftSkc = String(draft.platformSkc ?? "").trim();
   const variants = draft.variants ?? [];
   const suppliers = draft.suppliers?.length ? draft.suppliers : [draft];
   const supplierCosts = new Map();
@@ -43,12 +50,19 @@ export function productDraftReferences(draft = {}, historicalRows = []) {
     const historical = history.get(key);
     const supplier = supplierCosts.get(key) ?? null;
     // Persisted 1688 quotations must never hide the current editable quotation.
-    const authoritative = historical?.referenceUnitCost != null && historical.referenceKind !== "supplier_landed" ? historical : null;
+    let authoritative = historical?.referenceUnitCost != null && historical.referenceKind !== "supplier_landed" ? historical : null;
+    if (authoritative?.referenceKind === "adopted_erp") {
+      const sameProduct = draftSkc && String(historical.platformSkc ?? "").trim()
+        && canonicalPlatformSkc(draftSkc) === canonicalPlatformSkc(historical.platformSkc);
+      if (supplier || !sameProduct || storeIdentity(draft.store) !== storeIdentity(historical.referenceStore)) authoritative = null;
+    }
+    const referenceKind = authoritative?.referenceKind ?? (supplier ? "supplier_landed" : null);
     return {
       unitCost: authoritative?.referenceUnitCost ?? supplier?.unitCost ?? null,
-      referenceKind: authoritative?.referenceKind ?? (supplier ? "supplier_landed" : null),
-      sourceLabel: authoritative ? ({ erp_catalog_reference: "ERP 采购参考", erp_history: "ERP 历史", manual_confirmed: "人工确认", finalized_profit_history: "历史盘点" }[authoritative.referenceKind] ?? "历史参考") : "1688 参考",
+      referenceKind,
+      sourceLabel: referenceSourceLabels[referenceKind] ?? "历史参考",
       historical: authoritative,
+      ledgerSalePrice: historical?.ledgerSalePrice,
       erpPurchaseState: historical?.erpPurchaseState ?? "not_checked",
       supplier,
     };

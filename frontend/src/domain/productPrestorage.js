@@ -1,5 +1,6 @@
 import { catalogProductName } from './erpProductCatalog';
 import { canonicalPlatformSku } from './identifiers';
+import { storeIdentity } from './manualCostOverride';
 import { productDraftReferences, productSalePrice } from './productSelectionDraft';
 import { validateProductDraft } from './productCatalog';
 
@@ -28,7 +29,14 @@ export function productPrestorageReadiness({ draft = {}, prefill = {}, historica
     const sku = text(variant.platformSku);
     if (!sku) { add(`sku_${index}`, '平台 SKU', `第 ${index + 1} 个分支`); return; }
     if (!text(variant.attribute)) add(`attribute_${index}`, '属性/规格', sku);
-    if (productSalePrice(variant.salePrice) == null) add(`price_${index}`, '售价', sku);
+    const price = productSalePrice(variant.salePrice);
+    const source = variant.salePriceSource;
+    const current = references[index]?.ledgerSalePrice;
+    const ledgerPrice = source?.kind === 'ledger' && !draft.fieldEdits?.variants?.[canonicalPlatformSku(sku)]?.salePrice;
+    if (price == null || ledgerPrice && (current?.status !== 'ready' || source.ledgerId !== current.ledgerId
+      || storeIdentity(draft.store) !== storeIdentity(current.store) || price !== productSalePrice(current.value))) {
+      add(`price_${index}`, '售价', sku);
+    }
     if (productSalePrice(references[index]?.unitCost) == null) add(`cost_${index}`, '参考成本', sku);
   });
   const validation = validateProductDraft(draft);

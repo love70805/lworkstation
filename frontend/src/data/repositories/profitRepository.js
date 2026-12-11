@@ -2,7 +2,7 @@ import Dexie from "dexie";
 import { encodeLedgerOriginal } from './ledgerSourceFileRepository';
 import { isProcurement, PROCUREMENT } from '../../domain/procurementIdentity';
 import { erpInboxSummary, indexedErpInboxSummary } from '../../domain/erpInboxSummary';
-import { profitCostFields, profitCostWithinPeriod, packProfitSearch, unpackProfitSearch } from '../../domain/profitPageProjection';
+import { comparePublishedRows, profitCostFields, profitCostWithinPeriod, packProfitSearch, unpackProfitSearch } from '../../domain/profitPageProjection';
 import { committedCostSource, readCostSaleIdentities } from './costActionSources';
 import { assertLedgerCostEditingReady, assertCachedLedgerCostEditingReady, readReceiptStates } from './erpCostEditingGuard';
 import { erpLedgerVersion } from '../../domain/erpLedgerVersion';
@@ -696,10 +696,6 @@ async function reusableErpAnomalyIgnores({ inbox, batch, ledger, ledgerVersion, 
     }
   }
   return { resolutions: inherited, sources };
-}
-
-function comparePublishedRows(a, b) {
-  return String(a.publishedAt ?? '').localeCompare(String(b.publishedAt ?? '')) || Number(a.id ?? 0) - Number(b.id ?? 0);
 }
 
 function setCoverageHead(heads, row, published, period, verifiedCost) {

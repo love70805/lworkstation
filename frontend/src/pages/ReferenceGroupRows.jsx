@@ -2,9 +2,9 @@ import { AlertCircle, Pencil } from "lucide-react";
 import { Badge, Button } from "../components/UI";
 import SelectionSalesTag from "../components/SelectionSalesTag";
 import ReferenceIdentityEvidence from "../components/ReferenceIdentityEvidence";
+import { referenceSourceLabels } from "../domain/productSelectionDraft";
 
 const columnLabels = ["平台 SKU / 属性", "当前参考成本", "最近盘点月", "近三月经营", "最近实际利润", "单件参考利润", "参考状态"];
-const sourceLabels = { erp_catalog_reference: "ERP 采购参考", erp_history: "ERP 历史", manual_confirmed: "人工确认", finalized_profit_history: "历史盘点", supplier_landed: "1688 参考" };
 const money = (value, fractionDigits = 2) => Number(value ?? 0).toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
 const percent = value => value == null ? "--" : `${Number(value).toFixed(1)}%`;
 const count = value => Number(value ?? 0).toLocaleString("zh-CN");
@@ -20,8 +20,9 @@ export function ReferenceTableHeader() {
 function ReferenceCost({ variant }) {
   if (variant.referenceUnitCost == null) return <Badge tone="danger">缺失</Badge>;
   return <div className="reference-value-stack">
-    <strong className="mono reference-money">{money(variant.referenceUnitCost, ["erp", "erp_reference"].includes(variant.authoritativeSource) ? 4 : 2)}</strong>
-    <span title={variant.referenceNote ?? undefined}><Badge tone={variant.authoritativeSource === "erp" ? "success" : variant.authoritativeSource === "erp_reference" ? "info" : "neutral"}>{sourceLabels[variant.referenceKind] ?? "参考"}</Badge></span>
+    <strong className="mono reference-money">{money(variant.referenceUnitCost, variant.referenceKind !== "adopted_erp" && ["erp", "erp_reference"].includes(variant.authoritativeSource) ? 4 : 2)}</strong>
+    <span title={variant.referenceNote ?? undefined}><Badge tone={variant.authoritativeSource === "erp" ? "success" : variant.authoritativeSource === "erp_reference" ? "info" : "neutral"}>{referenceSourceLabels[variant.referenceKind] ?? "参考"}</Badge></span>
+    {variant.referenceKind === "adopted_erp" && <small>{variant.referenceStore} 店 · {variant.referencePeriod}</small>}
     {variant.referenceKind === "manual_confirmed" ? <small>{shortDate(variant.referenceUpdatedAt) ? `确认于 ${shortDate(variant.referenceUpdatedAt)}` : "已确认"}{variant.manualCostHistoryCount > 1 ? ` · ${variant.manualCostHistoryCount} 条记录` : ""}</small> : null}
   </div>;
 }
@@ -52,7 +53,11 @@ export default function ReferenceGroupRows({ group, onEdit, onOpenLedger }) {
       <td className="reference-period-cell">{variant.latestPeriod ? <div className="reference-value-stack"><button className="reference-period-link mono" type="button" disabled={!variant.latestLedgerId} onClick={() => openLedger(variant)} aria-label={`查看 ${variant.platformSku} ${variant.latestPeriod} 历史利润`}>{variant.latestPeriod}</button><small>销量 {count(variant.latestQuantity)}</small></div> : <span className="pending-text">暂无报表</span>}</td>
       <td className="reference-revenue-cell"><div className="reference-value-stack"><strong className="mono reference-money">{money(variant.recentRevenue)}</strong><small>{variant.recentMonthCount} 个月 · {count(variant.recentQuantity)} 件</small></div></td>
       <td className="reference-profit-cell">{variant.latestProfit == null ? <span className="pending-text">--</span> : <div className={`reference-value-stack ${variant.latestProfit < 0 ? "danger-text" : "success-text"}`}><strong className="mono reference-money">{money(variant.latestProfit)}</strong><small>利润率 {percent(variant.latestProfitRate)}</small></div>}</td>
-      <td className="reference-unit-profit-cell">{variant.referenceUnitProfit == null ? <span className="pending-text">{variant.referenceUnitCost == null ? variant.averageSalePrice == null ? "待售价/参考成本" : "待参考成本" : "待售价"}</span> : <div className={`reference-value-stack ${variant.referenceUnitProfit < 0 ? "danger-text" : "success-text"}`}><strong className="mono reference-money">{money(variant.referenceUnitProfit)}</strong><small>参考利润率 {percent(variant.referenceProfitRate)}</small></div>}</td>
+      <td className="reference-unit-profit-cell">{variant.referenceUnitProfit == null ? <span className="pending-text">{variant.referenceUnitCost == null ? variant.averageSalePrice == null ? "待售价/参考成本" : "待参考成本" : "待售价"}</span> : <div className={`reference-value-stack ${variant.referenceUnitProfit < 0 ? "danger-text" : "success-text"}`}>
+        <strong className="mono reference-money">{money(variant.referenceUnitProfit)}</strong>
+        {variant.referenceKind === "adopted_erp" && variant.catalogSalePrice != null && <small>售价 {money(variant.catalogSalePrice)}</small>}
+        <small>参考利润率 {percent(variant.referenceProfitRate)}</small>
+      </div>}</td>
       <td className="reference-status-cell"><ReferenceStatus variant={variant} /></td>
     </tr>)}</tbody>
   </table>;

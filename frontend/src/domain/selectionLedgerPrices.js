@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { canonicalPlatformSku, canonicalPlatformSkc } from "./identifiers";
+import { canonicalPlatformSku } from "./identifiers";
 import { decimalSource, parseSalesAddedDate } from "./salesAnalytics";
 
 const text = value => String(value ?? "").normalize("NFKC").trim();
@@ -83,25 +83,18 @@ export function selectionLedgerPrice(index, platformSku, { ledgerId = null, stor
   return { ...base, status: uniqueWinner ? "ready" : "choose", reason: uniqueWinner ? "net_quantity" : timeUncertain ? "missing_time" : scope.latestMissingPrice ? "missing_latest_price" : "ambiguous_price", value: uniqueWinner ? ranked[0].value : null };
 }
 
-// Public sale prices come from the latest ledger containing this SKU, one resolved price per store.
-export function currentSkuPrices(index, sku) {
+// Show stores in the SKU's latest month, plus the owning store's latest sale
+// when it falls in an earlier month. Keep one price decision per store.
+export function currentSkuPrices(index, sku, ownerStore) {
   const scopes = [...(index.get(sku)?.values() ?? [])];
   const period = scopes.reduce((latest, item) => item.period > latest ? item.period : latest, '');
-  return scopes.filter(item => item.period === period).map(({ ledgerId, store }) => {
-    const result = selectionLedgerPrice(index, sku, { ledgerId, store });
+  const stores = new Map(scopes.filter(item => item.period === period || key(item.store) === key(ownerStore))
+    .map(item => [key(item.store), item.store]));
+  return [...stores.values()].map(store => {
+    const result = selectionLedgerPrice(index, sku, { store });
     const candidates = result.candidates.map(({ priceExact, quantityExact }) => ({ priceExact, quantityExact }));
     const winner = result.status === 'ready' ? candidates.reduce((best, item) => !best || new Exact(item.quantityExact ?? 0).gt(best.quantityExact ?? 0) ? item : best, null) : null;
-    return { ledgerId, period, store, status:result.status, value:winner?.priceExact ?? null, date:result.sourceAddedAt?.slice(0,10),
+    return { ledgerId:result.ledgerId ?? null, period:result.period, store:result.store ?? store, status:result.status, value:winner?.priceExact ?? null, date:result.sourceAddedAt?.slice(0,10),
       candidates, sources:result.sources.map(({ sourceSheet, sourceRow, batchId, sourceCount }) => ({ sourceSheet,sourceRow,batchId,sourceCount })) };
   }).sort((a,b) => a.store.localeCompare(b.store,'zh-CN'));
-}
-
-export function selectionCatalogLedgerBySkc(rows = []) {
-  const result = new Map();
-  for (const row of rows) {
-    if (!row.platformSkc || !row.ledgerId || row.catalogEligible === false) continue;
-    const skc = canonicalPlatformSkc(row.platformSkc), previous = result.get(skc);
-    if (!previous || (Date.parse(row.publishedAt ?? "") || 0) > (Date.parse(previous.publishedAt ?? "") || 0)) result.set(skc, row);
-  }
-  return result;
 }

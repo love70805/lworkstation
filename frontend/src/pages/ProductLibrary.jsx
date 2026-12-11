@@ -8,6 +8,7 @@ import SelectionSalesTag from "../components/SelectionSalesTag";
 import ProductDataReadiness from "../components/ProductDataReadiness";
 import ProductSupplierCell from "../components/ProductSupplierCell";
 import { productDataStatusLabel } from "../domain/productPublication";
+import { referenceSourceLabels } from "../domain/productSelectionDraft";
 import { SELECTION_SALES_LABELS } from "../domain/selectionSalesLabels";
 import ReferenceGroupRows, { ReferenceTableHeader } from "./ReferenceGroupRows";
 import SelectionReadState, { useSelectionRead } from "../components/SelectionReadState";
@@ -27,20 +28,10 @@ import { selectionCatalogPlacement } from "../domain/selectionCatalogPlacement";
 
 const money = (value, fractionDigits = 2) => Number(value ?? 0).toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
 const percent = (value) => value == null ? "--" : `${Number(value).toFixed(1)}%`;
-const referenceSourceLabels = {
-  erp_catalog_reference: "ERP 采购参考",
-  erp_history: "ERP 历史",
-  manual_confirmed: "人工确认",
-  finalized_profit_history: "历史盘点",
-  supplier_landed: "1688 参考",
-};
-
 const catalogSourceLabels = {
+  ...referenceSourceLabels,
   erp_reference: "ERP 采购参考",
   erp: "ERP",
-  manual_confirmed: "人工确认",
-  finalized_profit_history: "历史盘点",
-  supplier_landed: "1688 参考",
 };
 
 const PRODUCT_FILTERS_KEY = "shopeers-product-library-filters-v1";
@@ -536,6 +527,8 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
         参考成本来源: referenceSourceLabels[row.referenceKind] ?? "缺失",
         参考成本事实ID: row.referenceCostId ?? "",
         参考来源账本: row.referenceLedgerId ?? "",
+        参考来源店铺: row.referenceStore ?? "",
+        参考来源月份: row.referencePeriod ?? "",
         参考审批ID: row.referenceApprovalId ?? "",
         人工确认说明: row.referenceKind === "manual_confirmed" ? row.referenceNote ?? "" : "",
         人工确认人: row.referenceKind === "manual_confirmed" ? row.referenceConfirmedBy ?? "" : "",
@@ -720,7 +713,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
             common={<LibraryFilterField label="店铺"><select className="select-input" aria-label="参考来源店铺" value={store} onChange={event => setStore(event.target.value)}><option value="all">全部店铺</option>{[...new Set([...pendingReferences.flatMap(row => row.storeNames ?? []), ...prestorageProducts.map(product => product.store)].filter(Boolean))].sort().map(name => <option key={name} value={name}>{name}</option>)}</select></LibraryFilterField>}
             advancedCount={[supplierNumber.trim(), referenceSource !== "all", salesLabel !== "all", negativeOnly].filter(Boolean).length}
             advanced={<><LibraryFilterField label="供方货号"><input className="text-input" aria-label="按供方货号筛选" placeholder="输入供方货号" value={supplierNumber} onChange={event => setSupplierNumber(event.target.value)} /></LibraryFilterField><LibraryFilterField label="参考成本来源"><select className="select-input" aria-label="按参考成本来源筛选" value={referenceSource} onChange={(event) => setReferenceSource(event.target.value)}>
-                <option value="all">全部成本来源</option><option value="erp_history">ERP 历史</option><option value="erp_catalog_reference">ERP 采购参考</option><option value="manual_confirmed">人工确认</option><option value="finalized_profit_history">历史盘点</option><option value="supplier_landed">1688 参考</option>
+                <option value="all">全部成本来源</option>{Object.entries(referenceSourceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select></LibraryFilterField><LibraryFilterField label="月末七天销量">{salesLabelFilter}</LibraryFilterField><button aria-pressed={negativeOnly} className={`filter-chip ${negativeOnly ? "active" : ""}`} onClick={() => setNegativeOnly(value => !value)}><AlertCircle size={17} />只看负利润</button></>}
             activeFilters={referenceActiveFilters} onClear={resetReferenceFilters}
             actions={<Button id="continuous-catalog-start" variant="primary" icon={Plus} disabled={referenceRead.status !== "ready" || catalogState.status !== "ready" || !groupedReferences.length} onClick={startContinuousCatalog}>连续补齐</Button>}
