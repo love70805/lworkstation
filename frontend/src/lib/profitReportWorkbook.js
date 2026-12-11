@@ -86,8 +86,8 @@ const profitNumber = value => {
   const cell = number(value);
   return { ...cell, loss: Number(cell.value) < 0 };
 };
-// General display retains the source value and does not force two decimals.
-const deductionNumber = value => ({value,format:0,number:true,deduction:true});
+const deductionNumber = value => ({value,format:0,number:true,deduction:true,displayCents:true});
+const netProfitNumber = value => ({...profitNumber(value),displayCents:true});
 const byStore = (a,b) => String(a.store).localeCompare(String(b.store),'zh-CN',{numeric:true});
 const headers = values => values.map(value=>({value,header:true,format:0,align:'center'}));
 // Build vertical runs from the cell roles after grouping and merging. A store
@@ -153,7 +153,7 @@ function productCostCells(row) {
 }
 function productRows(products) {return [headers(productHeaders),...groupProfitExportProducts(products).map(row=>detailRow([{...identifier(row.groupSkc??row.platformSkc),mergeSkc:String(row.platformSkc??row.groupSkc??'').trim()!==''},identifier(row.platformSku),text(row.attribute),number(row.quantityExact,2),number(row.revenueExact),identifier(row.exportOrderNumber??profitOrderNumberForExport(row),1),...productCostCells(row),number(row.warehouseCostExact),profitNumber(row.profitExact)])),bandRow([text("合计"),null,null,number(exactSum(products,"quantityExact"),2),number(exactSum(products,"revenueExact")),null,null,number(exactSum(products,"purchaseCostExact")),number(exactSum(products,"warehouseCostExact")),profitNumber(exactSum(products,"profitExact"))])];}
 function storeDeductionRows(store) {
-  return [['扣款', deductionNumber(store.deductionExact)], ['扣后利润', profitNumber(store.financialProfitExact)]]
+  return [['扣款', deductionNumber(store.deductionExact)], ['扣后利润', netProfitNumber(store.financialProfitExact)]]
     .map(([label, amount]) => bandRow([text(label), ...Array(8).fill(null), amount]));
 }
 function groupedProductRows(products, sections, financial) {
@@ -217,7 +217,7 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
         {...profitNumber(group.total.profitExact),formula:group.sections.map(section => section.profitRef).join('+')}]));
     }
   }
-  const right=[[],headers(["店铺","销量",hasProcurement?"商品利润":"利润"]),...breakdown,bandRow([text(hasProcurement?'商品合计（含代采）':'商品合计'),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
+  const right=[[],headers(["店铺","销量",hasProcurement?"商品利润":"利润"]),...breakdown,bandRow([text(hasProcurement?'商品合计（含代采）':'商品合计'),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,netProfitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
   const summary = {name:'汇总表',rows:combine(groupedProductRows(products,sections,financial && !legacyLayout),right,11),
     widths:[...productWidths,2,16,12,20],alignment:[null,null,null,'center','right',null,'right','right','right','right',null,null,'center','right']};
   const sheets = [summary,...storeSheets];
@@ -237,7 +237,10 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
         cell.format = 3;
         delete cell.formula;
       } else if (!legacyLayout) {
-        const width = Math.min(28, String(cell.value).length + 5);
+        // Excel/WPS displays 0.00 while formulas and the input bar use the original numeric value.
+        if (cell.displayCents) cell.format = 3;
+        const displayed = cell.displayCents ? new Exact(cell.value).toFixed(2, Exact.ROUND_HALF_UP) : String(cell.value);
+        const width = Math.min(28, displayed.length + 5);
         sheet.widths[column] = Math.max(sheet.widths[column], width);
       }
     });
@@ -298,6 +301,9 @@ export async function prepareReportDownload(report, { dispatchRows, deductionRow
     throw new Error('这份报告未录入代发，无法补齐代发单号。');
   }
   const { formatSavedReportLayout } = await import('./savedReportLayout');
-  return formatSavedReportLayout(bytes, { preserveSheetViews: FINAL_FILE_TEMPLATES.includes(report.templateVersion) });
+  return formatSavedReportLayout(bytes, {
+    preserveSheetViews: FINAL_FILE_TEMPLATES.includes(report.templateVersion),
+    restoreGeneralDeductions: Number(report.templateVersion.match(/^profit-zebra@(\d+)/)?.[1]) < 24,
+  });
 }
 export async function downloadReportFile(report, options){const bytes=await prepareReportDownload(report, options);const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=options?.useStoredFile && report.fileName ? report.fileName : profitReportFileName(report,options);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}

@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.9 稳定版
+
+首页可按店铺展开主店与代采利润率。工作台和新导出报告中的扣款、扣后利润显示两位小数，单元格保留原值。[2.5.9 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.9)
+
 ## 2.5.8 稳定版
 
 利润页可以显示或隐藏整份成本采集记录，切换店铺时保持本账本的完整列表。本机会记住显示选择。[2.5.8 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.8)

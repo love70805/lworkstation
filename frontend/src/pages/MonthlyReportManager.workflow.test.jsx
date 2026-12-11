@@ -91,6 +91,16 @@ it('keeps the monthly summary source entry editable for the operating workflow',
  await act(async()=>button('店铺利润率').click());expect(onShowRates).toHaveBeenCalledOnce();
  expect(button('更新扣款')).toBeDefined();await act(async()=>button('更新扣款').click());expect(onEdit).toHaveBeenCalledWith('deduction');
 });
+it('rounds displayed deductions and monthly profit after calculating with the original amounts',async()=>{
+ const charge={...deduction,signedAmountExact:'2104.883303724083039033'};
+ await mount({deduction:charge});
+ expect(container.textContent).toContain('已登记 ¥2104.88');
+ const summary=monthlyProfitSummary({ledger,missingCostCount:0,productProfitExact:'30366.36',
+   reportState:{...mock.state,data:{...mock.state.data,dispatch:null}}});
+ expect(summary.profitExact).toBe('28261.476696275916960967');
+ await act(async()=>root.render(<MonthlyProfitSummary summary={summary} ledger={ledger}/>));
+ expect([...container.querySelectorAll('.profit-summary-item strong')].map(node=>node.textContent)).toEqual(['未录入','¥2104.88','¥28261.48']);
+});
 it('reports a stale snapshot without downloading a file or claiming success',async()=>{
  await mount();mock.save.mockRejectedValue(new Error('报告预览已过期，请重新核对。'));await act(async()=>button('导出利润表').click());
  expect(container.querySelector('[role=alert]').textContent).toContain('预览已过期');expect(mock.download).not.toHaveBeenCalled();

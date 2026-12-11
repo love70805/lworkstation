@@ -9,7 +9,7 @@ const attribute=(tag,name)=>tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
 const fail=()=>{throw new Error('报告样式信息不足，无法调整下载布局。原始存档保持不变。');};
 
 // Change presentation only. Preserve numeric XML literals, text, merges and files.
-export function formatSavedReportLayout(bytes, { preserveSheetViews = true } = {}){
+export function formatSavedReportLayout(bytes, { preserveSheetViews = true, restoreGeneralDeductions = false } = {}){
   let book;try{book=XLSX.read(bytes,{type:'array',bookFiles:true});}catch{return fail();}
   const files=new Map(Object.entries(book.files??{}).filter(([name,entry])=>name&&entry.type===2&&name!=='\u0001Sh33tJ5').map(([name,entry])=>[name,new Uint8Array(entry.content)]));
   const read=name=>files.has(name)?new TextDecoder().decode(files.get(name)):fail();
@@ -55,7 +55,7 @@ export function formatSavedReportLayout(bytes, { preserveSheetViews = true } = {
       const address=attribute(cell,'r'),matched=address?.match(/^([A-Z]+)(\d+)$/);if(!matched)return fail();
       const [,column,rowText]=matched,row=Number(rowText),numeric=sheet[address]?.t==='n';
       const quantity=numeric&&(dispatch?[XLSX.utils.encode_col(dispatch.quantityExact),'G'].includes(column):product&&(column==='D'||name==='汇总表'&&column==='M'));
-      const general=numeric&&(name==='扣款'&&['D',sheet.E1?.v==='实际店铺'?'H':'G'].includes(column)||product&&column==='J'&&row===deductionRow||name==='汇总表'&&column==='N'&&row===summaryRow);
+      const general=restoreGeneralDeductions&&numeric&&(name==='扣款'&&['D',sheet.E1?.v==='实际店铺'?'H':'G'].includes(column)||product&&column==='J'&&row===deductionRow||name==='汇总表'&&column==='N'&&row===summaryRow);
       const horizontal=row===1||quantity||dispatch&&['A','B','C','D','E'].includes(column)?'center':numeric?'right':'left';
       const identifier=product?['A','B','F'].includes(column):dispatch?['store','platformSkc','businessId','order1688'].some(field=>dispatch[field]!=null&&XLSX.utils.encode_col(dispatch[field])===column):name==='扣款'&&['A','B','C'].includes(column);
       const id=style(Number(attribute(cell,'s')??0),horizontal,general,numeric,identifier);

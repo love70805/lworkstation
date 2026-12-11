@@ -71,6 +71,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const [chartWindow, setChartWindow] = useState(initial.chartWindow ?? null);
   const [marginFocus, setMarginFocus] = useState(initial.marginFocus ?? null);
   const [marginPage, setMarginPage] = useState(initial.marginPage ?? 0);
+  const [expandedMarginShops, setExpandedMarginShops] = useState(initial.expandedMarginShops ?? []);
   const [pinnedDate, setPinnedDate] = useState(initial.pinnedDate ?? null);
   if (!workspaceColors.has(workspaceId)) workspaceColors.set(workspaceId, new Map());
   const colorAssignments = useRef(workspaceColors.get(workspaceId));
@@ -244,6 +245,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     if (marginFocus?.shop != null && keys && !keys.includes(marginFocus.shop)) { setMarginFocus(null); setMarginPage(0); }
     setIncludedStores(keys);
   }
+  function toggleMarginShop(shop) {
+    setExpandedMarginShops(shops => shops.includes(shop) ? shops.filter(item => item !== shop) : [...shops,shop]);
+  }
   function changeRange(next) {
     setMonthFilter(next);
     setMarginFocus(null);
@@ -316,7 +320,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       hasStoreSelection: true, missingStores: knownZero ? [] : missingStores };
   }, [details, detailScope, selection, profitData, selectedMonth, preferredMetric]);
   function checkpoint(anchor) {
-    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,marginPage,marginFocus,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
+    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,marginPage,marginFocus,expandedMarginShops,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
   }
   useEffect(() => {
     if (homePreference) saveTrendCheckpoint(homePreference, scope, {
@@ -450,6 +454,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     <div ref={chartRef} className="sales-analysis-body">
       {!selection && noStores ? <div className="sales-empty-chart" role="status">暂无数据</div> : !selection && waitingForProfit ? <div className="sales-chart-loading" role="status">正在核对各月成本和代发…</div> : !selection ? <div className="sales-charts-area">
         {marginView ? <SalesMarginTable months={visibleMonths} stores={scopeNames} daily={daily} focus={marginFocus} onFocus={setMarginFocus} page={marginPage} onPage={setMarginPage}
+          expandedShops={expandedMarginShops} onToggleShop={toggleMarginShop}
           onSelect={item => select(narrowed ? {...item, storeKeys:visibleStoreKeys} : item)} />
           : daily ? <SalesMonthChart key={rangeLabel} showRangeShortcuts={activeRange !== 'all'} months={plottedMonths} metric={metric} scale={scale} pinnedDate={pinnedDate} onPin={setPinnedDate}
           chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />

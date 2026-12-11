@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronRight } from 'lucide-react';
 import { readTrendDeductions } from '../data/repositories/trendDeductions';
-import { CostFraction, groupedAmount } from '../domain/profitAmounts';
+import { CostFraction, groupedAmount, displayMoneyToCents } from '../domain/profitAmounts';
 import { salesStoreKey } from '../domain/salesChartModel';
 import { Button } from './UI';
 import '../styles/ledgerChecks.css';
@@ -21,6 +21,7 @@ export function reconciliationRow(month, deduction) {
   };
 }
 const show = value => groupedAmount(value.decimal(),2);
+const showDeductionAmount = value => groupedAmount(displayMoneyToCents(value.decimal()),2);
 
 function MonthlyRows({workspaceId, months}) {
   const [attempt,retry] = useState(0);
@@ -35,7 +36,8 @@ function MonthlyRows({workspaceId, months}) {
   const sum = key => {
     const amounts = rows.map(row => row[key]);
     if (amounts.every(item => item == null) || (key !== 'dispatch' && amounts.some(item => item == null))) return '—';
-    return show(amounts.reduce((total,item) => total.plus(item ?? 0),CostFraction.from(0)));
+    const total = amounts.reduce((total,item) => total.plus(item ?? 0),CostFraction.from(0));
+    return key === 'charge' || key === 'net' ? showDeductionAmount(total) : show(total);
   };
   return <>
     <p>扣款后利润 = 商品利润 + 已录代发节省 − 月度扣款。扣款不分摊到每天，负数表示返还。</p>
@@ -46,8 +48,8 @@ function MonthlyRows({workspaceId, months}) {
           <th scope="row">{row.period}{row.cutoff && <small>截至 {row.cutoff.slice(5)}</small>}{row.incomplete && <small>按已导入记录</small>}</th>
           <td>{row.sales ? show(row.sales) : '待核'}</td>
           <td>{row.dispatch ? show(row.dispatch) : '未录入'}</td>
-          <td>{row.charge ? show(row.charge) : '未录入'}{row.partial && <small>未录齐</small>}</td>
-          <td className={row.net?.n < 0n ? 'danger-text' : ''}>{row.net ? show(row.net) : row.status}</td>
+          <td>{row.charge ? showDeductionAmount(row.charge) : '未录入'}{row.partial && <small>未录齐</small>}</td>
+          <td className={row.net?.n < 0n ? 'danger-text' : ''}>{row.net ? showDeductionAmount(row.net) : row.status}</td>
         </tr>)}</tbody>
         {rows.length>1 && <tfoot><tr><th scope="row">已知月份</th><td>{sum('sales')}</td><td>{sum('dispatch')}<small>已录 {rows.filter(row=>row.dispatch != null).length}/{rows.length} 个月</small></td>
           <td>{rows.some(row => row.partial) ? '未录齐' : sum('charge')}</td><td>{sum('net')}</td></tr></tfoot>}

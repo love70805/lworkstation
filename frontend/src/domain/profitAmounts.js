@@ -14,6 +14,9 @@ export function amountText(value, minimumPlaces = 0) {
 
 export const displayMoney = value => amountText(value, 2);
 
+// Round only the displayed total, keeping the signed source amounts intact.
+export const displayMoneyToCents = value => new Exact(value).toDecimalPlaces(2, Exact.ROUND_HALF_UP).toFixed(2);
+
 export function groupedAmount(value, minimumPlaces = 0) {
   const [integer, tail] = amountText(value, minimumPlaces).split('.');
   const whole = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');

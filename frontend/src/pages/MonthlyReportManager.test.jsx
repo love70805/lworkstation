@@ -167,44 +167,54 @@ it('automatically selects every search match with signed amounts and real zero w
  await mount(base,'deduction');await upload([source('DEDUCTION',[['供方货号','店铺','订单号','分摊金额'],['CODE-X','甲','ORDER','-0.899'],['CODE-Y','甲','ORDER','0']])]);
  expect(mock.preview).not.toHaveBeenCalled();await change(field('搜索货号'),'CODE');
  expect(supplier('CODE-X').checked).toBe(true);expect(supplier('CODE-Y').checked).toBe(true);
- expect(container.textContent).toContain('有符号扣款合计 -0.899 元');expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(2);
+ expect(container.textContent).toContain('有符号扣款合计 -0.90 元');expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(2);
+ expect([...container.querySelectorAll('.report-preview-rows td[title]')].map(cell=>[cell.textContent,cell.title])).toEqual([['-0.90','-0.899'],['0.00','0']]);
  expect(mock.preview.mock.calls.at(-1)[0].sources[0].selection).toMatchObject({supplierNumbers:['CODE-X','CODE-Y'],matchMode:'exact'});
 });
 it('keeps explicit selections when clearing search and ignores unrelated sheets with missing amounts',async()=>{
  await mount(base,'deduction');
  await upload([source('D',[['供方货号','店铺','订单号','扣款金额'],['CODE-X','甲','X','2.009'],['CODE-Y','甲','Y','-1']]),source('UNRELATED',[['货号','未知金额'],['OTHER',9]])]);
  expect(mock.preview).not.toHaveBeenCalled();await change(field('搜索货号'),'X');
- expect(supplier('CODE-X').checked).toBe(true);expect(supplier('CODE-Y')).toBeUndefined();expect(container.textContent).toContain('有符号扣款合计 2.009 元');
- await change(field('搜索货号'),'');expect(supplier('CODE-X').checked).toBe(true);expect(supplier('CODE-Y').checked).toBe(false);expect(container.textContent).toContain('有符号扣款合计 2.009 元');
+ expect(supplier('CODE-X').checked).toBe(true);expect(supplier('CODE-Y')).toBeUndefined();expect(container.textContent).toContain('有符号扣款合计 2.01 元');
+ await change(field('搜索货号'),'');expect(supplier('CODE-X').checked).toBe(true);expect(supplier('CODE-Y').checked).toBe(false);expect(container.textContent).toContain('有符号扣款合计 2.01 元');
  await act(async()=>button('导入本月来源').click());expect(mock.adopt.mock.calls[0][0].rows).toMatchObject([{supplierNumber:'CODE-X',signedAmountExact:'2.009',sourceRow:2}]);
+});
+it('rounds each displayed amount and the exact total independently while adopting the original amounts', async()=>{
+ await mount(base,'deduction');
+ await upload([source('ROUND',[['供方货号','店铺','订单号','扣款金额'],['A','甲','O1','0.004'],['A','甲','O2','0.004'],['A','甲','O3','-0.415']])]);
+ await act(async()=>button('采用全部货号').click());
+ expect([...container.querySelectorAll('.report-preview-rows td[title]')].map(cell=>cell.textContent)).toEqual(['0.00','0.00','-0.42']);
+ expect(container.textContent).toContain('有符号扣款合计 -0.41 元');
+ await act(async()=>button('导入本月来源').click());
+ expect(mock.adopt.mock.calls[0][0].rows.map(row=>row.signedAmountExact)).toEqual(['0.004','0.004','-0.415']);
 });
 it('supports cross-sheet multiple codes, individual deselection, all search results and empty results without double counting',async()=>{
  await mount(base,'deduction');
  const first=source('F',[['货号','店铺','扣款单号','扣款金额'],['YW-sh27-FFFV','甲','A','-1.001'],['YW-SH27-FFFV','甲','B','2.002'],['OTHER','甲','C','8']]);
  const second={...source('F',[['货号','店铺','扣款单号','扣款金额'],['YW-20-FFFV','甲','D','0.0009']]),sheetName:'另一页'};
  await upload([first,second]);await change(field('搜索货号'),' ＦＦＦＶ ');
- expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(3);expect(container.textContent).toContain('有符号扣款合计 1.0019 元');
- await toggle('YW-SH27-FFFV',false);expect(container.textContent).toContain('有符号扣款合计 -1.0001 元');expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(2);
- await act(async()=>button('全选搜索结果').click());expect(container.textContent).toContain('有符号扣款合计 1.0019 元');
+ expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(3);expect(container.textContent).toContain('有符号扣款合计 1.00 元');
+ await toggle('YW-SH27-FFFV',false);expect(container.textContent).toContain('有符号扣款合计 -1.00 元');expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(2);
+ await act(async()=>button('全选搜索结果').click());expect(container.textContent).toContain('有符号扣款合计 1.00 元');
  await upload([first,second]);expect(container.textContent).toContain('重复文件/工作表已跳过');expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(3);
  await change(field('搜索货号'),'not-found');expect(container.textContent).toContain('没有匹配货号');expect(button('导入本月来源').disabled).toBe(true);
  await change(field('搜索货号'),'');expect(button('导入本月来源').disabled).toBe(true);
- await act(async()=>button('采用全部货号').click());expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(4);expect(container.textContent).toContain('有符号扣款合计 9.0019 元');
- await toggle('OTHER',false);expect(container.textContent).toContain('有符号扣款合计 1.0019 元');
+ await act(async()=>button('采用全部货号').click());expect(mock.preview.mock.calls.at(-1)[0].rows).toHaveLength(4);expect(container.textContent).toContain('有符号扣款合计 9.00 元');
+ await toggle('OTHER',false);expect(container.textContent).toContain('有符号扣款合计 1.00 元');
  await act(async()=>button('清空选择').click());expect(button('导入本月来源').disabled).toBe(true);
 });
 it('automatically selects newly loaded search matches while preserving individual exclusions',async()=>{
  await mount(base,'deduction');await upload([source('F',[['货号','店铺','扣款单号','扣款金额'],['FFFV-A','甲','A',1],['FFFV-B','甲','B',2]])]);
  await change(field('搜索货号'),'FFFV');await toggle('FFFV-A',false);
  await upload([source('G',[['货号','店铺','扣款单号','扣款金额'],['FFFV-A','甲','C',4],['FFFV-C','甲','D',8],['OTHER','甲','E',16]])]);
- expect(supplier('FFFV-A').checked).toBe(false);expect(supplier('FFFV-C').checked).toBe(true);expect(container.textContent).toContain('有符号扣款合计 10 元');
+ expect(supplier('FFFV-A').checked).toBe(false);expect(supplier('FFFV-C').checked).toBe(true);expect(container.textContent).toContain('有符号扣款合计 10.00 元');
 });
 it('invalidates a stale multiple-code preview before adoption',async()=>{
  await mount(base,'deduction');const pending=[];mock.preview.mockImplementation(input=>new Promise(resolve=>pending.push({input,resolve})));
  await upload([source('F',[['货号','店铺','扣款单号','扣款金额'],['FFFV-A','甲','A',1],['FFFV-B','甲','B',2]])]);
  await change(field('搜索货号'),'FFFV');await toggle('FFFV-A',false);expect(button('导入本月来源').disabled).toBe(true);
  await act(async()=>pending[1].resolve(check(pending[1].input)));await act(async()=>pending[0].resolve(check(pending[0].input)));
- expect(container.textContent).toContain('有符号扣款合计 2 元');await act(async()=>button('导入本月来源').click());
+ expect(container.textContent).toContain('有符号扣款合计 2.00 元');await act(async()=>button('导入本月来源').click());
  expect(mock.adopt.mock.calls[0][0].rows.map(row=>row.supplierNumber)).toEqual(['FFFV-B']);
 });
 it('shows the dispatch amount for manual, file and real zero quantities before adoption',async()=>{
@@ -219,7 +229,8 @@ it('automatically maps SH sheets, filters source cards and preserves source inde
  await upload([source('OTHER',[['货号','扣款金额'],['OTHER',9]]),{...source('F',[['货号','补扣款单号','扣款金额'],['FFFV-A','A','-0.0009']]),sheetName:'sh20'},{...source('F',[['货号','补扣款单号','扣款金额'],['FFFV-B','B','2']]),sheetName:'SH27'}]);
  await change(field('搜索货号'),'FFFV');expect(container.querySelectorAll('.report-source')).toHaveLength(2);expect(container.textContent).toContain('涉及 2 / 3 个工作表');
  const shop20=container.querySelector('[aria-label="sh20 实际店铺"]');expect(shop20.value).toBe('20店');expect(container.querySelector('[aria-label="SH27 实际店铺"]').value).toBe('27店');
- expect(container.textContent).toContain('有符号扣款合计 1.9991 元');expect(mock.preview.mock.calls.at(-1)[0].rows.map(row=>row.store)).toEqual(['20店','27店']);
+ expect(container.textContent).toContain('有符号扣款合计 2.00 元');expect(mock.preview.mock.calls.at(-1)[0].rows.map(row=>row.store)).toEqual(['20店','27店']);
+ expect(container.querySelector('td[title="-0.0009"]').textContent).toBe('0.00');
  await change(shop20,'27店');expect(mock.preview.mock.calls.at(-1)[0].rows.map(row=>row.store)).toEqual(['27店','27店']);
  const showAll=field('显示未涉及的工作表')??container.querySelector('.report-source-scope input');await act(async()=>Simulate.change(showAll,{target:{checked:true}}));
  expect(container.querySelectorAll('.report-source')).toHaveLength(3);expect(container.querySelector('[aria-label="sh20 实际店铺"]').value).toBe('27店');
@@ -232,7 +243,7 @@ it('shows all unresolved selected sheets near the picker, locates their controls
  await change(field('搜索货号'),'FFFV');expect(mock.preview).not.toHaveBeenCalled();expect(container.textContent).toContain('2 个涉及工作表、3 条选中记录缺少实际店铺');expect(button('导入本月来源').disabled).toBe(true);
  await act(async()=>button('定位 sh20（2 条）').click());expect(document.activeElement).toBe(container.querySelector('[aria-label="sh20 实际店铺"]'));
  await change(container.querySelector('[aria-label="sh20 实际店铺"]'),'20店');expect(mock.preview).not.toHaveBeenCalled();
- await change(container.querySelector('[aria-label="missing 实际店铺"]'),'27店');expect(container.textContent).toContain('有符号扣款合计 5.9991 元');expect(button('导入本月来源').disabled).toBe(false);
+ await change(container.querySelector('[aria-label="missing 实际店铺"]'),'27店');expect(container.textContent).toContain('有符号扣款合计 6.00 元');expect(button('导入本月来源').disabled).toBe(false);
  await change(container.querySelector('[aria-label="sh20 实际店铺"]'),'');expect(button('导入本月来源').disabled).toBe(true);expect(container.textContent).toContain('1 个涉及工作表、2 条选中记录缺少实际店铺');
 });
 it('does not ask again about previously reviewed conflicts when adding unrelated records',async()=>{

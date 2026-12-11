@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.5.8",
+  "version": "2.5.9",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/cost-history-visibility-2-5-8",
+  "integrationBranch": "codex/shop-deduction-display-2-5-9",
   "requiredCommits": [
     {
-      "module": "release-2.5.7",
-      "commit": "f4822f6cc8bbbd4edecb887c19b9d13b4a50ce08"
+      "module": "release-2.5.8",
+      "commit": "e87b557b127d9c48cf6359d037632dd515bbe680"
     }
   ]
 }

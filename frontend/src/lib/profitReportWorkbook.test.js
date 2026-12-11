@@ -17,8 +17,30 @@ it('writes full numeric product and signed deduction amounts',()=>{
  for(const [address,value] of Object.entries({E2:123.4567,G2:13.4567,H2:26.9134,I2:0.6789,J2:-2.3456,J4:-4.6912}))expect(sheet[address]).toMatchObject({t:'n',v:value,z:'0.00##'});
  expect(sheet.G2.w).toBe('13.4567');expect(sheet.H2.w).toBe('26.9134');
  expect(book.Sheets['代发表'].G1.v).toBe('汇总数量');expect(book.Sheets['代发表'].H1.v).toBe('总价');expect(book.Sheets['代发表'].H2).toMatchObject({t:'n',v:863.8,w:'863.80'});
- expect(book.Sheets['扣款'].D2).toMatchObject({t:'n',v:-2.3456,w:'-2.3456',z:'General'});
+ expect(book.Sheets['扣款'].D2).toMatchObject({t:'n',v:-2.3456,w:'-2.35',z:'0.00'});
  expect(book.Sheets['汇总表']['!merges'][0].e.c).toBe(9);
+});
+it('displays cents after summing the full signed amounts across every deduction and net-profit section',()=>{
+ const items=[{...products[0],profitExact:'100'}];
+ const deductions=['1.239','-0.414545454545455','1.006','1.006'].map((signedAmountExact,i)=>({
+   ...deductionRows[0],businessId:'D'+i,signedAmountExact,
+ }));
+ const totals=reportTotals(items,null,'0.7',deductions);
+ const result=buildProfitReportWorkbook({report:{kind:'financial',period:'2026-11',totalsExact:totals},products:items,deductionRows:deductions});
+ const book=XLSX.read(result.bytes,{type:'array',cellStyles:true});
+ const detail=book.Sheets['扣款'], shop=book.Sheets[items[0].store], summary=book.Sheets['汇总表'];
+ expect(detail.D2).toMatchObject({t:'n',v:1.239,w:'1.24'});
+ expect(detail.D3).toMatchObject({t:'n',v:-0.414545454545455,w:'-0.41'});
+ expect(detail.D4.w).toBe('1.01');expect(detail.D5.w).toBe('1.01');
+ const summaryValue=(column,label,target)=>{
+   const key=Object.keys(summary).find(key=>key.startsWith(column)&&summary[key].v===label);
+   return summary[target+key.slice(column.length)];
+ };
+ const deduction={t:'n',v:Number(totals.deductionExact),z:'0.00',w:'2.84'};
+ const net={t:'n',v:Number(totals.profitExact),z:'0.00',w:'97.16'};
+ for(const cell of [detail.G2,detail.G3,shop.J4,summaryValue('A','扣款','J'),summaryValue('L','扣款','N')])expect(cell).toMatchObject(deduction);
+ for(const cell of [shop.J5,summaryValue('A','扣后利润','J'),summaryValue('L','扣后利润合计','N')])expect(cell).toMatchObject(net);
+ expect(new TextDecoder().decode(result.bytes)).toContain('<v>-0.414545454545455</v>');
 });
 it.each(['pre_deduction','financial'])('writes readable %s workbook with textual IDs, dynamic sheets and approved report layout',kind=>{
  const report={kind,period:'2026-08',revision:1,totalsExact:reportTotals(products,'200','0.7',kind==='financial'?deductionRows:[])};
@@ -91,7 +113,7 @@ it.each(['pre_deduction','financial'])("exports one text order per SKU without a
  expect(book.SheetNames).toEqual(['汇总表','合成甲店','合成乙店','代发表',...(kind==='financial'?['扣款']:[])]);
  expect(new TextDecoder().decode(result.bytes)).not.toContain('name="核算采购"');
  expect(result.templateVersion).toBe(REPORT_TEMPLATE_VERSION);
- expect(result.templateVersion).toBe("profit-zebra@23-procurement-shop");
+ expect(result.templateVersion).toBe("profit-zebra@24-deduction-display");
  const summaryRows=XLSX.utils.sheet_to_json(book.Sheets["汇总表"],{header:1});
  rows.forEach((row,index)=>{
   const summary=summaryRows.find(cells=>cells[1]===row.platformSku);

@@ -40,11 +40,11 @@ it('keeps tables compact while separating counts, identifiers and amounts with p
  expect(source(book,'xl/styles.xml')).toContain('rgb="FFDDE5F3"');
  expect(source(book,'xl/worksheets/sheet3.xml')).toContain('ht="28"');
  expect(book.Sheets['代发表'].E2).toMatchObject({t:'s',v:dispatchRows[0].order1688});
- expect(book.Sheets['扣款'].D2).toMatchObject({t:'n',v:-4.152509999,z:'General'});
- expect(book.Sheets['扣款'].G3.z).toBe('General');
- expect(book.Sheets['20店'].J4.z).toBe('General');
+ expect(book.Sheets['扣款'].D2).toMatchObject({t:'n',v:-4.152509999,z:'0.00',w:'-4.15'});
+ expect(book.Sheets['扣款'].G3.z).toBe('0.00');
+ expect(book.Sheets['20店'].J4.z).toBe('0.00');
  const summary=book.Sheets['汇总表'],row=Object.keys(summary).find(key=>/^L\d+$/.test(key)&&summary[key].v==='扣款').slice(1);
- expect(summary['N'+row].z).toBe('General');expect(book.Sheets['20店'].E2.z).toBe('0.00##');
+ expect(summary['N'+row].z).toBe('0.00');expect(book.Sheets['20店'].E2.z).toBe('0.00##');
 });
 it.each(['profit-zebra@7-deductions-compact','profit-zebra@8-spaced-general-deductions','profit-zebra@13-summary-layout'])('formats frozen %s without rewriting text, numeric literals, row order, merges or non-style files',async templateVersion=>{
  const built=buildProfitReportWorkbook({report,products,dispatchRows,deductionRows,legacyLayout:true}),files=read(built.bytes);
@@ -71,7 +71,7 @@ it('keeps zero and tiny signed deductions numeric and rejects missing styles ins
  for(const amount of ['0','0.000000001','-0.000000001']){
   const deductions=[{...deductionRows[0],signedAmountExact:amount}],totals=reportTotals(products,'35','0.7',deductions);
   const output=buildProfitReportWorkbook({report:{...report,totalsExact:totals},products,dispatchRows,deductionRows:deductions});
-  const sheet=read(formatSavedReportLayout(output.bytes)).Sheets['扣款'];expect(sheet.D2).toMatchObject({t:'n',v:Number(amount),z:'General'});
+  const sheet=read(formatSavedReportLayout(output.bytes)).Sheets['扣款'];expect(sheet.D2).toMatchObject({t:'n',v:Number(amount),z:'0.00'});
  }
  const book=read(buildProfitReportWorkbook({report,products,dispatchRows,deductionRows}).bytes),files=new Map(Object.entries(book.files).filter(([name,row])=>name&&row.type===2&&name!=='\u0001Sh33tJ5'&&name!=='xl/styles.xml').map(([name,row])=>[name,new Uint8Array(row.content)]));
  expect(()=>formatSavedReportLayout(writeReportArchive(files))).toThrow('样式信息不足');
