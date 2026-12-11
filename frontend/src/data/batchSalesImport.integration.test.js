@@ -2,7 +2,7 @@ import { createSalesSourceCoverage } from '../domain/selectionSalesLabels';
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, DEFAULT_WORKSPACE_ID, getWorkspaceOperationalSummary, saveManualCostOverride, previewSalesImports, saveSalesImports, saveSalesImport, createWorkspaceBackupPayload, restoreWorkspaceBackupPayload, restoreWorkspaceSyncRecoveryPayload } from "./database";
-import { validateSalesRows } from "../lib/salesImport";
+import { suggestLedgerReportMapping, validateSalesRows } from "../lib/salesImport";
 import { summarizeLedgerRows } from "../domain/ledgerImport";
 import { buildSyncRecoveryPayload, replaySyncRecoveryPayload } from "../domain/syncRecovery";
 import { createImportStage, appendImportStage, sealImportStage, clearImportStages } from '../lib/salesImportStage';
@@ -320,6 +320,39 @@ function selectedFile(storeName, selected, scope = 'full_month') {
     sourceCoverage:createSalesSourceCoverage({period,storeName,scope,supplierNumbers:selected}),importMode:scope==='full_month'?'replace_store_month':'append',
     rows:validated.rows,summary:{errorCount:validated.errors.length,ignoredCount:validated.ignored.length}};
 }
+it('blocks a complete store replacement with missing sale or return unit prices until corrected', async () => {
+  const storeName = '甲';
+  await commit([selectedFile(storeName, ['A', 'B']), selectedFile('乙', ['C'])]);
+  const before = await facts();
+  function standardFile(salePrice, returnPrice) {
+    const raw = [
+      ['销售', 2, salePrice], ['退货', -1, returnPrice], ['赠品', 1, 0], ['无变动', 0, ''],
+    ].map(([sku, quantity, unitPrice]) => ({
+      供方货号: 'A', SKC: '父', 平台SKU: sku, 属性集: '白', 变动类型: '客单发货',
+      数量: quantity, 单价: unitPrice, 金额: 999,
+    }));
+    const scopedMapping = suggestLedgerReportMapping(Object.keys(raw[0]));
+    const filterOptions = { defaultStore: storeName, supplierNumbers: ['A'], deriveAmountFromUnitPrice: true };
+    const validation = validateSalesRows(raw, scopedMapping, filterOptions);
+    return { ...selectedFile(storeName, ['A']), fileHash: 'corrected-' + salePrice + '-' + returnPrice,
+      mapping: scopedMapping, filterOptions, rows: validation.rows,
+      summary: { sourceRowCount: raw.length, errors: validation.errors, errorCount: validation.errors.length, ignoredCount: validation.ignored.length } };
+  }
+  const invalid = standardFile('', ' ');
+  expect(invalid.summary.errors).toMatchObject([
+    { sourceRow: 2, messages: [expect.stringContaining('单价不能为空')] },
+    { sourceRow: 3, messages: [expect.stringContaining('单价不能为空')] },
+  ]);
+  const corrected = standardFile('8.25', '1.75');
+  const preview = await previewSalesImports({ period, items: [corrected] });
+  await expect(previewSalesImports({ period, items: [invalid] })).rejects.toThrow('错误行');
+  await expect(saveSalesImports({ period, items: [invalid], preview, overwriteSignature: preview.targetSignature })).rejects.toThrow('错误行');
+  expect(await facts()).toEqual(before);
+  await saveSalesImports({ period, items: [corrected], preview, overwriteSignature: preview.targetSignature });
+  expect((await db.salesRows.toArray()).filter(row => row.store === storeName).map(row => [row.platformSku, row.amountExact]))
+    .toEqual([['销售', '16.5'], ['退货', '-1.75'], ['赠品', '0']]);
+  expect((await db.salesRows.toArray()).filter(row => row.store === '乙')).toEqual(before.rows.filter(row => row.store === '乙'));
+});
 it('reimports the same complete file with changed numbers and removes only that store/month old scope', async()=>{
   await commit([selectedFile('甲',['A','B','C']),selectedFile('乙',['A'])]);
   const items=[selectedFile('甲',['B','D'])], preview=await previewSalesImports({period,items});

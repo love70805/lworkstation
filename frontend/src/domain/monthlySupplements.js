@@ -2,7 +2,7 @@ import { exact, exactSum, canonicalJson } from "./profitReports";
 import { decimalSource } from "./salesAnalytics";
 import { dispatchOrderHeaders } from './dispatchOrderNumber';
 
-export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@13-dispatch-only-stores";
+export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@14-deduction-totals";
 export const DEDUCTION_STORE_RULE = 'deduction-store@1-sh-number';
 const completedDateHeader = '完成日期';
 const skcQuantityHeader = 'SKC数量(件)';
@@ -19,6 +19,16 @@ export const supplementFields = {
 };
 const normalized = value => String(value ?? "").normalize("NFKC").trim();
 const headerKey = value => normalized(value).replace(/\s/g, "").toLowerCase();
+const totalLabel = /^(?:合计|总计|小计|总合计|汇总)\s*:?$/;
+const startsTotalLabel = /^(?:合计|总计|小计|总合计|汇总)(?:\s|:|$)/;
+function deductionTotalRow(values, fields, labelColumns) {
+  const businessId = normalized(values[Number(fields.businessId)]);
+  if (!businessId) return labelColumns.some(column => startsTotalLabel.test(normalized(values[column])));
+  if (totalLabel.test(businessId)) return true;
+  // An annotated footer can occupy the order column. Preserve ambiguous IDs
+  // when a product or purchase order also identifies this as a detail row.
+  return startsTotalLabel.test(businessId) && !['platformSkc','supplierNumber','order1688'].some(field => normalized(values[Number(fields[field])]));
+}
 // In a completed-purchase export one store column can contain both full names
 // and numbers. Use the entire sheet and the ledger to detect name collisions.
 function completedDispatchStoreAliases(sourceLabels, stores) {
@@ -116,6 +126,9 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
   const storeAliases = completedDispatch
     ? completedDispatchStoreAliases(cells.slice(headerIndex + 1).map(row => row[Number(fields.store)]), stores) : null;
   const rows = [], errors = [], ignored = [];
+  // A note can contain “合计” even on a valid deduction without an order ID.
+  const deductionLabelColumns = [fields.platformSkc, fields.supplierNumber, fields.store, fields.date,
+    ...headers.flatMap((header, index) => /^(?:序号|编号|行号|项目)$/.test(headerKey(header)) || (!index && !headerKey(header)) ? [index] : [])];
   let group=null;
   for (let index = headerIndex+1; index < cells.length; index++) {
     const values = cells[index];
@@ -136,7 +149,10 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
       mergedFrom[field]=merge.s.r+1;
       return cells[merge.s.r]?.[column]??'';
     };
-    if (!normalized(get('businessId')) && values.some(value => /^(合计|总计|小计|总合计|汇总)([:：\s]|$)/.test(normalized(value)))) {group=null;ignored.push({ ...position, reason:"total" }); continue; }
+    const isTotal = kind === 'deduction'
+      ? deductionTotalRow(values, fields, deductionLabelColumns)
+      : !normalized(get('businessId')) && values.some(value => /^(合计|总计|小计|总合计|汇总)([:：\s]|$)/.test(normalized(value)));
+    if (isTotal) {group=null;ignored.push({ ...position, reason:"total" }); continue; }
     if (headerKey(get(kind === "dispatch" ? "quantity" : "amount")) === headerKey(headers[Number(fields[kind === "dispatch" ? "quantity" : "amount"])])) {group=null;ignored.push({ ...position, reason:"header" }); continue; }
     if(kind==='deduction'&&!['businessId','platformSkc','supplierNumber','amount'].some(field=>normalized(get(field)))){ignored.push({...position,reason:'separator'});continue;}
     let owner=normalized(get(kind==='dispatch'?'owner':'supplierNumber')), sourceStore=normalized(get('store')), inheritedFrom=null;

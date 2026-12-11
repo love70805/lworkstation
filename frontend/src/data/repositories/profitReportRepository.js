@@ -3,7 +3,8 @@ import { accountingCosts, readAccountingMode, readAccountingSupplement, projectA
 import Dexie from 'dexie';
 import { assertCachedLedgerCostEditingReady, assertLedgerCostEditingReady } from './erpCostEditingGuard';
 import { db } from "../db/clientDatabase";
-import { readLedgerSalesRows, readLedgerStoreNames } from './ledgerReadCache';
+import { forEachLedgerChunk, readLedgerSalesRows } from './ledgerReadCache';
+import { committedCostSource } from './costActionSources';
 import { cachedDerived, sourceRevision, assertSourceRevision, retrySourceRead, observeSourceRevision } from '../db/derivedCache';
 import { makeId } from "../db/utils";
 import { procurementSummary } from '../../domain/storeProcurement';
@@ -32,6 +33,16 @@ async function scope(ledgerId,write=false) {
   return {ledger,member};
 }
 const adopted=readAccountingSupplement;
+// Keep only the first-seen shop names. Old rows may inherit the owned parent
+// ledger's workspace. Explicit foreign rows must still block adoption.
+const supplementStores = committedCostSource(['salesRows'], async ledger => {
+  const stores = new Set();
+  await forEachLedgerChunk(db.salesRows, ledger.id, 1000, row => {
+    if (row.workspaceId && row.workspaceId !== ledger.workspaceId) throw new Error('台账存在跨工作区来源记录，请恢复完整备份后再核算。');
+    stores.add(row.store);
+  });
+  return [...stores];
+});
 async function readSupplementRows(ledger, batch, strict = false) {
   if (!batch) return [];
   const rows = await db.monthlySupplementRows.where('batchId').equals(batch.id).toArray();
@@ -107,11 +118,11 @@ async function readMonthlyReportStateOnce(ledgerId,includeReports){
     Object.assign(ledger, await projectAccountingLedger(ledger, ledger.accountingMode));
     // The source editor needs stores and adopted batches, not ERP cost rows or
     // a complete calculation context. Keep those reads for actual previews.
-    const [stores,dispatch,deduction,reports,procurement,deleted]=await Promise.all([readLedgerStoreNames(ledger.workspaceId,ledgerId),adopted(ledger,'dispatch'),adopted(ledger,'deduction'),includeReports?readLedgerReportHeaders(ledger,revision):[],readStoreProcurement(ledger),includeReports?deletedReportIds(ledger,ledger.accountingMode):[]]);
+    const [stores,dispatch,deduction,reports,procurement,deleted]=await Promise.all([supplementStores(ledger),adopted(ledger,'dispatch'),adopted(ledger,'deduction'),includeReports?readLedgerReportHeaders(ledger,revision):[],readStoreProcurement(ledger),includeReports?deletedReportIds(ledger,ledger.accountingMode):[]]);
     const batches=await db.monthlySupplementBatches.where('ledgerId').equals(ledgerId).toArray();
     const adoptedRows=orderSupplementPresentation(await readAdoptedRows(ledger, dispatch, deduction));
     assertSourceRevision(revision);
-    return {ledger,stores,dispatch,deduction,procurement,batches,adoptedRows,deletedReportIds:[...deleted],canManageHistory:['admin','finance'].includes(member.role),reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.revision-a.revision)};
+    return {ledger,stores:[...stores],dispatch,deduction,procurement,batches,adoptedRows,deletedReportIds:[...deleted],canManageHistory:['admin','finance'].includes(member.role),reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.revision-a.revision)};
 }
 export async function readSavedProfitReport(reportId){
   return db.transaction('r',tables(),async()=>{
@@ -148,22 +159,28 @@ export async function readProfitReportDownload(reportId) {
   }
   return { report, dispatchRows: lines.filter(line => line.lineKind === 'dispatch'), ...(report.kind==='financial'?{deductionRows:snapshot.deductionLines}:{}) };
 }
+const supplementTables = () => [db.settings,db.ledgers,db.salesRows,db.monthlySupplementBatches,db.monthlySupplementRows,db.auditEvents];
+async function supplementContext(input) {
+  const { ledger, member } = await scope(input.ledgerId, true);
+  const [mode, stores] = await Promise.all([readAccountingMode(ledger.workspaceId), supplementStores(ledger)]);
+  ledger.accountingMode = mode;
+  const candidate = normalizeSupplementCandidate(input, { ledger, stores });
+  return { ledger, member, candidate, previous: await adopted(ledger, input.kind) };
+}
 export async function previewMonthlySupplement(input){
-  return db.transaction('r',tables(),async()=>{
-    const context=await sourceContext(input.ledgerId,true);
-    const candidate=normalizeSupplementCandidate(input,{ledger:context.ledger,stores:[...new Set(context.salesRows.map(row=>row.store))]});
-    return {candidate,expectedBatchId:context[input.kind]?.id??null,inputSignature:canonicalJson(candidate),accountingMode:context.ledger.accountingMode};
+  return db.transaction('r',supplementTables(),async()=>{
+    const {ledger,candidate,previous}=await supplementContext(input);
+    return {candidate,expectedBatchId:previous?.id??null,inputSignature:canonicalJson(candidate),accountingMode:ledger.accountingMode};
   });
 }
 export async function adoptMonthlySupplement(input,{expectedBatchId,inputSignature,accountingMode:expectedMode='weighted'}={}){
-  return db.transaction('rw',tables(),async()=>{
-    const context=await sourceContext(input.ledgerId,true);
-    const candidate=normalizeSupplementCandidate(input,{ledger:context.ledger,stores:[...new Set(context.salesRows.map(row=>row.store))]});
+  return db.transaction('rw',supplementTables(),async()=>{
+    const context=await supplementContext(input);
+    const {candidate,previous}=context;
     const signature=canonicalJson(candidate);
     if(expectedMode!==context.ledger.accountingMode)throw new Error('核算上下文已变化，请重新预览。');
     if(candidate.conflicts.length&&!candidate.reviewedCrossFileConflicts)throw new Error('跨文件相似业务记录尚未核对，请检查来源后重新预览。');
     if(signature!==inputSignature)throw new Error("采用预览已变化，请重新预览。");
-    const previous=context[input.kind];
     if(previous?.inputSignature===signature)return previous;
     if((previous?.id??null)!==expectedBatchId)throw new Error("该月份已有新的采用版本，请刷新后核对完整候选集合。");
     const prior=await db.monthlySupplementBatches.where('ledgerId').equals(input.ledgerId).filter(row=>row.workspaceId===context.ledger.workspaceId&&row.period===context.ledger.period&&row.kind===input.kind).toArray();

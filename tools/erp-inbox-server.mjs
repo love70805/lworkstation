@@ -47,8 +47,15 @@ async function businessSnapshot() {
   validateDesktopInboxBackup(snapshot);
   return snapshot;
 }
-async function maintainBusinessData(payload,records) {
+async function maintainBusinessData(payload) {
   if(payload?.action==='validate') {validateDesktopInboxBackup(payload.snapshot);if(!payload.snapshot)throw new Error('缺少桌面收件备份。');return {ok:true};}
+  if(payload?.action==='export') {
+    if(maintenance)throw Object.assign(new Error('已有数据备份或恢复正在进行。'),{status:409});
+    // This request owns the spool queue until both tables are captured. Lease
+    // renewals can continue because they only update the separate lease store.
+    await leaseWriteChain.catch(()=>{});
+    return {ok:true,snapshot:await businessSnapshot()};
+  }
   if(payload?.action==='begin'||payload?.action===INBOX_CLEAR_MAINTENANCE_ACTION) {
     if(maintenance)throw Object.assign(new Error('已有数据备份或恢复正在进行。'),{status:409});
     resettingBusinessData=true;workspaceResetRevision++;
@@ -70,6 +77,7 @@ async function maintainBusinessData(payload,records) {
   if(payload.action==='restore') {
     validateDesktopInboxBackup(payload.snapshot);
     if(!payload.snapshot)throw new Error('缺少桌面收件备份。');
+    const records=await readSpool({headersOnly:false});
     const restored=structuredClone(payload.snapshot.records);
     recoverCollectionTasks(restored,crypto.randomUUID());
     await writeSpool([...records.filter(record=>INBOX_RUNTIME_KINDS.has(record.kind)),...restored]);
@@ -115,9 +123,12 @@ if (inboxCapability.length < 32) {
   process.exit(1);
 }
 
-async function readSpool() {
+async function readSpool({ headersOnly }) {
   await loadTaskHeartbeats();
-  const records = cloneInboxMetadata(await spoolStorage.read());
+  const snapshot = await spoolStorage.read();
+  // Polls and lease renewals replace header fields only. Give each request its
+  // own headers while sharing the committed SKU scopes and historical batches.
+  const records = headersOnly ? snapshot.map(record => ({ ...record })) : cloneInboxMetadata(snapshot);
   for(const heartbeat of extensionHeartbeats.values()) {
     const index=records.findIndex(record=>record.kind===heartbeat.kind && record.extensionId===heartbeat.extensionId);
     if(index<0)records.push({...heartbeat});else records[index]={...heartbeat};
@@ -1114,10 +1125,16 @@ const server = http.createServer(async (req, res) => {
     }
     if(maintenance?.expiresAt<Date.now()) {maintenance=null;resettingBusinessData=false;}
     if(maintenance&&!protectedRoute&&req.method!=='GET')throw Object.assign(new Error('正在保存或恢复本机备份，请稍后重试。'),{status:503,code:'WORKSPACE_MAINTENANCE'});
+    // Release and hold must work even when a damaged index prevents reading
+    // records. Restore itself loads the current runtime records before writing.
+    if(route==='/erp/v1/workspace-maintenance'&&req.method==='POST')return json(res,200,await maintainBusinessData(payload));
     // Status reads and validated leases use a committed snapshot. Historical
     // evidence is serialized/fsynced in a worker; it cannot block heartbeats.
-    const records = await readSpool();
-    if(route==='/erp/v1/workspace-maintenance'&&req.method==='POST')return json(res,200,await maintainBusinessData(payload,records));
+    const statusPoll = req.method === 'GET' && (
+      route === '/erp/v1/status' || route === '/erp/v1/extension-status' ||
+      /^\/erp\/v1\/collection-tasks(?:\/[^/]+)?\/?$/.test(route)
+    );
+    const records = await readSpool({ headersOnly: statusPoll || extensionHeartbeat || taskHeartbeat });
     if (route === '/erp/v1/workspace-reset' && req.method === 'POST') {
       if(!maintenance||payload?.maintenanceId!==maintenance.id)throw Object.assign(new Error('本机数据清空维护锁未就绪，请重试。'),{status:409});
       return json(res, 200, await clearBusinessRecords(records));

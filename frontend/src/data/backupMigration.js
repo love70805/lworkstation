@@ -4,21 +4,6 @@ import { createWorkspaceBackupManifest, validateWorkspaceBackupPayload } from '.
 import { validateReportBackup } from '../domain/profitReportBackup';
 import { validateLedgerOriginalBackup } from './repositories/ledgerSourceFileRepository';
 
-function validateUpgradedSales(tables) {
-  const ledgers = new Map(tables.ledgers.map(ledger => [ledger.id, ledger]));
-  const batches = new Map(tables.importBatches.map(batch => [batch.id, batch]));
-  for (const row of tables.salesRows) {
-    const ledger = ledgers.get(row.ledgerId), batch = batches.get(row.batchId);
-    // Some supported historical rows predate batch provenance; their owned
-    // ledger is sufficient. An explicit batch reference must still resolve.
-    if (!ledger || (row.batchId != null && row.batchId !== '' && (!batch || batch.ledgerId !== ledger.id))
-      || row.workspaceId && row.workspaceId !== ledger.workspaceId
-      || batch?.workspaceId && batch.workspaceId !== ledger.workspaceId) {
-      throw new Error('旧备份销售记录缺少有效账本或导入归属，未替换现有数据。');
-    }
-  }
-}
-
 // Never seed an old backup directly into the already-upgraded business database:
 // Dexie runs content upgrades only while opening a lower schema version.
 export async function prepareWorkspaceBackupForRestore(payload) {
@@ -63,7 +48,6 @@ async function migrateBackup(payload, version, validation) {
     await upgraded.open();
     const tables = await upgraded.transaction('r', upgraded.tables, async () => Object.fromEntries(
       await Promise.all(upgraded.tables.map(async table => [table.name, await table.toArray()]))));
-    validateUpgradedSales(tables);
     const result = { ...payload, databaseVersion: upgraded.verno, tables,
       recordCount: Object.values(tables).reduce((total, rows) => total + rows.length, 0) };
     result.manifest = createWorkspaceBackupManifest(result);

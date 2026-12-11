@@ -203,10 +203,11 @@ export function validateSalesRows(rawRows, mapping, {
     const unitPriceRaw = rawRow.__salesSource?.rawValues?.[mapping.unitPrice] ?? mappedValue(rawRow, mapping, "unitPrice");
     const hasUnitPrice = hasValue(unitPriceRaw);
     const unitPrice = hasUnitPrice ? parseNumericValue(unitPriceRaw, Number.NaN) : null;
+    if (deriveAmountFromUnitPrice && quantity !== 0 && !hasUnitPrice) issues.push("数量非零时单价不能为空");
     if (hasUnitPrice && (!Number.isFinite(unitPrice) || unitPrice < 0)) issues.push("单价必须大于或等于 0");
 
-    let amount = deriveAmountFromUnitPrice && hasUnitPrice
-      ? quantity * unitPrice
+    let amount = deriveAmountFromUnitPrice
+      ? quantity * (unitPrice ?? 0)
       : parsedNumber(rawRow, mapping, "amount", 0, issues);
     if (!deriveAmountFromUnitPrice && amount === 0) {
       amount = parsedNumber(rawRow, mapping, "customerAmount", 0, issues)
@@ -241,7 +242,7 @@ export function validateSalesRows(rawRows, mapping, {
     const exactValue = (key) => decimalSource(rawRow.__salesSource?.rawValues?.[mapping[key]] ?? mappedValue(rawRow, mapping, key));
     let quantityExact = exactValue("quantity");
     if (new Exact(quantityExact).isZero()) quantityExact = new Exact(exactValue("customerShipmentQuantity")).plus(exactValue("platformOrderQuantity")).toFixed();
-    let amountExact = deriveAmountFromUnitPrice && hasUnitPrice ? new Exact(quantityExact).times(exactValue("unitPrice")).toFixed() : exactValue("amount");
+    let amountExact = deriveAmountFromUnitPrice ? new Exact(quantityExact).times(exactValue("unitPrice")).toFixed() : exactValue("amount");
     if (!deriveAmountFromUnitPrice && new Exact(amountExact).isZero()) amountExact = new Exact(exactValue("customerAmount")).plus(exactValue("platformAmount")).toFixed();
     const activityRaw = normalizedText(mappedValue(rawRow, mapping, "activity"));
     const addedDate = parseSalesAddedDate(rawRow.__salesSource?.rawValues?.[mapping.sourceAddedAt] ?? mappedValue(rawRow, mapping, "sourceAddedAt"), { period, date1904: rawRow.__salesSource?.date1904 });

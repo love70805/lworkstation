@@ -1,11 +1,32 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { backupSaveMessage, downloadWorkspaceBackup, requireSavedWorkspaceBackup } from './workspaceBackupDownload';
+import { backupSaveMessage, createAndDownloadWorkspaceBackup, downloadWorkspaceBackup, requireSavedWorkspaceBackup } from './workspaceBackupDownload';
+import { runWorkspaceBackgroundTask } from './workspaceBackgroundTasks';
 
 const payload = { format: 'shopeers-local-backup', formatVersion: 1, tables: {}, generatedAt: '2026-09-22T00:00:00Z' };
 afterEach(() => { delete window.shopeersDesktopRuntime; vi.restoreAllMocks(); });
 
 describe('confirmed backup saves', () => {
+  it('resumes delivery after snapshot capture even while the save dialog stays open past the runner lease', async () => {
+    vi.useFakeTimers();
+    const started = Promise.withResolvers(), receipt = Promise.withResolvers();
+    const saveBackup = (_input, captured) => { started.resolve(captured); return receipt.promise; };
+    window.shopeersDesktopRuntime = { desktop: true, saveBackup };
+    try {
+      let saved = false;
+      const saving = createAndDownloadWorkspaceBackup(async () => payload).then(result => { saved = true; return result; });
+      const captured = await started.promise;
+      const poll = vi.fn(() => true);
+      expect(await runWorkspaceBackgroundTask(poll)).toBeNull();
+      captured();
+      const heartbeat = setInterval(() => runWorkspaceBackgroundTask(poll), 3_000);
+      try { await vi.advanceTimersByTimeAsync(60_000); } finally { clearInterval(heartbeat); }
+      expect(poll).toHaveBeenCalledTimes(20);
+      expect(saved).toBe(false);
+      receipt.resolve({ status: 'canceled' });
+      expect((await saving).download.status).toBe('canceled');
+    } finally { vi.useRealTimers(); }
+  });
   it('waits for the desktop save receipt and retains canceled/failed results', async () => {
     let finish;
     const saveBackup = vi.fn(() => new Promise(resolve => { finish = resolve; }));

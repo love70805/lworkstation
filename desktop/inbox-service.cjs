@@ -278,6 +278,9 @@ function createInboxServiceController({
       result = authenticate ? await authenticatedRequest({}, { requireOnline: false }) : await requestJson({ port });
     } catch (error) { return { kind: error.code === 'INBOX_SERVICE_IDENTITY' ? 'conflict' : 'offline', error }; }
     if (!result.reachable) return { kind: "offline", error: result.error };
+    if (authenticate && result.statusCode === 400 && result.payload?.error === 'ERP_INBOX_CORRUPT') {
+      return { kind: 'storage-error', message: result.payload.message };
+    }
     if (result.statusCode === 200
       && result.payload?.application === "shopeers-erp-inbox"
       && Number(result.payload?.apiVersion) >= 2) {
@@ -325,6 +328,11 @@ function createInboxServiceController({
     if (stopping || child !== owner) return result;
     if (result.kind === "shopeers" && ownsLiveService(owner)) {
       applyHealth(result.payload);
+      return result;
+    }
+    if (result.kind === 'storage-error' && ownsLiveService(owner)) {
+      publish({ status: 'error', message: result.message, latestExtension: null,
+        flow: { status: 'service_error', tone: 'danger', label: '收件数据读取失败', message: result.message } });
       return result;
     }
     if (["conflict", "shopeers", "shopeers-auth-required"].includes(result.kind)) {
@@ -497,7 +505,10 @@ function createInboxServiceController({
   }
 
   async function maintenanceRequest(body) {
-    const result=await authenticatedRequest({path:'/erp/v1/workspace-maintenance',method:'POST',body,timeoutMs:120_000,extraHeaders:{'x-shopeers-reset-capability':resetCapability}});
+    // A held lock can be released while status cannot read the index. These
+    // operations still prove the live child's identity and check the lock ID.
+    const requireOnline=body?.action!=='end'&&body?.action!=='hold';
+    const result=await authenticatedRequest({path:'/erp/v1/workspace-maintenance',method:'POST',body,timeoutMs:120_000,extraHeaders:{'x-shopeers-reset-capability':resetCapability}},{requireOnline});
     if(!result.reachable||result.statusCode!==200||result.payload?.ok!==true)throw new Error(result.payload?.message||'桌面收件备份或恢复失败。');
     return result.payload;
   }

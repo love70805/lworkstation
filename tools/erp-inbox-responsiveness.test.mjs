@@ -18,6 +18,14 @@ const rows = Array.from({ length: 8000 }, (_, i) => ({ warehouseSku: `QA-${i}`, 
 const records = Array.from({ length: 10 }, (_, i) => ({ kind: 'catalog-batch', status: 'acknowledged', deliveryId: `QA-DELIVERY-${i}`, workspaceId: 'qa', envelope: { type: 'shopeers.erp.catalog.batch', catalog: { rows } } }));
 const evidenceHash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const expectedEvidence = evidenceHash(records.map(record => record.envelope));
+// History can be large even when evidence is archived separately. Status
+// polling must not copy the complete SKU scope of every finished task.
+const expectedSkus = Array.from({length:3000}, (_, i) => ({platformSku:'SKU-'+i, platformSkc:'SKC-'+Math.floor(i/3)}));
+const history = Array.from({length:24}, (_, i) => ({
+  kind:'collection-task', workspaceId:'qa', taskId:'QA-HISTORY-'+i, status:'stopped',
+  expectedSkus, requestSnapshot:{expectedSkus}, batches:[{batchId:'batch', platformSkcs:['SKC-0'], status:'delivered'}],
+}));
+records.push(...history);
 await fs.writeFile(spool, JSON.stringify(records));
 const bytes = (await fs.stat(spool)).size;
 const child = spawn(process.execPath, [server], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SHOPEERS_ERP_INBOX_PORT: String(port), SHOPEERS_ERP_INBOX_FILE: spool, SHOPEERS_ERP_INBOX_CAPABILITY: capability } });
@@ -49,6 +57,7 @@ try {
   const persisted=await Promise.all(entries.map(async entry=>({...entry.metadata,...(entry.ref?{envelope:await disk.evidence(entry.ref)}:{})})));
   assert.equal(evidenceHash(persisted.filter(item => item.kind === 'catalog-batch').map(item => item.envelope)), expectedEvidence, 'raw evidence remains unchanged');
   assert.ok(persisted.some(item => item.kind === 'request' && item.requestId === 'QA-WRITE'), 'business receipt follows durable write');
+  assert.deepEqual(persisted.filter(record => record.kind === 'collection-task'), history);
   const hot = measurements.slice(warmStart).filter(item => item.route !== 'requests');
   assert.ok(hot.every(item => item.ms < 1200), `status/heartbeat exceeded desktop timeout: ${JSON.stringify(hot)}`);
   const result = { ok: true, syntheticBytes: bytes, coldStatusMs: measurements[0].ms, concurrentMaximumMs: Math.max(...hot.map(item => item.ms)), requestCount: hot.length, evidencePreserved: true, businessCommitDurable: true, measurements };

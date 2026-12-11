@@ -4,6 +4,26 @@ const headers=['日期','登记人','店铺','skc','订单号','sku数量','特�
 const source=cells=>({fileHash:'HASH',fileName:'synthetic.csv',sheetName:'CSV',headerRow:1,cells:[headers,...cells]});
 const context={ledger:{id:'L',workspaceId:'W',period:'2026-08'},stores:['甲']};
 const candidate=(kind,rows,extra={})=>normalizeSupplementCandidate({kind,ledgerId:'L',workspaceId:'W',period:'2026-08',mode:'files',rows,...extra},context);
+it('excludes deduction footers in identifier columns while retaining rows with summary words in a note or order number',()=>{
+ const cells=[
+  ['序号','补扣款单号','供方货号','扣款金额','备注'],
+  [1,'D-1','A',5,'合计'],
+  [2,'','A',4,'合计：补发运费'],
+  [3,'合计-03','B',3,''],
+  [4,'','','2','合计'],
+  ['',' 合计： ','',14,''],
+  ['小计','','',14,''],
+  ['','','总计',14,''],
+  ['合计：本月扣款','','',14,''],
+  ['小计 2 笔','','',14,''],
+  ['','合计：本页','',14,''],
+  [5,'合计 003','B',1,''],
+ ];
+ const result=inspectSupplementSource({cells,sheetName:'甲'},{kind:'deduction',stores:['甲'],includeAll:true});
+ expect(result.errors).toEqual([]);
+ expect(result.rows.map(row=>row.sourceRow)).toEqual([2,3,4,5,12]);
+ expect(result.ignored.map(row=>[row.sourceRow,row.reason])).toEqual([6,7,8,9,10,11].map(sourceRow=>[sourceRow,'total']));
+});
 it('filters the merged registrant rows in source order after columns move and supported headers are renamed',()=>{
  const input={fileHash:'MOVED',fileName:'synthetic.xlsx',sheetName:'原表 ',sourceFormat:'xlsx',headerRow:1,
   cells:[['平台SKC','订单号','件数','姓名','1688订单号','店铺号'],['SH900000000000000001','ORDER-1',2,'合成登记人','9000000000000000001','甲'],['','ORDER-2',3,'','',''],['OTHER','ORDER-3',9,'其他登记人','9000000000000000002','甲']],

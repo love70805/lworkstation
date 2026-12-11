@@ -16,6 +16,23 @@ export function createWorkspaceBackupManifest(payload) {
   };
 }
 
+function validateBackupSales(tables) {
+  const ledgers = new Map(tables.ledgers.map(ledger => [ledger.id, ledger]));
+  const batches = new Map(tables.importBatches.map(batch => [batch.id, batch]));
+  for (const row of tables.salesRows) {
+    const ledger = ledgers.get(row.ledgerId);
+    const batch = batches.get(row.batchId);
+    const owner = ledger?.workspaceId;
+    // Historical rows without batch provenance inherit their ledger's workspace.
+    if (typeof owner !== 'string' || !owner.trim()
+      || (row.batchId != null && row.batchId !== '' && (!batch || batch.ledgerId !== ledger.id))
+      || (row.workspaceId && row.workspaceId !== owner)
+      || (batch?.workspaceId && batch.workspaceId !== owner)) {
+      throw new Error(`备份销售记录 ${row.id ?? ''} 缺少有效账本或导入归属，请检查备份来源。`);
+    }
+  }
+}
+
 export function validateWorkspaceBackupPayload(payload, { tableNames = [], schemas } = {}) {
   if (!payload || typeof payload !== "object") throw new Error("备份文件内容无效。");
   if (payload.format !== WORKSPACE_BACKUP_FORMAT) throw new Error("这不是 Lworkstation 本机备份文件。");
@@ -38,6 +55,8 @@ export function validateWorkspaceBackupPayload(payload, { tableNames = [], schem
     const missing = requiredTables.filter(name => !Object.hasOwn(payload.tables, name));
     if (missing.length) throw new Error(`备份缺少数据库版本 ${version} 必需的数据表：${missing.join(', ')}`);
     if (payload.recordCount === undefined) throw new Error('备份缺少声明记录数。');
+    // v1 ledgers are created during migration. The upgraded payload is validated again.
+    if (requiredTables.includes('ledgers')) validateBackupSales(payload.tables);
   }
   for (const event of payload.tables.auditEvents ?? []) {
     if (event.action === "imported" && event.after?.snapshot?.salesRows != null) {

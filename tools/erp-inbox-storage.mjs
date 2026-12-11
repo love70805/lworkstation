@@ -131,8 +131,11 @@ export function createInboxStorage(file,options={}) {
     return {...record,envelope:result.envelope};
   }
   async function exportRecords() {
-    await writeChain;
-    const result=await operation('snapshot');
+    // Order the disk snapshot between writes. An earlier rejected write still
+    // rejects its caller, but cannot hide the last committed state from backup.
+    const reading=writeChain.catch(()=>{}).then(()=>operation('snapshot'));
+    writeChain=reading.then(()=>{},()=>{});
+    const result=await reading;
     return result.records;
   }
   function reset(records) {
