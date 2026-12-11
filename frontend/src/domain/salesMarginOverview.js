@@ -28,9 +28,10 @@ export function shopMarginOverview(months, shops) {
   const parts = valid.flatMap(m => m.monthlySegments);
   const total = combine(valid.map(m => m.monthTotalsExact));
   const stores = new Set(parts.filter(row => row.key !== 'legacy-total').map(row => salesStoreKey(row.store)));
+  const procurementStores = new Set(parts.filter(row => row.salesSources?.procurement).map(row => salesStoreKey(row.store)));
   return [null, ...shops.filter(name => stores.has(salesStoreKey(name)))].map(name => {
     const shop = name == null ? null : salesStoreKey(name);
-    return { shop, name, all: scopeAmounts(parts, total, shop, 'all'),
+    return { shop, name, hasProcurement: shop == null ? procurementStores.size > 0 : procurementStores.has(shop), all: scopeAmounts(parts, total, shop, 'all'),
       main: scopeAmounts(parts, total, shop, 'main'), procurement: scopeAmounts(parts, total, shop, 'procurement') };
   });
 }

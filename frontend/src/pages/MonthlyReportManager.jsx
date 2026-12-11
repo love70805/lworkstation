@@ -8,6 +8,7 @@ import { readSupplementWorkbook } from "../lib/monthlySupplementImport";
 import { dispatchSourcePeriods } from '../domain/dispatchPeriods';
 import { downloadReportFile } from "../lib/profitReportWorkbook";
 import { Exact, displayMoney, exactSum } from "../domain/profitReports";
+import { displayMoneyToCents } from "../domain/profitAmounts";
 import { reportReadiness } from "../domain/ledgerWorkflow";
 import { includesSearch } from '../lib/textSearch';
 import SupplementSupplierPicker, { ALL_SUPPLEMENT_MARKERS } from '../components/SupplementSupplierPicker';
@@ -220,6 +221,7 @@ export function SupplementEditor({ state, kind, onClose }) {
   const label=kind==='dispatch'?'登记人':'供方货号',unit=kind==='dispatch'?'件':'元';
   const oldTotal=current?.adoptedQuantityExact??current?.signedAmountExact;
   const finalTotal=finalCandidate?.adoptedQuantityExact??finalCandidate?.signedAmountExact;
+  const showTotal = value => dispatch ? value : displayMoneyToCents(value);
   const dispatchOnlyStores = useMemo(() => {
     const totals = new Map(), salesStores = new Set(state.stores);
     for (const row of finalCandidate?.rows ?? []) {
@@ -240,7 +242,7 @@ export function SupplementEditor({ state, kind, onClose }) {
     issueTarget.current?.scrollIntoView?.({block:'start'});
   }
   return <Modal open size="large" className="report-import" title={`${state.ledger.period} · ${kind==='dispatch'?'代发':'扣款'}来源`} description={kind==='dispatch'?'默认只计入核算月的代发记录。':'本工作区整月全部店铺，收到或录入日期不改变账本月份。'} onClose={()=>!busy&&onClose()} footer={<>
-    {current&&finalCandidate?<p className="report-replacement">整月 {oldTotal} → {finalTotal} {unit}；导入后更新 r{current.revision}，旧版本保留。{mode==='files'&&retaining?'已有来源保留。':'全部已有来源将被本次内容替换。'}</p>:null}
+    {current&&finalCandidate?<p className="report-replacement">整月 {showTotal(oldTotal)} → {showTotal(finalTotal)} {unit}；导入后更新 r{current.revision}，旧版本保留。{mode==='files'&&retaining?'已有来源保留。':'全部已有来源将被本次内容替换。'}</p>:null}
     {status && <DispatchImportStatus id={statusId} status={status} context={logContext} conflicts={visibleConflicts.length}
       sources={sources} jump={!failure && (status.code==='overlap' || draft.rowErrors) ? jumpToIssue : null}
       retry={failure && draft.ready && !busy && !previewPending ? ()=>setRetry(value=>value+1) : null} />}
@@ -289,12 +291,12 @@ export function SupplementEditor({ state, kind, onClose }) {
       {draft.stats.duplicates?<p>已有 {draft.stats.duplicates} 条重复源记录已跳过。</p>:null}
     {previewPending&&!dispatch?<p role="status">正在更新预览…</p>:null}
     {finalCandidate?<Panel className="report-adoption-preview"><strong>{state.ledger.period} 整月导入预览</strong>
-      {mode==='files'?<p>本次筛选新增 {draft.stats.addedRows.length} 行 / {exactSum(draft.stats.addedRows,kind==='dispatch'?'quantityExact':'signedAmountExact')} {unit}；保留已有 {draft.stats.retainedCount} 行{current&&retaining?`（原采用 ${oldTotal} ${unit}）`:''}。</p>:null}
-      <p className="report-final-total">最终整月：{kind==='dispatch'?`采用 ${finalTotal} 件`:`有符号扣款合计 ${finalTotal} 元`} · 共 {finalCandidate.rows.length} 行</p>
+      {mode==='files'?<p>本次筛选新增 {draft.stats.addedRows.length} 行 / {showTotal(exactSum(draft.stats.addedRows,dispatch?'quantityExact':'signedAmountExact'))} {unit}；保留已有 {draft.stats.retainedCount} 行{current&&retaining?`（原采用 ${showTotal(oldTotal)} ${unit}）`:''}。</p>:null}
+      <p className="report-final-total">最终整月：{kind==='dispatch'?`采用 ${finalTotal} 件`:`有符号扣款合计 ${displayMoneyToCents(finalTotal)} 元`} · 共 {finalCandidate.rows.length} 行</p>
       {dispatchOnlyStores && <p>{dispatchOnlyStores} 本月仅有代发，件数已计入合计。</p>}
       {kind==='dispatch'?<p className="report-dispatch-amount">代发金额 ¥{displayMoney(new Exact(finalTotal).times(state.ledger.warehouseRate??'0.7'))}（{finalTotal} 件 × 每件 {state.ledger.warehouseRate??'0.7'} 元）。这笔仓储节省采用后立即计入整月利润汇总。</p>:null}
       {finalCandidate.missingStores.length?<p>尚未取得扣款：{finalCandidate.missingStores.join('、')}。</p>:null}
-      <div className="report-preview-rows"><table><thead><tr><th>来源 / 位置</th><th>店铺 / {label}</th><th>单号 / SKC</th><th>{kind==='dispatch'?'件数':'金额'}</th><th>来源说明 / 备注</th></tr></thead><tbody>{finalCandidate.rows.slice(0,100).map((row,index)=><tr key={index}><td>{row.sourceName} / {row.sourceSheet}<br/>{supplementRowLabel(row)}</td><td>{row.store} / {row.ownerMarker}</td><td>{row.businessId} / {row.platformSkc}</td><td>{row.quantityExact??row.signedAmountExact}</td><td>{row.inheritedFrom?`登记人沿用${row.sourceFormat==='csv'?'CSV 物理':'来源'}第 ${row.inheritedFrom} 行；`:''}{row.amountHeader}{(row.remarks??[]).map(note=>`${note.header||`第${note.column}列`}：${note.value}`).join('；')}</td></tr>)}</tbody></table></div>
+      <div className="report-preview-rows"><table><thead><tr><th>来源 / 位置</th><th>店铺 / {label}</th><th>单号 / SKC</th><th>{kind==='dispatch'?'件数':'金额'}</th><th>来源说明 / 备注</th></tr></thead><tbody>{finalCandidate.rows.slice(0,100).map((row,index)=><tr key={index}><td>{row.sourceName} / {row.sourceSheet}<br/>{supplementRowLabel(row)}</td><td>{row.store} / {row.ownerMarker}</td><td>{row.businessId} / {row.platformSkc}</td><td title={dispatch ? undefined : row.signedAmountExact}>{dispatch ? row.quantityExact : displayMoneyToCents(row.signedAmountExact)}</td><td>{row.inheritedFrom?`登记人沿用${row.sourceFormat==='csv'?'CSV 物理':'来源'}第 ${row.inheritedFrom} 行；`:''}{row.amountHeader}{(row.remarks??[]).map(note=>`${note.header||`第${note.column}列`}：${note.value}`).join('；')}</td></tr>)}</tbody></table></div>
       {finalCandidate.rows.length>100?<p>预览前 100 行，导入包含全部 {finalCandidate.rows.length} 行。</p>:null}
     </Panel>:null}
     {visibleConflicts.length?<Panel className="report-conflicts"><strong ref={issueTarget} tabIndex={-1}>跨文件相似记录 · {visibleConflicts.length} 条</strong><p>核对后可排除重复行，或保留合法分摊；预览自动更新。</p><ul>{visibleConflicts.map((row,index)=><li key={index}><span>{row.previousSourceName} / {supplementRowLabel({sourceSheet:row.previousSourceSheet,sourceRow:row.previousSourceRow,recordRow:row.previousRecordRow,sourceFormat:row.previousSourceFormat,businessId:row.businessId})} 与 {row.sourceName} / {supplementRowLabel(row)} · {row.platformSkc}</span><Button disabled={busy} onClick={()=>{noteChange('exclude',{sourceRow:row.sourceRow});setPreview(null);setReviewed(false);setExcludedRows(previous=>[...previous,supplementRowIdentity(row)]);}}>排除此条</Button></li>)}</ul>{blocked?<Button disabled={busy} onClick={()=>{noteChange('review');setPreview(null);setReviewed(true);}}>保留全部记录</Button>:<p role="status">已核对并保留全部记录。</p>}</Panel>:null}
@@ -315,11 +317,10 @@ export function AdoptedDispatchNotice({ rows = [], locked = false }) {
 
 function ReportHistoryRow({report, deleted, busy, canManage, onDownload, onChange}) {
   const value = report.totalsExact?.profitExact ?? report.displayTotals?.profit;
-  const amount = value == null ? null : new Exact(value);
   return <li className="report-history-row">
     <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('zh-CN',{hour12:false})}</time>
     <span>{report.kind==='financial'?'利润表':'未扣款报告'} · 第 {report.revision} 版</span>
-    <span className="report-history-profit" title={value == null ? undefined : '归档利润 ¥'+value}>{amount ? '¥'+amount.toFixed(2,Exact.ROUND_HALF_UP) : '待核'}</span>
+    <span className="report-history-profit" title={value == null ? undefined : '归档利润 ¥'+value}>{value == null ? '待核' : '¥'+displayMoneyToCents(value)}</span>
     <span className="report-history-actions">
       {!deleted && <Button disabled={busy} onClick={()=>onDownload(report.id)}>下载原件</Button>}
       {canManage && <Button disabled={busy} aria-label={(deleted?'恢复':'删除')+(report.kind==='financial'?'利润表':'未扣款报告')+'第 '+report.revision+' 版导出记录'} onClick={()=>onChange(report, !deleted)}>{deleted?'恢复':'删除'}</Button>}
@@ -408,7 +409,7 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
       <div><strong>店铺代采</strong><p>{data.procurement?.count
         ? '已导入 '+data.procurement.stores.length+' 家店 · '+data.procurement.quantity+' 件 · 货款 ¥'+displayMoney(data.procurement.revenue)
         : '未导入'}</p><Button disabled={busy} onClick={()=>onEdit('procurement')}>{data.procurement?.count?'管理代采记录':'导入代采记账表'}</Button></div>
-      <div><strong>独立扣款</strong><p>{data.deduction?'已登记 ¥'+displayMoney(data.deduction.signedAmountExact):'未录入'}{readiness.missingStores.length?' · 部分店铺待取得':''}</p><Button disabled={busy} onClick={()=>onEdit('deduction')}>{data.deduction?'更新扣款':'登记扣款'}</Button></div>
+      <div><strong>独立扣款</strong><p>{data.deduction?'已登记 ¥'+displayMoneyToCents(data.deduction.signedAmountExact):'未录入'}{readiness.missingStores.length?' · 部分店铺待取得':''}</p><Button disabled={busy} onClick={()=>onEdit('deduction')}>{data.deduction?'更新扣款':'登记扣款'}</Button></div>
     </div>
 
     </details>

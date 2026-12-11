@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { groupedCurrency } from '../domain/profitAmounts';
+import { groupedCurrency, displayMoneyToCents } from '../domain/profitAmounts';
 import { shopProfitRate } from '../domain/shopProfitBreakdown';
 
 function ProfitRow({section, label=section.label, showFinancial}) {
@@ -10,7 +10,7 @@ function ProfitRow({section, label=section.label, showFinancial}) {
     <td>{section.profitExact == null ? '待补成本' : groupedCurrency(section.profitExact)}</td>
     <td>{shopProfitRate(section.profitExact,section.revenueExact)}</td>
     {showFinancial && <>
-      <td>{section.deductionExact == null ? '扣款待齐' : section.financialProfitExact == null ? '待补成本' : groupedCurrency(section.financialProfitExact)}</td>
+      <td>{section.deductionExact == null ? '扣款待齐' : section.financialProfitExact == null ? '待补成本' : groupedCurrency(displayMoneyToCents(section.financialProfitExact))}</td>
       <td>{shopProfitRate(section.financialProfitExact,section.revenueExact)}</td>
     </>}
   </tr>;

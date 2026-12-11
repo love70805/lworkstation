@@ -16,7 +16,7 @@ import { readAccountingMode } from "../data/repositories/inventoryAccountingRepo
 import { confirmSalesSourceCoverage, listLedgerSalesSources } from '../data/repositories/salesSourceCoverageRepository';
 import { attachLedgerOriginal, readLedgerOriginal } from '../data/repositories/ledgerSourceFileRepository';
 
-import { CostFraction, Exact, groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
+import { CostFraction, Exact, groupedAmount, groupedCurrency as money, displayMoneyToCents } from '../domain/profitAmounts';
 
 const ledgerStateLabels = {
   draft: "草稿",
@@ -197,7 +197,7 @@ export default function MonthlyLedger() {
       {result && !result.error && items.length > 0 ? <div className="summary-metrics ledger-stat-grid">
         <SummaryMetric className="ledger-stat" icon={CalendarDays} label="已建立月份" value={items.length} />
         <SummaryMetric className="ledger-stat" icon={TrendingUp} label={currentYear + ' 年当前利润'}
-          value={loadingResults ? '正在核算…' : currentProfits.length ? money(yearProfit) : '--'}
+          value={loadingResults ? '正在核算…' : currentProfits.length ? money(displayMoneyToCents(yearProfit)) : '--'}
           detail={<>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}
             {!loadingResults && yearResults.some(result => result.profit == null) && <><br />不含成本未齐月份</>}</>} />
         <SummaryMetric className="ledger-stat" icon={BarChart3} label={currentYear + ' 年导入销量'} value={groupedAmount(yearQuantity)} />
@@ -225,7 +225,7 @@ export default function MonthlyLedger() {
                 <div className="ledger-metrics">
                   <span>销售金额 <strong className="mono">{money(ledger.summary?.revenueExact ?? ledger.summary?.revenue ?? 0)}</strong></span>
                   <span>总销量 <strong className="mono">{groupedAmount(ledger.summary?.quantityExact ?? ledger.summary?.quantity ?? 0)}</strong></span>
-                  <span>月度利润 <strong className="mono">{current.profit != null ? money(current.profitExact ?? current.profit) : "待核算"}</strong></span>
+                  <span>月度利润 <strong className="mono">{current.profit != null ? money(displayMoneyToCents(current.profitExact ?? current.profit)) : "待核算"}</strong></span>
                   <small>{current.label}{current.state === 'deduction_pending' ? ' · 当前金额为未扣款基础' : ''}</small>
                   <ProgressBar value={progress} tone={progress === 100 ? "success" : "warning"} label={`成本确认进度 ${progress}%`} />
                 </div>

@@ -32,7 +32,7 @@ import { withCurrentLedgerResults } from "../data/repositories/ledgerOverviewRep
 import { currentLedgerResult, ledgerNextStep } from "../domain/ledgerWorkflow";
 import { profitWorkspaceHref } from "../lib/workspaceNavigation";
 
-import { groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
+import { groupedAmount, groupedCurrency as money, displayMoneyToCents } from '../domain/profitAmounts';
 
 const ledgerStatusLabels = {
   draft: "草稿",
@@ -192,7 +192,7 @@ export default function WorkspacePortal({ onInitialTrend }) {
           value={sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}
           detail={workflowLedger ? sales?.quantity != null ? `全部店铺 · ${groupedAmount(sales.quantityExact ?? sales.quantity)} 件` : '暂无销量' : noMonthLabel} />
         <SummaryMetric className="dashboard-metric-card" icon={CircleDollarSign} tone="success" label={monthLabel + ' 利润'}
-          value={profit?.profit != null ? money(profit.profitExact ?? profit.profit) : '--'}
+          value={profit?.profit != null ? money(displayMoneyToCents(profit.profitExact ?? profit.profit)) : '--'}
           detail={workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel} />
       </div> : null}
 

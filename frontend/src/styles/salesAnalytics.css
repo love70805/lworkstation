@@ -59,6 +59,13 @@
 .sales-margin-table tbody th { font-weight:500; }
 .sales-margin-table .sales-margin-total > * { background:var(--surface-muted); font-weight:650; }
 .sales-margin-table th i { display:inline-block; width:8px; height:8px; margin-inline-end:7px; border-radius:2px; }
+.sales-margin-toggle, .sales-margin-shop { display:inline-flex; align-items:center; }
+.sales-margin-toggle { min-height:26px; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.sales-margin-toggle svg { margin-inline-end:5px; color:var(--text-muted); }
+.sales-margin-toggle[aria-expanded="true"] svg { transform:rotate(90deg); }
+.sales-margin-toggle:hover { color:var(--primary); }
+.sales-margin-shop { padding-inline-start:19px; }
+.sales-margin-table .sales-margin-sources th { padding-inline-start:38px; color:var(--text-muted); }
 .sales-margin-value, .sales-margin-back { border:0; background:transparent; color:var(--primary); font:inherit; cursor:pointer; }
 .sales-margin-value { padding:4px 0 4px 5px; font-variant-numeric:tabular-nums; }
 .sales-margin-value[data-negative] { color:var(--danger); }

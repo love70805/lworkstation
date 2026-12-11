@@ -14,6 +14,7 @@ const month = {ledgerId:'L',period:'2026-08',coverage:'partial',today:'2026-09-0
 describe('source-scoped shop margins', () => {
   it('weights sales and strips dispatch from combined and ordinary sales profit', () => {
     const [all,one,two] = shopMarginOverview([month],['甲','乙']);
+    expect([all,one,two].map(row=>row.hasProcurement)).toEqual([true,true,false]);
     expect([all.all,all.main,all.procurement,one.all,one.main,one.procurement,two.all].map(salesMarginText))
       .toEqual(['3.50%','-0.53%','80.00%','17.00%','10.00%','80.00%','-10.00%']);
     expect(two.procurement).toBeNull();
@@ -28,6 +29,7 @@ describe('source-scoped shop margins', () => {
     expect(one.main).toBeNull();
     const legacy={...month,monthlySegments:[{key:'legacy-total',store:'店铺合计',revenueExact:'10'}]};
     const [total]=shopMarginOverview([legacy],[]);
+    expect(total.hasProcurement).toBe(false);
     expect(total.main.revenueExact).toBeNull();
     expect(marginPeriods([legacy],{shop:null,source:'procurement'},false)[0].status).toBe('来源待查');
   });
