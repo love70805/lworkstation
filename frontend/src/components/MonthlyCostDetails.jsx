@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronDown, ChevronRight, PackageSearch, Search } from 'lucide-react';
 import { readObservationEvidence, readWorkspaceCostObservation } from '../data/repositories/workspaceCostObservation';
 import { describeLedgerCostIdentityIssue } from '../domain/ledgerCostIdentity';
+import { salesSourceNames, salesSourceOf } from '../domain/procurementIdentity';
 import { groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
 import { productProfitHref } from '../lib/trendNavigation';
 import { Button } from './UI';
@@ -11,7 +12,7 @@ import '../styles/ledgerChecks.css';
 const pageSize = 6;
 const source = row => row.unitCostExact == null ? '待核' : row.costSource === 'erp' ? 'ERP 采购' : '人工更正';
 const amount = value => value == null ? <span className="check-pending">待核</span> : money(value);
-const rowId = r => JSON.stringify([r.store, r.platformSku, r.platformSkc, r.supplierNumber, r.attribute]);
+const rowId = r => JSON.stringify([r.store, salesSourceOf(r), r.platformSku, r.platformSkc, r.supplierNumber, r.attribute]);
 
 function unitNote(snapshot, row) {
   if (row.unitCostExact !== '0') return source(row);
@@ -31,7 +32,7 @@ function SourceDetails({snapshot, row, navigate}) {
   }, [snapshot,row,missing]);
   const evidence = result?.row === row && result.evidence;
   const link = productProfitHref({ledgerId:snapshot.ledger.id,mode:snapshot.ledger.accountingMode,
-    skc:row.platformSkc,sku:row.platformSku, stores:[row.store]});
+    skc:row.platformSkc,sku:row.platformSku, stores:[row.store], saleSource:salesSourceOf(row)});
   return <div className="cost-source-detail">
     <div><strong>{missing ? '成本待核' : source(row)}</strong>
       {row.platformSkc && <span>SKC {row.platformSkc}</span>}
@@ -85,13 +86,14 @@ function ObservationRows({scope, refresh, navigate}) {
         <thead><tr>{['平台 SKU','店铺','采用单价','销售件数','总采购成本','商品利润'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.slice(current*pageSize,(current+1)*pageSize).map(row => {
           const id = rowId(row), show = expanded === id;
+          const saleSourceName = salesSourceNames[salesSourceOf(row)];
           const toggle = () => setExpanded(show ? null : id);
           return <Fragment key={id}><tr className={show ? 'cost-check-row selected' : 'cost-check-row'} onClick={toggle}>
-            <th scope="row"><button type="button" aria-expanded={show} aria-label={row.store+' · '+row.platformSku+' 成本来源'}>
+            <th scope="row"><button type="button" aria-expanded={show} aria-label={row.store+' · '+saleSourceName+' · '+row.platformSku+' 成本来源'}>
               {show ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span>{row.platformSku}<small>{row.attribute || row.platformSkc}</small></span>
             </button></th>
-            <td>{row.store}</td>
+            <td>{row.store}<small>{saleSourceName}</small></td>
             <td>{amount(row.unitCostExact)}{row.unitCostExact != null && <small>{unitNote(snapshot,row)}</small>}</td>
             <td>{groupedAmount(row.quantityExact)}</td>
             <td>{amount(row.purchaseCostExact)}</td>

@@ -12,6 +12,7 @@ const calls=[];
 const service={
   async maintenanceRequest(request) {
     calls.push(request.action);
+    if(request.action==='export'){assert.equal(active,null);return {ok:true,snapshot:structuredClone(snapshot)};}
     if(['begin','begin-clear'].includes(request.action)){assert.equal(active,null);active='lock-'+calls.length;return {ok:true,maintenanceId:active,snapshot:structuredClone(snapshot)};}
     if(request.action==='validate'){assert.equal(request.snapshot.format,snapshot.format);return {ok:true};}
     assert.equal(request.maintenanceId,active,'all destructive steps require the held maintenance lock');
@@ -47,6 +48,13 @@ try {
   assert.ok((await fs.readdir(directory)).some(name=>name.includes('before-restore')),'rollback backups survive journal cleanup');
   const interrupted=await resumed.prepareRestore({snapshot,currentWorkspace:input});
   active=null;restored=null;
+  let journalWrites=0;
+  const cannotSaveLock=createWorkspaceSafety({...options,operations:{...fs,rename:async(source,target)=>{
+    if(path.basename(target)==='pending-inbox-restore.json'&&++journalWrites===2)throw new Error('ENOSPC replacement lock');
+    return fs.rename(source,target);
+  }}});
+  await assert.rejects(cannotSaveLock.recoverRestore({committedId:interrupted.id}),/ENOSPC replacement lock/);
+  assert.equal(active,null,'an unrecorded replacement lock cannot block the next recovery');
   let preserveFailure=true;
   const recovering=createWorkspaceSafety({...options,operations:{...fs,open:async(file,...args)=>{
     if(preserveFailure&&String(file).includes('Lworkstation-recovery-current'))throw new Error('ENOSPC recovery fixture');
@@ -58,7 +66,7 @@ try {
   preserveFailure=false;await recovering.recoverRestore({committedId:interrupted.id});
   assert.deepEqual(restored,snapshot);await recovering.finishRestore({id:interrupted.id});
   let exported;
-  const manual=createWorkspaceSafety({...options,saveBackup:async request=>{exported=JSON.parse(request.json);return {status:'saved',fileName:request.fileName,sizeBytes:Buffer.byteLength(request.json)};}});
+  const manual=createWorkspaceSafety({...options,saveBackup:async request=>{assert.equal(active,null,'saving never holds the maintenance lock');exported=JSON.parse(request.json);return {status:'saved',fileName:request.fileName,sizeBytes:Buffer.byteLength(request.json)};}});
   const manualReceipt=await manual.exportBackup(input);
   assert.equal(manualReceipt.status,'saved');assert.equal(exported.formatVersion,2);
   assert.deepEqual(exported.desktopInbox,snapshot);assert.equal(exported.manifest.desktopRecordCount,1);

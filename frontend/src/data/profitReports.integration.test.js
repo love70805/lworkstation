@@ -40,6 +40,68 @@ beforeEach(async()=>{
  await saveManualCostOverride({ledgerId:'L',store:'乙',platformSku:'SKU2',unitCost:0.0000001,reason:'微小成本'});
 });
 afterEach(async()=>{vi.restoreAllMocks();await db.delete();});
+it('imports a deduction workbook with a total in the order-number column and exports exactly the detail amount',async()=>{
+ const ledgerId='FOOTER',target={...scope,ledgerId};
+ await db.ledgers.add({id:ledgerId,workspaceId:'W',period:scope.period,warehouseRate:0,status:'draft'});
+ await db.salesRows.add({...target,store:'甲',platformSkc:'S',platformSku:'P',quantity:1,amount:100});
+ await saveManualCostOverride({ledgerId,store:'甲',platformSku:'P',unitCost:0,reason:'核实零成本'});
+ const workbook=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
+  ['序号','补扣款单号','供方货号','扣款金额'],[1,'D1','A',15.5],
+  ['','合计','',15.5],['小计 1 笔','','',15.5],['合计：本月扣款','','',15.5],['','合计：本页','',15.5],
+ ]),'甲');
+ const bytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'});
+ const [source]=await readSupplementWorkbook({name:'扣款.xlsx',arrayBuffer:async()=>bytes},'deduction');
+ const parsed=inspectSupplementSource(source,{kind:'deduction',includeAll:true,stores:['甲']});
+ const dispatch={...target,kind:'dispatch',mode:'manual',adoptedQuantityExact:'0',rows:[]};
+ await adoptMonthlySupplement(dispatch,await previewMonthlySupplement(dispatch));
+ const input={...target,kind:'deduction',mode:'files',sources:[parsed.source],rows:parsed.rows};
+ const batch=await adoptMonthlySupplement(input,await previewMonthlySupplement(input));
+ const saved=await createCurrentProfitReport({ledgerId,kind:'financial'});
+ const download=await readProfitReportDownload(saved.id);
+ expect({rows:batch.rowCount,deducted:batch.signedAmountExact,exported:saved.totalsExact.deductionExact,
+  profit:saved.totalsExact.profitExact,frozenRows:download.deductionRows.length}).toEqual({
+  rows:1,deducted:'15.5',exported:'15.5',profit:'84.5',frozenRows:1});
+ const exported=XLSX.read(base64ToBytes(download.report.fileBase64),{type:'array'});
+ const detail=XLSX.utils.sheet_to_json(exported.Sheets['扣款'],{header:1});
+ expect(detail.filter(row=>row[0]==='D1').map(row=>row[3])).toEqual([15.5]);
+});
+it('reads 5000 sales once across supplement preview and adoption and rechecks equal-count workspace edits',async()=>{
+ const storage=new Map();
+ vi.stubGlobal('localStorage',{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value))});
+ await db.salesRows.bulkAdd(Array.from({length:4998},()=>({...scope,store:'甲',platformSku:'SKU1'})));
+ const input={...scope,kind:'deduction',mode:'manual',rows:[{kind:'deduction',manual:true,store:'甲',signedAmountExact:'15.5'}]};
+ let sales=0,approvals=0;
+ const onSale=row=>{sales++;return row;},onApproval=row=>{approvals++;return row;};
+ db.salesRows.hook('reading',onSale);
+ db.costApprovals.hook('reading',onApproval);
+ try {
+  const preview=await previewMonthlySupplement(input);
+  const previewReads={sales,approvals};
+  await adoptMonthlySupplement(input,preview);
+  expect({previewReads,totalReads:{sales,approvals}}).toEqual({previewReads:{sales:5000,approvals:0},totalReads:{sales:5000,approvals:0}});
+  const state=await readMonthlyReportState('L',{includeReports:false});
+  state.stores.push('外店');
+  await expect(previewMonthlySupplement({...input,rows:[{...input.rows[0],store:'外店'}]})).rejects.toThrow('不在账本');
+  const key=await db.salesRows.where('store').equals('乙').primaryKeys();
+  await db.salesRows.update(key[0],{workspaceId:'FOREIGN'});
+  await expect(adoptMonthlySupplement(input,preview)).rejects.toThrow('跨工作区');
+ } finally {
+  db.salesRows.hook('reading').unsubscribe(onSale);
+  db.costApprovals.hook('reading').unsubscribe(onApproval);
+  vi.unstubAllGlobals();
+ }
+});
+it('commits a single winning supplement when two different adopted candidates share a preview version',async()=>{
+ const inputs=['1','2'].map(signedAmountExact=>({...scope,kind:'deduction',mode:'manual',
+  rows:[{kind:'deduction',manual:true,store:'甲',signedAmountExact}]}));
+ const previews=await Promise.all(inputs.map(previewMonthlySupplement));
+ const results=await Promise.allSettled(inputs.map((input,index)=>adoptMonthlySupplement(input,previews[index])));
+ expect(results.filter(result=>result.status==='fulfilled')).toHaveLength(1);
+ expect(results.find(result=>result.status==='rejected').reason.message).toContain('已有新的采用版本');
+ expect(await db.monthlySupplementBatches.count()).toBe(1);
+ expect(await db.monthlySupplementRows.count()).toBe(1);
+});
 it('isolates two settlement months for the same shop and SKU across overview, exports, edits and archived originals',async()=>{
   const specs = [
     {id:'T10',period:'2026-10',rate:0.5,unit:5,main:[2,40],procurement:[1,15],dispatch:'2',deduction:'2'},

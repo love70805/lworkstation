@@ -1,3 +1,5 @@
+import { withWorkspaceReset } from './workspaceBackgroundTasks';
+
 export function serializeWorkspaceBackup(payload) {
   let json;
   try { json = JSON.stringify(payload); }
@@ -11,7 +13,7 @@ export function serializeWorkspaceBackup(payload) {
   };
 }
 
-export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-backup" } = {}) {
+export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-backup", onCaptured } = {}) {
   const { json, sizeBytes } = serializeWorkspaceBackup(payload);
   const generatedAt = new Date(payload.generatedAt ?? Date.now());
   const date = [
@@ -24,7 +26,7 @@ export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-back
   if (runtime?.desktop) {
     if (!runtime.saveBackup) return { status: 'failed', error: '当前桌面尚不支持保存确认，请更新并重启后重试。' };
     try {
-      const receipt = await runtime.saveBackup({ fileName, json });
+      const receipt = await runtime.saveBackup({ fileName, json }, onCaptured);
       if (!['saved', 'canceled', 'failed'].includes(receipt?.status)) return { status: 'failed', error: '未取得有效的文件保存结果。' };
       return receipt;
     } catch (error) { return { status: 'failed', error: error.message || '备份保存失败。' }; }
@@ -39,6 +41,21 @@ export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-back
   anchor.remove();
   URL.revokeObjectURL(url);
   return { status: 'requested', fileName, sizeBytes };
+}
+
+export async function createAndDownloadWorkspaceBackup(createPayload, options) {
+  let download;
+  const payload = await withWorkspaceReset(async () => {
+    const workspace = await createPayload();
+    let onCaptured;
+    const captured = new Promise(resolve => { onCaptured = resolve; });
+    download = downloadWorkspaceBackup(workspace, { ...options, onCaptured });
+    // Desktop releases both snapshots before opening the save dialog. An
+    // early failure, browser download or older bridge settles via the receipt.
+    await Promise.race([captured, download]);
+    return workspace;
+  });
+  return { payload, download: await download };
 }
 
 export function requireSavedWorkspaceBackup(receipt) {

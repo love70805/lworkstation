@@ -49,5 +49,19 @@ try {
   const replaced=await storage.read();assert.equal(replaced[0].envelope.external,true);
   const replacement=cloneInboxMetadata(replaced);replacement[0].status='acknowledged';await storage.write(replacement);
   assert.deepEqual(await storage.exportRecords(),replacement,'external replacement cannot use old evidence references');
+  const newer=[{kind:'batch',status:'pending',envelope:{from:'second writer'}}];
+  const other=createInboxStorage(file);
+  await other.write(newer);
+  const otherWorker=worker;
+  await assert.rejects(storage.write(replacement),{code:'ERP_INBOX_SPOOL_CHANGED'});
+  assert.deepEqual(await storage.exportRecords(),newer,'failed writes cannot poison backup or replace the current disk state with cached records');
+  const previous=storage.exportRecords();
+  const latest=cloneInboxMetadata(await storage.read());
+  latest[0].status='acknowledged';
+  const saving=storage.write(latest),next=storage.exportRecords();
+  assert.deepEqual(await previous,newer);
+  await saving;
+  assert.deepEqual(await next,latest,'a snapshot taken after a queued retry includes the durable write');
+  await otherWorker.terminate();
   console.log('ERP persistent storage worker: metadata-only transfer, immutable/new evidence, no-op, worker recovery and external replacement passed');
 }finally{Worker.prototype.postMessage=original;await worker?.terminate();await fs.rm(directory,{recursive:true,force:true});}

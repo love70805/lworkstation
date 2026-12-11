@@ -4,8 +4,10 @@ import Dexie from 'dexie';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { db, CLIENT_DATABASE_NAME, CLIENT_DATABASE_BACKUP_SCHEMAS, BACKUP_MIGRATION_DATABASE_PREFIX, createBackupSeedDatabase } from './db/clientDatabase';
 import { prepareWorkspaceBackupForRestore } from './backupMigration';
-import { restoreWorkspaceBackupPayload } from './repositories/workspaceRepository';
+import { inspectWorkspaceBackupPayload, restoreWorkspaceBackupPayload } from './repositories/workspaceRepository';
+import { createWorkspaceBackupManifest } from '../domain/workspaceBackup';
 import { getLedgerSnapshot, listLedgerSummaries } from './repositories/profitRepository';
+import { setActiveMemberContext } from './repositories/selectionRepository';
 import { setWorkspaceRecoveryError } from '../lib/workspaceBackgroundTasks';
 
 const workspaceId = 'workspace-default';
@@ -72,6 +74,51 @@ it('rejects orphaned legacy sales before rollback backup or live replacement', a
   expect(beforeRestore).not.toHaveBeenCalled();
   expect(await db.captures.get('CURRENT')).toBeTruthy();
   expect(await temporaryNames()).toEqual([]);
+});
+
+function currentSalesBackup() {
+  const payload = legacyPayload(db.verno, {
+    workspaces: [{ id: workspaceId }],
+    ledgers: [{ id: 'L1', workspaceId, period: '2026-08' }, { id: 'L2', workspaceId, period: '2026-09' }],
+    importBatches: [{ id: 'B1', ledgerId: 'L1', workspaceId }],
+    salesRows: [{ id: 1, ledgerId: 'L1', batchId: 'B1', workspaceId, store: '甲', platformSku: 'SKU1', quantity: 2, amount: 16.5 },
+      { id: 2, ledgerId: 'L2', store: '乙', platformSku: 'SKU2', quantity: 1, amount: 3 }],
+  });
+  payload.formatVersion = 2;
+  payload.manifest = createWorkspaceBackupManifest(payload);
+  return payload;
+}
+
+it.each([
+  ['missing ledger', 'salesRows', { ledgerId: 'unknown' }],
+  ['missing batch', 'salesRows', { batchId: 'unknown' }],
+  ['batch from another ledger', 'importBatches', { ledgerId: 'L2' }],
+  ['row from another workspace', 'salesRows', { workspaceId: 'other' }],
+  ['batch from another workspace', 'importBatches', { workspaceId: 'other' }],
+  ['missing owning workspace', 'ledgers', { workspaceId: undefined }, 1],
+  ['blank owning workspace', 'ledgers', { workspaceId: '   ' }, 1],
+  ['non-text owning workspace', 'ledgers', { workspaceId: 42 }, 1],
+])('rejects a current backup with %s before replacing live data', async (_case, table, change, index = 0) => {
+  const payload = currentSalesBackup();
+  Object.assign(payload.tables[table][index], change);
+  const beforeRestore = vi.fn();
+  await expect(restoreWorkspaceBackupPayload(payload, 'audit', { beforeRestore })).rejects.toThrow('缺少有效账本或导入归属');
+  expect(beforeRestore).not.toHaveBeenCalled();
+  expect(await db.captures.get('CURRENT')).toBeTruthy();
+  expect(await db.salesRows.count()).toBe(0);
+  expect(() => inspectWorkspaceBackupPayload(payload)).toThrow('缺少有效账本或导入归属');
+});
+
+it('restores current backups with both explicit and historical ledger-only sales provenance', async () => {
+  const payload = currentSalesBackup();
+  // Custom workspaces can own ledgers before a separate workspace record is created.
+  payload.tables.ledgers[1].workspaceId = 'custom-shop';
+  await restoreWorkspaceBackupPayload(payload);
+  expect(await db.salesRows.toArray()).toEqual(payload.tables.salesRows);
+  expect(await db.captures.get('CURRENT')).toBeUndefined();
+  await setActiveMemberContext({ workspaceId: 'custom-shop' });
+  expect((await listLedgerSummaries()).map(ledger => ledger.id)).toEqual(['L2']);
+  expect((await getLedgerSnapshot('L2')).rows).toMatchObject([{ id: 2, workspaceId: 'custom-shop', amount: 3 }]);
 });
 
 it('cleans a failed content upgrade and preserves current data and cache clocks', async () => {

@@ -1,5 +1,5 @@
 const { isAllowedWorkspaceUrl } = require('./workspace-navigation.cjs');
-const { createBackupSaver,validateBackupRequest } = require('./workspace-backup.cjs');
+const { checkBackupFile,createBackupSaver,validateBackupRequest } = require('./workspace-backup.cjs');
 const { createWorkspaceSafety } = require('./workspace-safety.cjs');
 
 function isTrustedWorkspaceSender(event, contents, devUrl) {
@@ -18,13 +18,13 @@ function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecy
   });
   let safetyEvent;
   const safety=backupDirectory&&getInboxService?createWorkspaceSafety({directory:backupDirectory,getInboxService,operations,isTrusted:()=>trusted(safetyEvent||{}),saveBackup:input=>save(input)}):null;
-  async function runSafety(event,method,input) {
+  async function runSafety(event,method,...args) {
     if(!trusted(event))return {ok:false,status:'failed',error:'无效的工作站请求。'};
     if(safetyEvent)return {ok:false,status:'failed',error:'已有本机备份或恢复正在进行。'};
     safetyEvent=event;
     try {
       if(!safety)throw new Error('完整备份接口尚未就绪，请升级并重启工作站。');
-      const result=await safety[method](input);
+      const result=await safety[method](...args);
       if(!trusted(event))throw Object.assign(new Error('工作站已离开当前页面，请重新打开并检查操作结果。'),{clearStarted:method==='clear'});
       return result;
     }catch(e){return {ok:false,status:'failed',error:e.message,clearStarted:e.clearStarted===true};}
@@ -41,17 +41,24 @@ function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecy
   }
   const save = createBackupSaver({
     defaultDirectory: manualBackupDirectory, productName,
+    // The IPC handler validates incoming JSON. Recheck the size and filename
+    // after appending the desktop snapshot without reparsing the entire file.
+    validateRequest: checkBackupFile,
     showSaveDialog: options => dialog.showSaveDialog(getWindow(), options),
     isTrusted: () => trusted(activeEvent || {}), operations,
   });
-  ipcMain.handle('workspace:save-backup', async (event, input) => {
+  ipcMain.handle('workspace:save-backup', async (event, input, captureId) => {
     if (!trusted(event)) return { status: 'failed', error: '无效的工作站请求。' };
     // A single sender can have only one active native save dialog.
     if (activeEvent) return { status: 'failed', error: '已有备份正在保存，请完成后再试。' };
     activeEvent = event;
     try {
-      const payload=JSON.parse(validateBackupRequest(input).json);
-      return payload.format==='shopeers-local-backup'?await runSafety(event,'exportBackup',input):await save(input);
+      const {payload}=validateBackupRequest(input);
+      if(payload.format!=='shopeers-local-backup')return await save(input);
+      const onCaptured=Number.isSafeInteger(captureId)?()=>{
+        if(trusted(event))event.senderFrame.send('workspace:backup-captured',captureId);
+      }:undefined;
+      return await runSafety(event,'exportBackup',input,payload,onCaptured);
     }catch(error){return {status:'failed',error:error.message};}
     finally { activeEvent = null; }
   });

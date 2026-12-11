@@ -28,8 +28,7 @@ import { createSyncProvider } from "../data/syncProvider";
 import { runtimeConfig } from "../config/runtimeConfig";
 import { validateCloudSeedPayload } from "../domain/cloudSeed";
 import { replaySyncRecoveryPayload, validateSyncRecoveryPayload } from "../domain/syncRecovery";
-import { backupSaveMessage, downloadWorkspaceBackup, requireSavedWorkspaceBackup } from "../lib/workspaceBackupDownload";
-import { withWorkspaceReset } from '../lib/workspaceBackgroundTasks';
+import { backupSaveMessage, createAndDownloadWorkspaceBackup, downloadWorkspaceBackup, requireSavedWorkspaceBackup } from "../lib/workspaceBackupDownload";
 
 const ROLLBACK_BEFORE_RESTORE_KEY = "shopeers-rollback-before-restore";
 
@@ -168,10 +167,7 @@ export function WorkspaceBackupTools({ check }) {
     let savedBackup = null;
     setExporting(true);
     try {
-      const {payload,download} = await withWorkspaceReset(async()=>{
-        const payload=await createWorkspaceBackupPayload();
-        return {payload,download:await downloadWorkspaceBackup(payload,{prefix})};
-      });
+      const {payload,download} = await createAndDownloadWorkspaceBackup(createWorkspaceBackupPayload, {prefix});
       const notice = backupSaveMessage(download);
       if (notice) { notify(notice, 'info'); return null; }
       savedBackup = download;

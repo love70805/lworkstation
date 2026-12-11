@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.5.9",
+  "version": "2.5.10",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/shop-deduction-display-2-5-9",
+  "integrationBranch": "codex/ledger-backup-fixes-2-5-10",
   "requiredCommits": [
     {
-      "module": "release-2.5.8",
-      "commit": "e87b557b127d9c48cf6359d037632dd515bbe680"
+      "module": "release-2.5.9",
+      "commit": "af5b78af0d33490285b09f65b135637a24e7fb3b"
     }
   ]
 }

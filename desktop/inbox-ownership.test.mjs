@@ -205,7 +205,9 @@ try {
       assert.equal(requests[0].credential, false); assert.equal(requests[0].resetCredential, false);
     }
     await fs.writeFile(modeFile, 'close'); await fs.writeFile(requestLog, '');
-    await assert.rejects(identityChecks.maintenanceRequest({ action: 'begin' }), error => error.status === 503);
+    for(const action of ['begin','hold','end']) {
+      await assert.rejects(identityChecks.maintenanceRequest({action,maintenanceId:'fixture'}),error=>error.status===503);
+    }
     assert.ok((await fs.readFile(requestLog, 'utf8')).trim().split('\n').map(JSON.parse).every(request => !request.credential && !request.resetCredential));
   } finally { await identityChecks.stop({ wait: true }); await fs.rm(modeFile, { force: true }); }
   for (const shutdown of ['stop', 'exit']) {

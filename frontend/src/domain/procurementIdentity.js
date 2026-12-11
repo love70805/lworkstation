@@ -4,7 +4,8 @@ export const PROCUREMENT = 'store_procurement';
 export const isProcurement = row => row?.sourceKind === PROCUREMENT;
 
 export const salesSourceNames = { all: "综合", main: "主店", procurement: "代采" };
-export const matchesSalesSource = (row, source) => !source || source === "all" || (isProcurement(row) ? "procurement" : "main") === source;
+export const salesSourceOf = row => isProcurement(row) ? "procurement" : "main";
+export const matchesSalesSource = (row, source) => !source || source === "all" || salesSourceOf(row) === source;
 
 // A settlement bill may have multiple transactions for one SKU. A regular
 // sales import groups by product, a procurement import updates transactions.

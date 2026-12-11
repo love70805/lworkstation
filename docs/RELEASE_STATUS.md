@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.10 稳定版
+
+台账导入会标出漏填单价的销售行，整表扣款跳过合计行。首页成本明细按销售来源展开，恢复备份前校验账本归属，手动保存备份期间支持继续采集。[2.5.10 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.10)
+
 ## 2.5.9 稳定版
 
 首页可按店铺展开主店与代采利润率。工作台和新导出报告中的扣款、扣后利润显示两位小数，单元格保留原值。[2.5.9 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.9)

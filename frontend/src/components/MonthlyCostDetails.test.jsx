@@ -68,3 +68,25 @@ it('shows loading and a retryable error without blocking overview rendering', as
   await act(async () => host.querySelector('[role=alert] button').click());
   await waitFor('.cost-check-row');
 });
+
+it('opens only the chosen sales source when a shop sells the same SKU directly and through procurement', async () => {
+  const navigate = vi.fn();
+  const main = {...product, unitCostExact:null};
+  readWorkspaceCostObservation.mockResolvedValue({ledger, rows:[main, {...main, sourceKind:'store_procurement'}]});
+  await act(async () => root.render(<MonthlyCostDetails scope={scope} refresh={0} navigate={navigate} />));
+  await open(true);
+  await waitFor('.cost-check-row');
+  const buttons = host.querySelectorAll('.cost-check-row button');
+  for (const [index, label, source] of [[0, '主店', 'main'], [1, '代采', 'procurement']]) {
+    expect(buttons[index].closest('tr').textContent).toContain(label);
+    await act(async () => buttons[index].click());
+    expect(buttons[index].getAttribute('aria-expanded')).toBe('true');
+    expect(buttons[1-index].getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelectorAll('.cost-source-detail')).toHaveLength(1);
+    await act(async () => host.querySelector('.cost-source-detail button').click());
+    const query = new URL(navigate.mock.lastCall[0], 'http://localhost').searchParams;
+    expect(query.get('saleSource')).toBe(source);
+    expect(query.get('store')).toBe(main.store);
+    expect(query.get('focusSku')).toBe(main.platformSku);
+  }
+});

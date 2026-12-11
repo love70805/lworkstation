@@ -50,7 +50,8 @@ try {
   let dialogCalls = 0;
   let closeBehavior = 'tray';
   let resetCalls = 0, resetFailure = false;
-  const contents = { isDestroyed: () => false, mainFrame: { url: 'shopeers://workstation/data-security' } };
+  const captureEvents=[];
+  const contents = { isDestroyed: () => false, mainFrame: { url: 'shopeers://workstation/data-security', send:(channel,id)=>captureEvents.push([channel,id]) } };
   registerWorkspaceSystemIpc({
     diagnostics:{snapshot:()=>({events:[]})},
     ipcMain: { handle: (name, callback) => handlers.set(name, callback) },
@@ -82,7 +83,24 @@ try {
   assert.equal(resetCalls, 0, 'remote origins and child frames cannot clear business data');
   contents.mainFrame.url = 'shopeers://workstation/diagnostics';
   assert.deepEqual(handlers.get('workspace:read-runtime-diagnostics')(event), {ok:true,report:{events:[]}});
-  assert.equal((await handlers.get('workspace:save-backup')(event, input)).status, 'canceled');
+  const originalParse=JSON.parse;
+  let backupParses=0;
+  JSON.parse=function(value,...args) {
+    if(typeof value==='string'&&value.includes('shopeers-local-backup'))backupParses++;
+    return originalParse(value,...args);
+  };
+  try { assert.equal((await handlers.get('workspace:save-backup')(event,input,7)).status,'canceled'); }
+  finally { JSON.parse=originalParse; }
+  assert.equal(backupParses,1,'the manual backup IPC validates and parses the incoming workspace only once');
+  assert.deepEqual(captureEvents,[['workspace:backup-captured',7]]);
+  for(const bad of [{...input,json:'{}',payload:{format:'shopeers-local-backup'}},{...input,fileName:'../invalid.json'}]){
+    assert.equal((await handlers.get('workspace:save-backup')(event,bad,8)).status,'failed');
+  }
+  assert.equal(dialogCalls,1);
+  assert.equal(captureEvents.length,1,'invalid requests cannot release snapshot protection');
+  const cloud={...input,json:JSON.stringify({format:'shopeers-cloud-seed',formatVersion:1,tables:{}})};
+  assert.equal((await handlers.get('workspace:save-backup')(event,cloud,9)).status,'canceled');
+  assert.equal(captureEvents.length,1,'a cloud seed never captures the desktop inbox');
   assert.equal(handlers.get('workspace:get-close-behavior')(event).closeBehavior, 'tray');
   assert.equal(handlers.get('workspace:set-close-behavior')(event, 'quit').closeBehavior, 'quit');
   assert.equal(handlers.get('workspace:set-close-behavior')(event, 'invalid').ok, false);

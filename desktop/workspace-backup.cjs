@@ -2,20 +2,25 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-function validateBackupRequest(input) {
+function checkBackupFile(input) {
   if (!input || typeof input.json !== 'string' || typeof input.fileName !== 'string'
     || !/^[\p{L}\p{N}_. -]+\.json$/u.test(input.fileName) || input.fileName.length > 160
     || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(input.fileName)) throw Error('备份保存请求无效。');
   const sizeBytes = Buffer.byteLength(input.json, 'utf8');
   if (sizeBytes > 512 * 1024 * 1024) throw Error('备份超过单文件保存上限（512 MB）。');
+  return { fileName: input.fileName, json: input.json, sizeBytes };
+}
+
+function validateBackupRequest(input) {
+  const file = checkBackupFile(input);
   const payload = JSON.parse(input.json);
   if (!['shopeers-local-backup', 'shopeers-cloud-seed'].includes(payload?.format)
     || !(payload.formatVersion===1||payload.format==='shopeers-local-backup'&&payload.formatVersion===2) || !payload.tables || typeof payload.tables !== 'object'
     || Array.isArray(payload.tables)) throw Error('只能保存 Lworkstation JSON 备份或种子包。');
-  return { fileName: input.fileName, json: input.json, sizeBytes };
+  return { ...file, payload };
 }
 
-function createBackupSaver({ showSaveDialog, operations = fs, isTrusted = () => true, defaultDirectory, productName = 'Lworkstation' }) {
+function createBackupSaver({ showSaveDialog, operations = fs, isTrusted = () => true, defaultDirectory, productName = 'Lworkstation', validateRequest = validateBackupRequest }) {
   let saving = false;
   return async function saveBackup(input) {
     if (saving) return { status: 'failed', error: '已有备份正在保存，请完成后再试。' };
@@ -24,7 +29,7 @@ function createBackupSaver({ showSaveDialog, operations = fs, isTrusted = () => 
     let stagingPath;
     let handle;
     try {
-      const backup = validateBackupRequest(input);
+      const backup = validateRequest(input);
       if (defaultDirectory) await operations.mkdir(defaultDirectory, { recursive: true });
       const selected = await showSaveDialog({
         title: '保存 ' + productName + ' 备份',
@@ -57,4 +62,4 @@ function createBackupSaver({ showSaveDialog, operations = fs, isTrusted = () => 
   };
 }
 
-module.exports = { createBackupSaver, validateBackupRequest };
+module.exports = { checkBackupFile, createBackupSaver, validateBackupRequest };

@@ -15,8 +15,7 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
     try {for(;;){const {bytesRead}=await handle.read(buffer,0,buffer.length,null);if(!bytesRead)break;hash.update(buffer.subarray(0,bytesRead));}}finally{await handle.close();}
     return hash.digest('hex');
   }
-  function combinedBackup(input,snapshot) {
-    const workspace=JSON.parse(validateBackupRequest(input).json);
+  function combinedBackup(input,snapshot,workspace=validateBackupRequest(input).payload) {
     workspace.formatVersion=2;
     workspace.desktopInbox=snapshot;
     workspace.manifest={...workspace.manifest,desktopInboxIncluded:true,desktopRecordCount:snapshot.recordCount,desktopLeaseCount:snapshot.leaseCount};
@@ -82,14 +81,14 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
     busy=true;try{return await run();}finally{busy=false;}
   }
   async function end(maintenanceId) {if(maintenanceId)await maintain({action:'end',maintenanceId});}
-  async function exportBackup(input) {
+  async function exportBackup(input,validatedWorkspace,onCaptured) {
     return locked(async()=>{
-      const workspace=JSON.parse(validateBackupRequest(input).json);
+      const workspace=validatedWorkspace??validateBackupRequest(input).payload;
       if(workspace.format!=='shopeers-local-backup'||typeof saveManualBackup!=='function')throw new Error('完整本机导出接口尚未就绪。');
       if(await readJournal())throw new Error('上次恢复尚未完成，请先重试恢复检查。');
-      const session=await maintain({action:'begin'});
-      try {return await saveManualBackup(combinedBackup(input,session.snapshot));}
-      finally{await end(session.maintenanceId);}
+      const {snapshot}=await maintain({action:'export'});
+      onCaptured?.();
+      return saveManualBackup(combinedBackup(input,snapshot,workspace));
     });
   }
   async function clear({confirmation}={}) {
@@ -138,7 +137,10 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
           // failed save must remain mandatory on every retry, even when hold()
           // succeeds against the replacement service process.
           journal.backupRequired=true;await writeJournal(journal);
-          const session=await maintain({action:'begin'});journal.maintenanceId=session.maintenanceId;await writeJournal(journal);
+          const session=await maintain({action:'begin'});
+          journal.maintenanceId=session.maintenanceId;
+          try {await writeJournal(journal);}
+          catch(error){await end(session.maintenanceId);throw error;}
         }
         if(journal.backupRequired) {
           const current=await maintain({action:'snapshot',maintenanceId:journal.maintenanceId});
