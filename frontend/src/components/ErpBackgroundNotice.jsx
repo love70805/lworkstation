@@ -7,11 +7,11 @@ import { profitWorkspaceHref } from '../lib/workspaceNavigation';
 import { requestErpInboxRefresh } from '../lib/erpInboxEvents';
 
 export function revealErpCollectionProgress() {
-  const panel = document.getElementById('erp-collection-progress') ?? document.getElementById('erp-cost-history');
+  const panel = document.getElementById('erp-collection-progress') ?? document.getElementById('erp-cost-history') ?? document.getElementById('erp-cost-history-toggle');
   const record = panel?.closest('details');
   if (record) record.open = true;
   panel?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  (panel?.matches('details') ? panel.querySelector('summary') : panel)?.focus({ preventScroll: true });
+  panel?.focus({ preventScroll: true });
 }
 
 export function ErpBackgroundNoticeContent({ tasks = [], error = '', receiptError = '' }) {

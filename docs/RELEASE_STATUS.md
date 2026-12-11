@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.8 稳定版
+
+利润页可以显示或隐藏整份成本采集记录，切换店铺时保持本账本的完整列表。本机会记住显示选择。[2.5.8 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.8)
+
 ## 2.5.7 稳定版
 
 首页可分别查看主店和代采的商品利润率，并追溯到同一来源的商品明细。利润核算的已完成采集按原任务范围保存在历史列表中。[2.5.7 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.7)
