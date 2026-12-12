@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/profit-panel-home-card-2-6-2",
+  "integrationBranch": "codex/profit-quick-actions-2-6-3",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.6.1",
-      "commit": "4b6dd5dda4036fb2fc9e2f3724bcc6d71ae96c99"
+      "module": "main-after-release-2.6.2",
+      "commit": "58d582a5c0b495c551d4a56c290d255c268fa50f"
     }
   ]
 }

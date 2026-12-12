@@ -40,6 +40,7 @@ const ProfitWorkspacePage = lazy(() => import("./pages/ProfitWorkspacePage"));
 const ProductEditor = lazy(() => import("./pages/ProductEditor"));
 const ProductLibrary = lazy(() => import("./pages/ProductLibrary"));
 
+const TrendAnalysis = lazy(() => import("./pages/TrendAnalysis"));
 const WorkspacePortal = lazy(() => import("./pages/WorkspacePortal"));
 
 function RouteLoader() {
@@ -349,6 +350,7 @@ function AppContent() {
                 <Routes>
                   <Route path="/" element={<Navigate to="/workspace" replace />} />
                   <Route path="/workspace" element={<WorkspacePortal onInitialTrend={loadingTrend ? finishOpening : undefined} />} />
+                  <Route path="/trends" element={<TrendAnalysis />} />
                   <Route path="/products" element={<ProductLibrary />} />
                   <Route path="/capture" element={<CaptureQueue />} />
                   <Route path="/products/edit" element={<ProductEditor />} />

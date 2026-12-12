@@ -4,7 +4,7 @@ export { hasFinishedCostAttemptWithIssues };
 export { holdsErpCostRequest } from '../../../integrations/contracts/erp-cost-attempt.mjs';
 
 export function hasPendingErpCatalog(task) {
-  return (task?.batches ?? []).some(batch => batch.deliveryId && batch.catalogStatus !== 'completed');
+  return (task?.batches ?? []).some(batch => (task.catalogOnly || batch.deliveryId) && batch.catalogStatus !== 'completed');
 }
 
 const scopeKey = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
@@ -79,7 +79,7 @@ export function erpCostCollectionTiming(task) {
 
 export function isActiveErpCollection(task) {
   if (!task || ['stopped', 'invalidated'].includes(task.status)) return false;
-  if (task.runMode === 'catalog' && task.batches?.length && task.batches.every(batch => batch.deliveryId && batch.catalogStatus === 'completed')) return false;
+  if (task.runMode === 'catalog' && task.batches?.length && task.batches.every(batch => (task.catalogOnly || batch.deliveryId) && batch.catalogStatus === 'completed')) return false;
   if (task.status === 'completed') return task.runMode === 'catalog' && hasPendingErpCatalog(task);
   if (task.catalogMode === 'on_demand' && task.runMode !== 'catalog'
     && (erpCostCollectionTiming(task).completed || hasFinishedCostAttemptWithIssues(task))) return false;
@@ -120,20 +120,20 @@ export function erpCollectionPresentation(task) {
   const preparingCatalog = !inactive && (task.runMode === 'catalog' && task.runnerId
     || task.catalogMode === 'after_costs' && task.runnerId && task.phase === 'catalog_ready'
     || task.executionProtocol !== 2 && task.status === 'running' && task.phase === 'catalog')
-    && batches.some(batch => batch.deliveryId && !batch.catalogStatus);
+    && batches.some(batch => (task.catalogOnly || batch.deliveryId) && !batch.catalogStatus);
   const awaitingAdoption = !inactive && task?.catalogMode === 'after_costs' && Boolean(task.runnerId) && task.phase === 'cost_adoption';
   const running = catalogRunning || costRunning || delivering || preparingCatalog || awaitingAdoption || task?.status === 'pausing';
   const terminal = !task || ['stopped', 'completed', 'invalidated'].includes(task.status);
   const costIssues = batches.some(batch => ['failed', 'incomplete'].includes(batch.status));
   const finishedWithIssues = hasFinishedCostAttemptWithIssues(task);
-  const catalogOnly = costDelivered && !costIssues && catalogPending;
+  const catalogOnly = Boolean(task?.catalogOnly) || costDelivered && !costIssues && catalogPending;
   const neverStarted = batches.every(batch => batch.status === 'pending' && !batch.deliveryId && !batch.catalogStatus);
   const pendingCost = batches.some(batch => ['pending', 'running', 'collected'].includes(batch.status));
   const queued = task?.executionProtocol === 2 && task.status === 'ready' && !costOnlyDelivered;
   const claimed = task?.executionProtocol === 2 && Boolean(task.runnerId) && !inactive && !costOnlyDelivered;
   const canResume = !running && !terminal && !queued && !claimed && (task.recoveryRequired
     || ['ready', 'paused', 'interrupted', 'expired'].includes(task.status)
-    || ['partial', 'failed'].includes(task.status) && (pendingCost || catalogPending && task.catalogMode !== 'on_demand')
+    || ['partial', 'failed'].includes(task.status) && (pendingCost || catalogPending && (task.catalogOnly || task.catalogMode !== 'on_demand'))
     || task.status === 'cost_complete' && catalogPending);
   let state = 'waiting', title = '等待开始或继续原任务';
   let description = '点击继续原任务后，已登录的 ERP 采购管理页会接续读取；两端显示同一个任务，无需再次点击。';
@@ -185,10 +185,10 @@ export function erpCollectionPresentation(task) {
     description = task.costFlow === 'task'
       ? '优先读取整项任务的采购表，缺项与异常按需补查。可以继续使用工作台；完整证据核验后自动采用。'
       : '可以继续使用工作台，无需重复启动。已送达结果通过证据校验后自动采用，异常项单独核对。';
-  } else if (task?.runMode === 'catalog' && costDelivered && !catalogPending) {
+  } else if (task?.runMode === 'catalog' && (costDelivered || task.catalogOnly) && !catalogPending) {
     state = 'completed'; title = '商品档案检查已结束'; tone = 'success';
     description = '本次范围的 ERP 档案均已取回。';
-  } else if (catalogAttempt && costDelivered && catalogPending) {
+  } else if (catalogAttempt && (costDelivered || task?.catalogOnly) && catalogPending) {
     state = 'attention'; title = '商品档案仍有缺项，待继续补齐'; tone = 'warning';
     description = '继续获取会重试尚未完成的批次。可展开采集详情查看涉及的 SKC 和原因。';
   } else if ((costDelivered && !catalogPending && !costIssues) || task?.status === 'completed') {

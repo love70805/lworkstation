@@ -28,9 +28,8 @@
 .ledger-row-actions .button { padding: 4px; min-height: 30px; }
 .ledger-row-actions .ledger-card-head-actions { margin-left: auto; padding-left: 10px; border-left: 1px solid var(--border); }
 .ledger-filter-count { margin-left: auto; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-.ledger-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 262px), 1fr)); gap: var(--space-3); }
-.ledger-card-grid:has(> :only-child) { grid-template-columns: minmax(0, 400px); }
-.ledger-card { display: flex; flex-direction: column; overflow: clip; }
+.ledger-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 272px), 1fr)); gap: var(--space-3); }
+.ledger-card { display: flex; flex-direction: column; width: 100%; max-width: 400px; overflow: clip; }
 .ledger-card.locked { opacity: 0.72; }
 .ledger-card-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .ledger-card-head > div { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }

@@ -3,6 +3,7 @@ import { salesSegments, salesGroupedSegments, salesStoreColor, salesStoreKey, co
 import SalesChartTooltip, { useChartHover } from './SalesChartTooltip';
 import Decimal from 'decimal.js';
 import { amountText, groupedAmount, groupedCurrency } from '../domain/profitAmounts';
+import { trendAmount } from '../domain/salesDateComparison';
 import { X } from 'lucide-react';
 import TrendChartWindow, { useTrendWindow } from './TrendChartWindow';
 const value = input => input == null ? '待查' : new Decimal(input).toFixed();
@@ -123,7 +124,7 @@ function MonthSummary({ month }) {
   </div>;
 }
 
-export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, chartWindow, onWindowChange, showRangeShortcuts }) {
+export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin, pinnedDate, comparison, detailOpen, chartWindow, onWindowChange, showRangeShortcuts }) {
   const root = useRef(null);
   const id = useId();
   const { anchor, entryRatio, events } = useChartHover();
@@ -161,7 +162,7 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
   const unit = metric === 'quantityExact' ? '件' : '元';
   const ticks = useMemo(()=>axisTicks(scale,metric),[scale,metric]);
   function handleChartKey(event) {
-    if (event.key === 'Escape' && pinnedSummary) onPin(null);
+    if (event.key === 'Escape' && pinnedSummary) onPin?.(null);
     const bar = event.target.closest('[data-date]');
     if (!bar || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
@@ -187,7 +188,7 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
           return <button key={day.date} type="button" data-date={day.date} data-trend-index={first + index}
             tabIndex={dense && (pinned ?? days[0]) !== day ? -1 : 0}
             className={'sales-daily-bar' + (day.status === 'known_zero' ? ' is-empty' : '') + (active === day ? ' is-selected' : '') + (boundary ? ' is-month-start' : '')}
-            aria-pressed={pinned === day} aria-label={day.label} aria-describedby={pinned === day ? id : undefined}
+            aria-pressed={pinned === day} aria-label={day.label} aria-describedby={!detailOpen && pinned === day ? id : undefined}
             onClick={() => onPin && pinned !== day ? onPin(day.date) : onSelect?.(day.date)} {...events}>
             <DayStack day={day} metric={metric} zero={scale.zero} />
             {!dense && <small className={major ? 'sales-date-major' : ''}>{day.date.slice(8)}</small>}
@@ -197,14 +198,20 @@ export function SalesMonthChart({ month, months, metric, scale, onSelect, onPin,
     </div>
     <TrendChartWindow view={view} showRangeShortcuts={showRangeShortcuts} first={firstDay} last={lastDay} />
     {!multi && source.length > 1 && <MonthSummary month={source.find(item => item.period === groups[0]?.period)} />}
-    {pinnedSummary && <div className="sales-pin-line">
-      <p id={id} className="sales-chart-note" aria-live="polite">
-        <strong>{pinnedSummary.date}{!pinned && '（已固定，图外）'}</strong><span>{salesPair(pinnedSummary, metric, hasDispatch)}</span>
-      </p>
+    {!detailOpen && pinnedSummary && <div className="sales-pin-line">
+      <div id={id} className="sales-pin-value" aria-live="polite">
+        <span><time>{pinnedSummary.date}{!pinned && '（已固定，图外）'}</time> · {metric === 'profitExact' && pinnedSummary.dispatchRecorded ? '利润贡献' : metricLabel[metric]}</span>
+        <strong title={pinnedSummary[metric] ?? undefined}>{pinnedSummary.revenueExact == null ? statusText(pinnedSummary) : trendAmount(pinnedSummary[metric],metric)}</strong>
+      </div>
+      {comparison}
       <div className="sales-pin-actions">
         <button type="button" className="sales-open-pinned" onClick={() => onSelect(pinnedDate)}>查看明细</button>
-        <button type="button" aria-label="取消固定" title="取消固定" onClick={() => onPin(null)}><X size={14}/></button>
+        <button type="button" aria-label="取消固定" title="取消固定" onClick={() => onPin(null)}><X size={16}/></button>
       </div>
+      {metric === 'profitExact' && hasDispatch && <small className="sales-pin-breakdown">
+        {pinnedSummary.revenueExact == null ? salesPair(pinnedSummary,metric,hasDispatch) :
+          <>销售商品利润 {trendAmount(pinnedSummary.dispatchAmountExact == null ? pinnedSummary.profitExact : pinnedSummary.salesProfitExact,metric)} · 代发节省 {pinnedSummary.dispatchRecorded ? trendAmount(pinnedSummary.dispatchAmountExact ?? 0,metric) : '未录入'}</>}
+      </small>}
     </div>}
     {active && <SalesChartTooltip anchor={anchor} entryRatio={entryRatio}><div className="sales-hover-summary" role="status">
       <strong>{active.date}</strong>
@@ -221,7 +228,16 @@ function hoveredMonthColumn(event) {
   return event.target.closest('[data-chart-store]') ?? event.currentTarget;
 }
 
-export function SalesGroupedMonthChart({ months, precedingMonth, metric, scale, hiddenStores = [], onSelect, mode = 'comparison', chartWindow, onWindowChange, showRangeShortcuts }) {
+export function SalesMonthComparison({ month, previous, metric }) {
+  const comparison = salesMonthToDateChange(month, previous, metric);
+  if (!comparison) return null;
+  const unit = metric === 'quantityExact' ? ' 件' : ' 元';
+  const name = metric === 'profitExact' && month.hasDispatch ? '利润贡献' : metricLabel[metric];
+  const change = comparison.change == null ? '数据不足' : (Number(comparison.change)>0?' +':' ')+groupedAmount(comparison.change)+unit;
+  return ' · '+name+'较上月同期（1–'+comparison.end+'日）'+change;
+}
+
+export function SalesGroupedMonthChart({ months, metric, scale, hiddenStores = [], onSelect, mode = 'comparison', chartWindow, onWindowChange, showRangeShortcuts }) {
   const root = useRef(null), width = useChartWidth(root);
   const { anchor, entryRatio, events } = useChartHover(hoveredMonthColumn);
   const names = [...new Map(months.flatMap(month => month.monthlySegments ?? []).map(item=>[salesStoreKey(item.store),item.store])).values()]
@@ -244,13 +260,6 @@ export function SalesGroupedMonthChart({ months, precedingMonth, metric, scale, 
   };
   const ticks = useMemo(()=>axisTicks(scale,metric),[scale,metric]);
   return <section ref={root} tabIndex={-1} className={'sales-chart-panel sales-grouped-chart' + (single ? ' is-single-month' : ' is-multi-month') + (single && mode !== 'overview' && width / Math.max(names.length, 1) < 65 ? ' is-dense-month' : '')} aria-label="月度销售图">
-    {visible.filter(month=>month.isCurrent && !month.missingStore).map(month=>{
-      const comparison = salesMonthToDateChange(month,months[months.indexOf(month)-1] ?? precedingMonth,metric);
-      const unit = metric === 'quantityExact' ? ' 件' : ' 元';
-      const name = metric === 'profitExact' && month.hasDispatch ? '利润贡献' : metricLabel[metric];
-      return <p className="sales-profit-caption" key={month.ledgerId}>{month.period} · 统计截止 {month.cutoff || '尚无有效日期'}
-        {comparison && (' · '+name+'较上月同期（1–'+comparison.end+'日）'+(comparison.change == null ? '数据不足' : (Number(comparison.change)>0?' +':' ')+groupedAmount(comparison.change)+unit))}</p>;
-    })}
     <div className="sales-month-labels" aria-hidden="true"><span>{metric === 'quantityExact' ? '件' : '元'}</span></div>
     <div className="sales-daily-chart" aria-label={'月度' + (metric === 'profitExact' && months.some(month => month.hasDispatch) ? '利润贡献' : metricLabel[metric])}>
       <ChartAxis ticks={ticks} />

@@ -18,7 +18,7 @@ export function ErpBackgroundNoticeContent({ tasks = [], error = '', receiptErro
   const onProductList = useLocation().pathname.replace(/\/$/, '') === '/products';
   const isCatalog = task => task?.runMode === 'catalog' || erpCollectionPresentation(task).state === 'catalog_running'
     || task?.catalogMode !== 'on_demand' && task?.phase === 'catalog' && task.batches?.some(batch => batch.catalogStatus === 'failed');
-  const active = tasks.filter(task => isActiveErpCollection(task) && !(onProductList && !error && isCatalog(task) && task.batches?.every(batch => batch.deliveryId)));
+  const active = tasks.filter(task => isActiveErpCollection(task) && !(onProductList && !error && isCatalog(task) && (task.catalogOnly || task.batches?.every(batch => batch.deliveryId))));
   const task = active.find(item => erpCollectionPresentation(item).running) ?? active[0] ?? (receiptError ? tasks[0] : null);
   if (!task && !receiptError) return null;
   const view = erpCollectionPresentation(task);

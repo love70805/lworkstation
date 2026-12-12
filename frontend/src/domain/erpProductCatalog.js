@@ -55,6 +55,8 @@ export function erpProductCatalogRowsFromEnvelope(envelope, { batchId, published
     platformSku: text(row.platformSku), platformSkc: text(row.platformSkc), warehouseSku: text(row.warehouseSku),
     productName: catalogProductName(row.productName),
     ...normalizeErpCatalogFields(row),
+    ...(envelope.platformScopePolicy === "ledger_platform_pair" && row.archive1688Links?.length
+      ? { archive1688Links: normalizeErpSupplierLinks(row.archive1688Links) } : {}),
     catalogQuerySkcs: (envelope.query?.platformSkcs ?? []).map(item => item.platformSkc ?? item),
     evidenceRef: row.evidenceRef ?? null,
     supplierName: text(row.supplierName), supplier1688Url: erpSupplierLink(row.supplier1688Url)?.url || "",
@@ -101,6 +103,14 @@ export function buildErpProductCatalogIndex(erpCosts = []) {
     const directoryNames = [...new Set((row.supplierNames ?? []).map(text).filter(Boolean))];
     const records = [...purchaseRecords, ...directoryNames.filter(name => !purchaseRecords.some(record => text(record.supplierName) === name))
       .map(supplierName => ({ supplierName, warehouseSku: row.warehouseSku, directoryOnly: true }))];
+    if (row.archive1688Links?.length && canonicalRowWarehouse) {
+      // Workbook links are verified by warehouse only. A purchase may have
+      // several suppliers, so keep unpaired links separate from purchase names.
+      const known = new Set(records.flatMap(item => [item.supplier1688Url, ...(item.supplier1688Links ?? []).map(link => link.url)])
+        .map(value => erpSupplierLink(value)?.url).filter(Boolean));
+      const links = row.archive1688Links.filter(link => !known.has(link.url)).map(({type,url}) => ({type,url}));
+      if (links.length) records.push({ warehouseSku: rowWarehouse, directoryOnly: true, supplier1688Links: links });
+    }
     const purchaseKey = JSON.stringify(records.map(record => [record.recordId, record.purchaseOrderId, record.purchaseOrderNo, record.warehouseSku, record.supplierName, record.supplier1688Url, record.supplier1688Links, record.purchaseCatalog]));
     if (!purchaseCache.has(purchaseKey)) purchaseCache.set(purchaseKey, { id: purchaseCache.size, records: records.flatMap(record => {
       const name = text(record.supplierName);

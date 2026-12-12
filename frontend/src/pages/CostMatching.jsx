@@ -1309,6 +1309,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
       canStart={procurementReady && !recollectionBusy && !collectionBusy && Boolean(window.shopeersDesktopRuntime?.startErpCollection)} onCollect={openProcurementCosts}/>
     <div className="profit-collection-toolbar">
       <p className="profit-collection-scope">当前筛选范围 · {describeProfitFilter(profitFilter)} · {platformSkcs.length} 个 SKC / {expectedSkus.length} 个 SKU</p>
+      {quietRecollection && !hasPendingAnomalies && anomalyActions}
       {historyToggle}
       {quietRecollection && <Button variant="ghost" className="profit-recollect-link"
         disabled={!canChooseScope || recollectionBusy || collectionBusy} onClick={openRecollection}>重新获取 ERP 成本</Button>}
@@ -1318,7 +1319,7 @@ function CostMatchingBody({ validatedContext, onPublished, suppliedSnapshot, com
     {!quietRecollection && !finishedWithIssues && <ErpCollectionLauncher workspaceId={snapshot.ledger.workspaceId} ledgerId={snapshot.ledger.id} requestId={effectiveRequestId}
       ready={registrationReady && !scopeHasIdentityConflict && !costScopeEmpty} task={collectionTask} onStarted={collection.refresh} onRegistrationRetry={retryCollectionRegistration} {...recollectionLauncherProps} />}
     <CostAttention guard={costGuard} noCostCount={reviewReady ? noCostRows.length : undefined} missing={missingStoreSkus} hasAnomalies={reviewReady && hasPendingAnomalies}
-      collected={reviewReady}>{anomalyActions}</CostAttention>
+      collected={reviewReady}>{!quietRecollection || hasPendingAnomalies ? anomalyActions : null}</CostAttention>
     {showTaskProgress && <ErpCollectionProgress {...taskActions} onRecollect={quietRecollection ? undefined : taskActions.onRecollect} costScopeEmpty={costScopeEmpty} retryScopeEmpty={retryScopeEmpty} editingGuard={costGuard} task={progressTask} inboxes={workspaceInboxRecords} onControl={controlCollection} busy={collectionBusy}
       locked={locked} error={collectionError || collection.error} statusError={collection.error} />}
     {!collectionTask && collection.error && <ErpCollectionProgress error={collection.error} onRefresh={collection.refresh}/>}

@@ -10,6 +10,6 @@ it("shows unknown month values as pending while confirmed zero remains numeric",
   expect(unknown).toContain("<span>销量</span><b>待查</b>");
   state.status="complete";
   const zero=renderToStaticMarkup(<SalesAnalytics workspaceId="W" ledgerId="L" />);
-  expect(zero).toContain("<span>销售原额</span><b>¥0</b>");
+  expect(zero).toContain('<span>销售原额</span><b title="0">¥0.00</b>');
   expect(zero).toContain("<span>销量</span><b>0 件</b>");
 });

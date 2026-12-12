@@ -13,12 +13,14 @@
 .product-view-tabs > button[aria-selected="true"] { background: var(--surface); box-shadow: var(--shadow-sm); }
 .product-view-tabs > button[aria-selected="true"]:hover { background: var(--surface); }
 .product-view-tabs > button:not(.active) small { background: var(--surface-strong); }
-.product-archive-toggle { align-self:center; margin:4px 0; }
+.product-archive-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:4px 0; }
+.product-archive-notice { grid-column:1/-1; padding:6px 0; font-size:13px; color:var(--text-muted); }
+.product-archive-notice[role="alert"] { color:var(--danger); }
 .product-archive-toggle[aria-expanded="true"] svg:last-child { transform:rotate(180deg); }
 .product-collection-tools { grid-column:1/-1; margin:10px 0 0; padding:16px 18px; scroll-margin-block-start:72px; }
-@media (max-width:700px) {
+@media (max-width:980px) {
   .product-library-navigation { grid-template-columns:minmax(0,1fr); }
-  .product-archive-toggle { justify-self:start; }
+  .product-archive-actions { justify-self:start; }
 }
 .product-archive-entry { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .product-archive-entry h2 { font-size:16px; margin:0; }

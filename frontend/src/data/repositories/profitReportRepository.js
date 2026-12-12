@@ -102,6 +102,26 @@ export async function setReportHistoryDeleted({ workspaceId, ledgerId, mode, rep
 export async function readMonthlyReportState(ledgerId,{includeReports=true}={}){
   return retrySourceRead(() => readMonthlyReportStateOnce(ledgerId,includeReports));
 }
+function reportHeadersForMode(ledger, reports) {
+  return reports.filter(report => accountingMode(report.accountingMode) === ledger.accountingMode)
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.revision - a.revision);
+}
+
+// Opening a history dialog should neither load the source editor's rows nor
+// invalidate the running calculation if an archive cannot be read.
+export function readMonthlyReportHistory(ledgerId) {
+  return retrySourceRead(async () => {
+    await observeSourceRevision();
+    const revision = sourceRevision();
+    const { ledger, member } = await scope(ledgerId);
+    ledger.accountingMode = await readAccountingMode(ledger.workspaceId);
+    const [reports, deleted] = await Promise.all([readLedgerReportHeaders(ledger, revision), deletedReportIds(ledger, ledger.accountingMode)]);
+    assertSourceRevision(revision);
+    return { ledger, reports: reportHeadersForMode(ledger, reports), deletedReportIds: [...deleted],
+      canManageHistory: ['admin', 'finance'].includes(member.role) };
+  });
+}
+
 async function readStoreProcurement(ledger) {
   const batches = await db.importBatches.where('ledgerId').equals(ledger.id)
     .filter(batch => batch.workspaceId === ledger.workspaceId && isProcurement(batch)).toArray();
@@ -122,7 +142,7 @@ async function readMonthlyReportStateOnce(ledgerId,includeReports){
     const batches=await db.monthlySupplementBatches.where('ledgerId').equals(ledgerId).toArray();
     const adoptedRows=orderSupplementPresentation(await readAdoptedRows(ledger, dispatch, deduction));
     assertSourceRevision(revision);
-    return {ledger,stores:[...stores],dispatch,deduction,procurement,batches,adoptedRows,deletedReportIds:[...deleted],canManageHistory:['admin','finance'].includes(member.role),reports:reports.filter(report=>accountingMode(report.accountingMode)===ledger.accountingMode).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.revision-a.revision)};
+    return {ledger,stores:[...stores],dispatch,deduction,procurement,batches,adoptedRows,deletedReportIds:[...deleted],canManageHistory:['admin','finance'].includes(member.role),reports:reportHeadersForMode(ledger, reports)};
 }
 export async function readSavedProfitReport(reportId){
   return db.transaction('r',tables(),async()=>{

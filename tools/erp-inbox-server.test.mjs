@@ -1379,6 +1379,39 @@ try {
   assert.equal(response.status, 409);
   const identity = { platformSku: 'SKU-UNSOLD', platformSkc: 'SKC-ONLY', warehouseSku: 'WH-ONLY', attribute: '平台属性', unitConversion: { warehouseUnits: 2, platformUnits: 1, source: 'erp_platform_mapping', sourceRef: 'MAP-ONLY' } };
   const catalogDelivery = { resultDeliveryId: 'CATALOG-RESULT-ONLY', requestId: independentRequest.id, workspaceId: independentRequest.workspaceId, querySkcs: independentRequest.platformSkcs, rows: [{ ...identity, catalogMappings: [identity], productName: '无销量商品', unitCost: 999 }], catalogCoverage: { directory: { state: 'complete' }, mappings: { state: 'complete' }, images: { state: 'unavailable', reasons: ['missing'] }, suppliers: { state: 'partial' }, purchaseEvidence: { state: 'complete' } }, warehouseEvidence: { warehouses: [{ warehouseSku: 'WH-ONLY', evidenceComplete: true, purchaseRecords: [{ recordId: 'PURCHASE-ONLY', quantity: 2, unitPrice: 0.00001, purchaseDate: '2026-08-20', purchaseCatalog: { purchaseSpecificationAndModel1688: '采购规格' } }] }] } };
+  {
+    const request = {...independentRequest,id:'PRESTORAGE-REQ',workspaceId:'workspace-prestorage',idempotencyKey:'prestorage:PRESTORAGE-REQ',
+      confirmedSkus:[{platformSku:identity.platformSku,platformSkc:identity.platformSkc}]};
+    const post = async (path, body, status=200) => {
+      const result = await rawPost('/erp/v1/'+path,{workspaceId:request.workspaceId,...body});
+      const data = await result.json();
+      assert.equal(result.status,status,JSON.stringify(data));
+      return data;
+    };
+    await post('requests',{request},202);
+    const {task} = await post('collection-tasks',{requestId:request.id,catalogOnly:true,executionProtocol:2,executionTarget:'desktop',catalogMode:'on_demand'},201);
+    const base = 'collection-tasks/'+task.taskId+'/';
+    const ready = await post(base+'control',{action:'request_resume',mode:'catalog'});
+    const runnerId = 'DIRECT-RUNNER';
+    const {task:running} = await post(base+'control',{action:'claim',executionRole:'desktop',resumeRequestId:ready.task.resumeRequestId,runnerId});
+    const {batchId,attemptId} = running.batches[0];
+    const batch = base+'batches/'+encodeURIComponent(batchId);
+    await post(batch,{state:'catalog_running',runnerId,attemptId});
+    const delivery = {...catalogDelivery,resultDeliveryId:'DIRECT-DELIVERY',workspaceId:request.workspaceId,requestId:request.id,
+      collectionTask:{taskId:task.taskId,batchId,attemptId,runnerId},platformScopePolicy:'ledger_platform_pair'};
+    await post('catalog-results',{...delivery,collectionTask:{...delivery.collectionTask,runnerId:'STALE'}},409);
+    await post('catalog-results',{...delivery,rows:[{...identity,platformSku:'MISMATCH'}]},400);
+    const receipt = await post('catalog-results',delivery,202);
+    assert.equal(receipt.envelope.catalog.rows[0].platformSku,identity.platformSku);
+    assert.equal(receipt.envelope.catalog.rows[0].unitCost,undefined);
+    assert.equal((await post('catalog-results',delivery)).deliveryId,receipt.deliveryId);
+    const result = await post(batch,{state:'catalog_completed',runnerId,attemptId});
+    assert.equal(result.batch.catalogDeliveryId,receipt.deliveryId);
+    const {task:done} = await post(base+'control',{action:'release',runnerId});
+    assert.equal(done.status,'completed');
+    assert.equal(done.summary.delivered,0);
+    assert.equal(done.summary.catalogCompleted,1);
+  }
   response = await rawPost('/erp/v1/catalog-results', catalogDelivery);
   assert.equal(response.status, 202, await response.clone().text());
   const catalogReceived = await response.json();

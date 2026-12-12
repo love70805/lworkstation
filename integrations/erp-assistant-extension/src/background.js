@@ -95,9 +95,9 @@
   async function cleanCheckpoints() {
     const stored = await chrome.storage.local.get(CHECKPOINT_KEY);
     const currentVersion = chrome.runtime.getManifest().version;
-    const compatible = ['8.0.29', '8.0.30', '8.0.31', '8.0.32', '8.0.33', '8.0.34', '8.0.35', '8.0.36', '8.0.37', '8.0.38', '8.0.39', '8.0.40', '8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62'];
+    const compatible = ['8.0.29', '8.0.30', '8.0.31', '8.0.32', '8.0.33', '8.0.34', '8.0.35', '8.0.36', '8.0.37', '8.0.38', '8.0.39', '8.0.40', '8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63'];
     const records = (Array.isArray(stored[CHECKPOINT_KEY]) ? stored[CHECKPOINT_KEY] : []).filter(item => item.schemaVersion === 1 && (item.extensionVersion === currentVersion
-      || ['8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63'].includes(currentVersion) && compatible.includes(item.extensionVersion)
+      || ['8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63', '8.0.64'].includes(currentVersion) && compatible.includes(item.extensionVersion)
         && Number(item.extensionVersion.split('.').at(-1)) < Number(currentVersion.split('.').at(-1)))
       && Number.isFinite(item.updatedAt) && Date.now() - item.updatedAt >= 0 && Date.now() - item.updatedAt < CHECKPOINT_TTL_MS).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
     while (checkpointBytes(records) > CHECKPOINT_MAX_BYTES) records.pop();
@@ -924,7 +924,8 @@
       const catalog = catalogMappings(result?.catalogMappings || result?.mappings, warehouseSku);
       for (const mapping of (Array.isArray(result?.mappings) ? result.mappings : [])) {
         if (!scope.has(canonical(mapping.platformSkc)) || !catalogText(mapping.platformSku) || !warehouseSku || canonical(mapping.warehouseSku) !== canonical(warehouseSku)) continue;
-        rows.push({ warehouseSku, platformSku: catalogText(mapping.platformSku), platformSkc: catalogText(mapping.platformSkc), productName: catalogText(mapping.productName) || catalogText(result.name), imageUrl: catalogUrl(mapping.imageUrl) || catalogUrl(result.imageUrl), attribute: catalogText(mapping.attribute), catalogMappings: catalog, purchaseCatalog: purchaseCatalog(result.purchaseCatalog), supplierName: catalogText(result.supplierName), supplierNames: (result.supplierNames || []).map(catalogText).filter(Boolean), supplier1688Links: supplierLinks(result.supplier1688Links), sourceWarnings: Array.isArray(result.sourceWarnings) ? result.sourceWarnings : [] });
+        rows.push({ warehouseSku, platformSku: catalogText(mapping.platformSku), platformSkc: catalogText(mapping.platformSkc), productName: catalogText(mapping.productName) || catalogText(result.name), imageUrl: catalogUrl(mapping.imageUrl) || catalogUrl(result.imageUrl), attribute: catalogText(mapping.attribute), catalogMappings: catalog, purchaseCatalog: purchaseCatalog(result.purchaseCatalog), supplierName: catalogText(result.supplierName), supplierNames: (result.supplierNames || []).map(catalogText).filter(Boolean), supplier1688Links: supplierLinks(result.supplier1688Links),
+          ...(result.archive1688Links?.length ? { archive1688Links: supplierLinks(result.archive1688Links) } : {}), sourceWarnings: Array.isArray(result.sourceWarnings) ? result.sourceWarnings : [] });
       }
     }
     return rows;
@@ -941,7 +942,9 @@
     const existing = (await readPending()).find(record => record.resultDeliveryId === resultDeliveryId);
     if (existing && (existing.requestKind !== 'catalog' || existing.requestId !== request.requestId || existing.workspaceId !== config.workspaceId)) throw loopbackError('ERP_RESULT_DELIVERY_CONFLICT', '投递标识已绑定其他请求。', 409);
     assertExactPlatformRows(rows, request.confirmedSkus, input.querySkcs, input.platformScopePolicy);
-    const record = existing || { requestKind: 'catalog', requestId: request.requestId, ledgerId: request.ledgerId || null, workspaceId: config.workspaceId, querySkcs: input.querySkcs, platformScopePolicy: input.platformScopePolicy === 'ledger_platform_pair' ? input.platformScopePolicy : undefined, resultDeliveryId, createdAt: String(input?.createdAt || '').trim() || new Date().toISOString(), attemptsTotal: 0, rows, warehouseEvidence, catalogCoverage: stripUntrustedControl(input?.catalogCoverage) };
+    const record = existing || { requestKind: 'catalog',
+      ...(!request.sourceRequestId && input.collectionTask ? { collectionTask: stripUntrustedControl(input.collectionTask) } : {}),
+      requestId: request.requestId, ledgerId: request.ledgerId || null, workspaceId: config.workspaceId, querySkcs: input.querySkcs, platformScopePolicy: input.platformScopePolicy === 'ledger_platform_pair' ? input.platformScopePolicy : undefined, resultDeliveryId, createdAt: String(input?.createdAt || '').trim() || new Date().toISOString(), attemptsTotal: 0, rows, warehouseEvidence, catalogCoverage: stripUntrustedControl(input?.catalogCoverage) };
     await savePending(record);
     return { ...await startDelivery(record), retained: (await readPending()).some(item => item.resultDeliveryId === resultDeliveryId) };
   }

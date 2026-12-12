@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
-import { amountText as amount } from '../domain/profitAmounts';
+import { amountText as amount, trendMoney } from '../domain/profitAmounts';
 import { profitableSkcs } from '../domain/salesProfitAnalysis';
 
 const PAGE_SIZE = 3;
@@ -25,12 +25,12 @@ function SkcEntry({ item, productId, onOpenProduct, onOpenProfit, hasDispatch, e
     {feedback === 'manual' && <input className="sales-manual-copy" aria-label="手动复制 SKC" readOnly value={item.skc} ref={el => { if (el) { el.focus(); el.select(); } }} />}
     <small className="sales-skc-stores">店铺 {item.stores.join('、')}</small>
     <button type="button" className="sales-skc-breakdown" aria-expanded={expanded} aria-label={item.skc + ' 利润构成'} onClick={onToggle}>
-      <span>{hasDispatch ? '利润贡献' : '商品利润'}</span><strong title={item.profit}>¥{amount(item.profit)}</strong><ChevronDown size={13} />
+      <span>{hasDispatch ? '利润贡献' : '商品利润'}</span><strong title={item.profit}>{trendMoney(item.profit)}</strong><ChevronDown size={13} />
     </button>
     {expanded && <div className="sales-skc-expanded"><dl>
-      {hasDispatch && <><div><dt>销售商品利润</dt><dd>¥{amount(item.salesProfit)}</dd></div><div><dt>代发节省</dt><dd>{item.dispatchQuantity} 件 · ¥{amount(item.dispatch)}</dd></div></>}
+      {hasDispatch && <><div><dt>销售商品利润</dt><dd>{trendMoney(item.salesProfit)}</dd></div><div><dt>代发节省</dt><dd>{item.dispatchQuantity} 件 · {trendMoney(item.dispatch)}</dd></div></>}
       {item.minUnit != null && <div><dt>单件成本</dt><dd>¥{amount(item.minUnit,2)}{item.minUnit !== item.maxUnit && '–' + amount(item.maxUnit,2)}</dd></div>}
-      <div><dt>采购成本</dt><dd title={item.purchase}>¥{amount(item.purchase)}</dd></div>
+      <div><dt>采购成本</dt><dd title={item.purchase}>{trendMoney(item.purchase)}</dd></div>
     </dl>
       {onOpenProfit && <button className="inline-link" type="button" data-trend-action="profit" aria-label={'查看 ' + item.skc + ' 的月度利润明细'} onClick={() => onOpenProfit(item.skc,item.stores)}>查看月度利润明细 ›</button>}
     </div>}
@@ -38,13 +38,20 @@ function SkcEntry({ item, productId, onOpenProduct, onOpenProfit, hasDispatch, e
 }
 
 export default function ProfitableSkcs({ rows, unitCosts, catalog, onOpenProduct, onOpenProfit, hasDispatch, state, onStateChange }) {
-  const ranking = useMemo(() => profitableSkcs(rows,unitCosts),[rows,unitCosts]);
+  const all = useMemo(() => profitableSkcs(rows,unitCosts),[rows,unitCosts]);
+  const search = state?.skcSearch ?? '';
+  const term = search.trim().toLowerCase();
+  const ranking = useMemo(() => !term ? all : all.filter(item =>
+    item.skc.toLowerCase().includes(term) || item.stores.some(store => store.toLowerCase().includes(term))),[all,term]);
   const page = state?.skcPage ?? 0;
   const setPage = skcPage => onStateChange({skcPage, expandedSkc:null});
   const pages = Math.max(1,Math.ceil(ranking.length/PAGE_SIZE)), current = Math.min(page,pages-1);
   return <section className="sales-profitable-skcs" aria-label="盈利 SKC">
-    <header><h4>盈利 SKC</h4>{ranking.length > 0 && <small>{ranking.length} 款</small>}</header>
-    {ranking.length ? <ul>{ranking.slice(current*PAGE_SIZE,(current+1)*PAGE_SIZE).map(item => <SkcEntry key={item.key} item={item} productId={catalog?.get(item.key)} expanded={state?.expandedSkc === item.key} onToggle={() => onStateChange({expandedSkc:state?.expandedSkc === item.key ? null : item.key})} {...{onOpenProduct,onOpenProfit,hasDispatch}} />)}</ul> : <p>当前范围暂无已核盈利 SKC。</p>}
+    <header><h4>盈利 SKC</h4>{all.length > 0 && <small>{term && '匹配 '}{ranking.length}{term && '/' + all.length} 款</small>}
+      {(all.length > PAGE_SIZE || search) && <input type="search" aria-label="查找盈利 SKC" placeholder="搜索 SKC 或店铺" value={search}
+        onChange={event=>onStateChange({skcSearch:event.target.value,skcPage:0,expandedSkc:null})}/>}
+    </header>
+    {ranking.length ? <ul>{ranking.slice(current*PAGE_SIZE,(current+1)*PAGE_SIZE).map(item => <SkcEntry key={item.key} item={item} productId={catalog?.get(item.key)} expanded={state?.expandedSkc === item.key} onToggle={() => onStateChange({expandedSkc:state?.expandedSkc === item.key ? null : item.key})} {...{onOpenProduct,onOpenProfit,hasDispatch}} />)}</ul> : <p>{term ? '没有匹配的盈利 SKC。' : '当前范围暂无已核盈利 SKC。'}</p>}
     {pages > 1 && <nav aria-label="盈利 SKC 翻页"><button type="button" disabled={!current} aria-label="上一页盈利 SKC" onClick={() => setPage(current-1)}><ChevronLeft size={15} /></button><span>{current+1} / {pages}</span><button type="button" disabled={current+1>=pages} aria-label="下一页盈利 SKC" onClick={() => setPage(current+1)}><ChevronRight size={15} /></button></nav>}
   </section>;
 }

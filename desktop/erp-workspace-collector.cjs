@@ -150,7 +150,8 @@ function createWorkspaceErpCollector({ requestInbox, createView, getContext, che
     } finally { polling = false; }
   }
   async function launch(input) {
-    if (!validId(input?.requestId) || !validId(input?.workspaceId) || !validId(input?.ledgerId) || getContext()?.workspaceId !== input.workspaceId) throw new Error('采集请求不属于当前工作区。');
+    const catalogOnly = input?.mode === 'catalog' && input.ledgerId === null;
+    if (!validId(input?.requestId) || !validId(input?.workspaceId) || (!catalogOnly && !validId(input?.ledgerId)) || getContext()?.workspaceId !== input.workspaceId) throw new Error('采集请求不属于当前工作区。');
     if (current?.view && current.requestId === input.requestId) {
       if (input.checkLogin === true && state.status === 'waiting_login' && !current.hasRun) {
         current.checkLoginNow = true; await poll(); return snapshot();
@@ -175,11 +176,13 @@ function createWorkspaceErpCollector({ requestInbox, createView, getContext, che
     const revision = ++generation;
     const registered = await requestInbox({ route: '/erp/v1/requests', query: { workspaceId: input.workspaceId, includeHistory: true } });
     const request = (registered.records ?? registered.requests ?? []).find(item => (item.requestId ?? item.id) === input.requestId && item.workspaceId === input.workspaceId && item.ledgerId === input.ledgerId);
-    if (!request || request.status !== 'registered' || !request.platformSkcs?.length || !request.expectedSkus?.length) throw Object.assign(new Error('采集请求已失效，请重新准备当前范围。'), { code: 'ERP_REQUEST_INVALID' });
+    if (!request || (request.requestKind === 'catalog') !== catalogOnly
+      || catalogOnly && (request.sourceRequestId || !request.sourceProductIds?.length)
+      || request.status !== 'registered' || !request.platformSkcs?.length || !request.expectedSkus?.length) throw Object.assign(new Error('采集请求已失效，请重新准备当前范围。'), { code: 'ERP_REQUEST_INVALID' });
     const existing = await requestInbox({ route: '/erp/v1/collection-tasks', query: { workspaceId: input.workspaceId, requestId: input.requestId } });
     const retained = existing.tasks?.find(task => task.requestId === input.requestId && task.status !== 'stopped');
     const initialSku = String(request.platformSkcs[0]?.platformSkc ?? request.platformSkcs[0]).trim();
-    const created = retained ? { task: retained } : await requestInbox({ route: '/erp/v1/collection-tasks', method: 'POST', body: { workspaceId: input.workspaceId, requestId: input.requestId, executionProtocol: 2, costFlow: 'task', executionTarget: 'desktop', catalogMode: 'on_demand', filters: { ...PURCHASE_FILTERS, sku: initialSku } } });
+    const created = retained ? { task: retained } : await requestInbox({ route: '/erp/v1/collection-tasks', method: 'POST', body: { workspaceId: input.workspaceId, requestId: input.requestId, executionProtocol: 2, ...(catalogOnly ? { catalogOnly: true } : { costFlow: 'task' }), executionTarget: 'desktop', catalogMode: 'on_demand', filters: { ...PURCHASE_FILTERS, sku: initialSku } } });
     if (revision !== generation || getContext()?.workspaceId !== input.workspaceId) throw new Error('工作区已改变，采集未启动。');
     const previous = current;
     const owner = { ...input, request, task: created.task, view: previous?.view ?? null, hasRun: false, reconnects: 0, ackStartedAt: now() }; current = owner;

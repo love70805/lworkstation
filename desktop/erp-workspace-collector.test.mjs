@@ -54,6 +54,21 @@ function harness(options={}){
     claimBeforeReconnect(){claimOnReconnect=true;},failReconnect(error){nextReconnectError=error;},get task(){return task;},
     get created(){return created;},get closed(){return closed;},get reloads(){return reloads;}};
 }
+test('launches an independently registered product archive without a cost ledger',async()=>{
+  const h=harness();
+  Object.assign(h.input,{mode:'catalog',ledgerId:null,requestKind:'catalog'});
+  await assert.rejects(h.collector.start(h.input),/请求已失效/);
+  h.input.sourceProductIds=['PRODUCT'];
+  await assert.rejects(h.collector.start({...h.input,mode:'cost'}),/工作区/);
+  const {status,taskId}=await h.collector.start(h.input);
+  assert.equal(status,'waiting_ack');
+  assert.equal(taskId,h.task.taskId);
+  assert.equal(h.created,1);
+  const create=h.calls.find(call=>call.route==='/erp/v1/collection-tasks'&&call.method==='POST');
+  assert.equal(create.body.catalogOnly,true);
+  assert.equal(create.body.costFlow,undefined);
+  assert.equal(h.calls.find(call=>call.body?.action==='request_resume').body.mode,'catalog');
+});
 test('starts one immutable desktop task with no foreground form or clipboard operation',async()=>{
   const h=harness();await Promise.all([h.collector.start(h.input),h.collector.start(h.input)]);
   assert.equal(h.created,1);

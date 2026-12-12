@@ -22,6 +22,30 @@ async function policyAndCollector() {
 
 export async function verifyErpCatalogCollection() {
   const { policy, create } = await policyAndCollector();
+  {
+    const queries = [], checked = [], exported = [];
+    const scope = ['S-A','S-B','S-C'].map(platformSku=>({platformSku,platformSkc:'P'}));
+    const reader = create({ policy,
+      readWarehouseEvidence:async wh=>{ checked.push(wh); return completeEvidence(wh); },
+      readProductArchive:async ids=>{ exported.push(...ids); return ids.map(warehouseSku=>({warehouseSku,productName:'清洁用品',imageUrl:'https://images.example.invalid/clean.png'})); },
+      apiGet:async (endpoint,params)=>{
+        if (endpoint.endsWith('product-page')) {
+          queries.push(params.skuGroup);
+          const ids = params.skuGroup==='P' ? ['W-A'] : params.skuGroup==='S-B' ? ['W-A','W-B'] : ['W-C'];
+          return response(0,ids.map(itemId=>({itemId,tradeName:'合成商品'})));
+        }
+        const wh=params.productId;
+        return response(0,[{associatedProductId:wh,barcodeSkuid:wh.replace('W-','S-'),barcodeSkcid:wh==='W-C'?'WRONG':'P',barcodeAttributeSet:'银色'}]);
+      }});
+    const result = await reader.collect(['P'],{...run(scope),task:{catalogOnly:true}});
+    assert.deepEqual(queries.toSorted(),['P','S-B','S-C']);
+    assert.deepEqual(checked.toSorted(),['W-A','W-B']);
+    assert.deepEqual(exported.toSorted(),['W-A','W-B']);
+    assert.deepEqual(json(result.results.map(row=>[row.warehouseSku,row.name])),[['W-A','清洁用品'],['W-B','清洁用品']]);
+    assert.equal(result.coverage.mappings.state,'partial');
+    assert.ok(result.coverage.mappings.reasons.some(reason=>reason.includes('P/S-C:mapping_missing')));
+    assert.equal(result.coverage.directory.pageCount,3);
+  }
   const products = Array.from({ length: 205 }, (_, index) => ({ itemId: 'WH-' + index, tradeName: '目录商品' + index, picturesLinking: 'https://images.example.invalid/warehouse.jpg', supplierData: [{ supplierName: '供应商甲' }], productSellerId: index % 2 ? 'other-person' : 'current-person', platformSkuCost: 999, '7-daySales': 999, '30DaySales': 999 }));
   const calls = [];
   const cache = new Map();
@@ -226,6 +250,14 @@ export async function verifyErpCatalogBackgroundBinding() {
   await assert.rejects(api.submitCatalogResult({ ...input, requestId: 'FORGED' }, sender), error => error.code === 'ERP_REQUEST_NOT_FOUND');
   await assert.rejects(api.submitCatalogResult({ ...input, querySkcs: ['OTHER'] }, sender), error => error.code === 'ERP_REQUEST_CONTEXT_MISSING');
   assert.equal((await api.submitCatalogResult(input, sender)).ok, true);
+  requests[1].confirmedSkus=[{platformSku:'SKU-ONE',platformSkc:'SKC-TARGET'}];
+  const collectionTask = {taskId:'TASK', batchId:'BATCH', attemptId:'ATTEMPT', runnerId:'RUNNER-1'};
+  const bridgeSandbox = {window:{setTimeout,clearTimeout}, chrome:{runtime:{ sendMessage:(event,callback)=>{ callback({ok:true, ...event.payload}); } }},setTimeout,clearTimeout};
+  vm.runInNewContext(await readFile(path.join(sourceRoot, 'shopeers-bridge.js'), 'utf8'), bridgeSandbox);
+  const bridged = await bridgeSandbox.window.ShopeersErpDeliveryBridge.submitCatalog({...input, resultDeliveryId:'ERP-RESULT-CATALOG-BATCH', collectionTask, platformScopePolicy:'ledger_platform_pair'});
+  assert.deepEqual(json(bridged.collectionTask),collectionTask);
+  assert.equal((await api.submitCatalogResult(bridged,sender)).ok,true);
+  assert.deepEqual(posted.at(-1).collectionTask,collectionTask);
   assert.equal(posted[0].workspaceId, 'workspace-confirmed');
   assert.equal(posted[0].ledgerId, null);
   assert.equal(posted[0].rows[0].unitCost, undefined);

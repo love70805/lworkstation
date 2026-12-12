@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { webcrypto } from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
-import { handleCollectionTaskRequest, validateCollectionDelivery, recordCollectionDelivery, collectionCatalogSeed } from './erp-collection-tasks.mjs';
+import { handleCollectionTaskRequest, validateCollectionDelivery, recordCollectionDelivery, collectionCatalogSeed, directCatalogDelivery } from './erp-collection-tasks.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(path.join(root, 'frontend/package.json'));
@@ -16,9 +16,16 @@ const extensionVersion=JSON.parse(await readFile(path.join(root,'integrations/er
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function scenario(size, mode = '', options = {}) {
+  const direct = mode === 'prestorage';
+  if (direct) options = {...options, archive:true, expectedDeliveries:0};
   const expectedDeliveries = options.expectedDeliveries ?? (options.taskFlow ? 1 : Math.ceil(size / 5));
   const skcs = Array.from({length:size},(_,i) => `SKC-${i}`);
   const request = { kind:'request', requestId:'REQ', workspaceId:'WS', ledgerId:'LEDGER', ledgerPeriod:'2026-08', ledgerVersion:'IMPORT-1', registeredAt:new Date(Date.now()-60000).toISOString(), status:'registered', platformSkcs:skcs.map(platformSkc => ({platformSkc,canonicalPlatformSkc:platformSkc})), expectedSkus:options.expectedSkus ?? skcs.map((platformSkc,i)=>({platformSkc,platformSku:`SKU-${i}`,store:'店铺一'})) };
+  if (direct) {
+    const confirmedSkus = Array.from({length:size*2+4},(_,i)=>({platformSkc:skcs[i%size],platformSku:'SKU-'+i}));
+    Object.assign(request,{requestKind:'catalog',ledgerId:null,platformSkcs:skcs,expectedSkus:confirmedSkus,confirmedSkus,
+      sourceProductIds:skcs.map(id=>'PRODUCT-'+id)});
+  }
   const records = [request], deliveries = [], catalogs = [], calls = [], errors = [], listTimes = new Map(), windows = [], claims = [];
   const storage = { shopeersErpInboxBaseUrl:'http://127.0.0.1:5397', shopeersErpInboxCapability:'SYNTHETIC-CAPABILITY-01234567890123456789', shopeersErpWorkspaceId:'WS' };
   const storageQuota = options.storageQuotaBytes ?? 10 * 1024 * 1024;
@@ -50,7 +57,7 @@ export async function scenario(size, mode = '', options = {}) {
           if(options.permissionCatalog)for(const row of body.seed.results)row.catalogMappingsComplete=false;
         }
       }
-      else if(url.pathname==='/erp/v1/requests') body={records:[request,...((options.afterCosts||options.archive)?[{...request,requestId:'REQ-CATALOG',sourceRequestId:'REQ',requestKind:'catalog',confirmedSkus:request.expectedSkus}]:[]),
+      else if(url.pathname==='/erp/v1/requests') body={records:[request,...((options.afterCosts||options.archive&&!direct)?[{...request,requestId:'REQ-CATALOG',sourceRequestId:'REQ',requestKind:'catalog',confirmedSkus:request.expectedSkus}]:[]),
         ...(options.catalogAmbiguity&&deliveries.length===expectedDeliveries?[
           {...request,requestId:'OLDER-REQ',ledgerId:'OLDER-LEDGER',ledgerPeriod:'2026-07'},
           {...request,requestId:'OLDER-REQ-CATALOG',sourceRequestId:'OLDER-REQ',requestKind:'catalog',ledgerId:'OLDER-LEDGER',ledgerPeriod:'2026-07',confirmedSkus:request.expectedSkus},
@@ -59,6 +66,10 @@ export async function scenario(size, mode = '', options = {}) {
       else if(url.pathname==='/erp/v1/catalog-results') {
         assert.equal(deliveries.length,expectedDeliveries);
         if(options.afterCosts)assert.ok(records[1].batches.every(batch=>batch.adoptionReportedAt),'no materials before every local calculation outcome');
+        if (direct) {
+          const batch=directCatalogDelivery(records,request,payload);
+          batch.catalogDeliveryId='CAT-'+(catalogs.length+1);
+        }
         catalogs.push(payload);body={deliveryId:`CAT-${catalogs.length}`,batchId:`CAT-B-${catalogs.length}`,resultDeliveryId:payload.resultDeliveryId};
       }
       else if(url.pathname==='/erp/v1/cost-results') {
@@ -74,7 +85,7 @@ export async function scenario(size, mode = '', options = {}) {
   }});
   vm.runInContext(source['background.js'],context);
   async function open() {
-    window = new Window({url:sender.url});
+    window = new Window({url:direct ? sender.url+'?lworkstationRequest=REQ&lworkstationResume='+records[1].resumeRequestId : sender.url});
     window.console.error=(...args)=>errors.push(args.map(String).join(' '));
     windows.push(window);
     window.confirm=()=>true;
@@ -115,6 +126,15 @@ export async function scenario(size, mode = '', options = {}) {
         return { ok: true, status: 200, json: async () => value };
       }
       const id=target.split('-').at(-1);
+      if (direct && endpoint==='product-page') {
+        const pairs=request.expectedSkus.filter(row=>target===row.platformSku || target===row.platformSkc && row.platformSku!=='SKU-0');
+        const data=pairs.map(row=>({itemId:row.platformSku.replace('SKU-','WH-'),supplierData:options.noSupplier ? [] : [{supplierName:'合成供货方'}]}));
+        return {ok:true,status:200,json:async()=>({code:0,count:data.length,data})};
+      }
+      if (direct && endpoint==='product-info-sku') {
+        const data=[{associatedProductId:target,barcodeSkuid:'SKU-'+id,barcodeSkcid:'SKC-'+(Number(id)%size),barcodeAttributeSet:'红色'}];
+        return {ok:true,status:200,json:async()=>({code:0,count:data.length,data})};
+      }
       const data=endpoint==='product-page'?[{itemId:`WH-${mode==='shared-orders'?Number(id)%20:id}`}]:endpoint==='purchase-order-page'?[{purchaseOrderId:`PO-${mode==='shared-orders'?Number(id)%20:id}`}]:endpoint==='purchase-order-details'?[{purchaseOrderDetailId:`D-${id}`,itemId:`WH-${id}`,creationTime:'2026-08-20',purchaseQuantity:2,purchaseUnitPrice:4}]:Array.from({length:mode==='shared-orders'?size/20:1},(_,index)=>({associatedProductId:`WH-${id}`,barcodeSkuid:`SKU-${Number(id)+index*20}`,barcodeSkcid:`SKC-${Number(id)+index*20}`}));
       return {ok:true,status:200,json:async()=>({code:0,count:data.length,data})};
     };
@@ -131,6 +151,27 @@ export async function scenario(size, mode = '', options = {}) {
   const until=async predicate=>{const end=Date.now()+120000;while(!predicate()){if(Date.now()>end)throw Error(window.document.body.textContent.slice(0,2500));await delay(5);}};
   const began=Date.now();
   try {
+    if (direct) {
+      const post=(suffix,payload)=>handleCollectionTaskRequest(records,{method:'POST',instanceId:'test',
+        url:new URL('http://localhost/erp/v1/collection-tasks'+suffix),payload:{workspaceId:'WS',...payload}}).body;
+      const {task}=post('',{requestId:'REQ',filters:{sku:'SKC-0'},executionProtocol:2,executionTarget:'desktop',catalogOnly:true,catalogMode:'on_demand'});
+      post('/'+task.taskId+'/control',{action:'request_resume',mode:'catalog'});
+      await open();
+      const end=Date.now()+30000;
+      await until(()=>['paused','completed','partial'].includes(task.status) && !task.runnerId || Date.now()>end);
+      assert.equal(task.status,options.noSupplier?'partial':'completed',JSON.stringify({status:task.status,errors,batches:task.batches.map(b=>b.catalogError),requests:calls.length,claims}));
+      assert.equal(task.summary.catalogCompleted,options.noSupplier?0:size);
+      if (options.noSupplier) assert.ok(task.batches.every(b=>b.catalogError.includes('供应商/1688链接缺项')));
+      assert.equal(catalogs.length,Math.ceil(size/20));
+      assert.equal(deliveries.length,0);
+      assert.equal(claims.length,1);
+      assert.deepEqual(catalogs.flatMap(c=>c.rows.map(row=>row.platformSku)).sort(),request.confirmedSkus.map(row=>row.platformSku).sort());
+      assert.ok(catalogs.every(c=>c.rows.every(row=>row.productName.startsWith('表格商品') && row.archive1688Links[0].url==='https://detail.1688.com/offer/900000000001.html' && !row.unitCost)));
+      assert.deepEqual(calls.filter(call=>call.endpoint==='product-page'&&call.target.startsWith('SKU-')).map(call=>call.target),['SKU-0']);
+      assert.deepEqual(errors,[]);
+      console.log(JSON.stringify({mode,size,verifiedPairs:request.expectedSkus.length,receipts:catalogs.length,requests:calls.length,elapsedMs:Date.now()-began}));
+      return;
+    }
     if(mode==='two-pages'||options.resumeLegacy) {
       const task=handleCollectionTaskRequest(records,{method:'POST',url:new URL('http://localhost/erp/v1/collection-tasks'),payload:{workspaceId:'WS',requestId:'REQ',filters:{sku:'SKC-0'},executionProtocol:2,
         catalogMode:options.afterCosts?'after_costs':'on_demand'},instanceId:'test'}).body.task;
@@ -266,6 +307,8 @@ export async function scenario(size, mode = '', options = {}) {
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 if(process.env.ERP_BATCH_SCENARIO){await scenario(100,process.env.ERP_BATCH_SCENARIO);} else {
+await scenario(56,'prestorage');
+await scenario(3,'prestorage',{noSupplier:true});
 for(const size of [100,500,2000])await scenario(size);
 await scenario(40,'pause');
 await scenario(40,'workstation');

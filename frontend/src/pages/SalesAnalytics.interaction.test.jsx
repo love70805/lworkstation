@@ -41,11 +41,13 @@ beforeEach(async () => {
   await act(async () => root.render(<SalesAnalytics workspaceId="W" ledgerId="L" />));
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
-it('replaces daily stacks with a store pie, retains SKC details and preserves horizontal position while paging the page list', async () => {
+it('keeps daily stacks above the store pie, retains SKC details and preserves horizontal position while paging the page list', async () => {
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
   await act(async () => container.querySelector('.sales-daily-bar').click());
   await act(async () => find('查看明细').click());
-  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(0);
+  expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
+  expect(container.querySelector('.sales-pin-line')).toBeNull();
+  expect(container.querySelectorAll('.sales-details-heading .sales-change')).toHaveLength(2);
   expect(container.querySelectorAll('.sales-store-pie [role="button"]')).toHaveLength(2);
   expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
   expect(container.querySelector('.sales-pie-legend')).toBeNull();
@@ -66,6 +68,27 @@ it('replaces daily stacks with a store pie, retains SKC details and preserves ho
   await act(async () => find('趋势').click());
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(31);
 });
+it('keeps home to day metrics and opens the selected day in analysis with the same store and metric', async () => {
+  const onExplore = vi.fn();
+  await act(async () => root.render(<SalesAnalytics workspaceId="W" ledgerId="L" historyEntry="home" onExplore={onExplore}/>));
+  expect(container.querySelector('[aria-label="趋势周期"]')).toBeNull();
+  expect(container.querySelectorAll('.sales-metric-choices button')).toHaveLength(4);
+  await act(async () => find('乙').click());
+  await choose(container.querySelector('.sales-metric-choices'),'units');
+  await act(async () => container.querySelector('.sales-daily-bar').click());
+  expect(onExplore).not.toHaveBeenCalled();
+  expect(container.querySelector('.sales-pin-value').textContent).toContain('12 件');
+  expect(container.querySelector('.sales-pin-line').textContent).toContain('较前一日');
+  await act(async () => find('查看明细').click());
+  expect(onExplore).toHaveBeenCalledWith(expect.objectContaining({
+    selection:expect.objectContaining({ledgerId:'L',date:'2026-08-01',storeKeys:['甲']}),
+    preferredMetric:'units',monthFilter:'2026-08',includedStores:['甲'],
+  }));
+  expect(container.querySelector('.sales-day-details')).toBeNull();
+  await act(async () => container.querySelector('[value="margin"]').click());
+  expect(onExplore.mock.lastCall[0].preferredMetric).toBe('margin');
+});
+
 it('search changes reset pagination without destroying the input element', async () => {
   await act(async () => container.querySelector('.sales-daily-bar').click());
   await act(async () => find('查看明细').click());
@@ -96,7 +119,7 @@ it('opens the only visible store from the daily chart and restores the legend on
   expect(container.querySelectorAll('.sales-stack-segment')).toHaveLength(1);
   const summary = container.querySelector('.sales-month-totals');
   expect(summary.querySelector('.sales-summary-scope').textContent).toBe('2026-08 · 所选店铺合计');
-  expect(summary.querySelector('[value="revenue"] b').textContent).toBe('¥130');
+  expect(summary.querySelector('[value="revenue"] b').textContent).toBe('¥130.00');
   expect(summary.querySelector('[value="units"] b').textContent).toBe('13 件');
   const visibleStore = container.querySelector('.sales-store-legend [aria-pressed="true"]').textContent;
   expect(visibleStore).toBe('乙');

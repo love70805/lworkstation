@@ -22,14 +22,22 @@ export function normalizeWorkbookLimit(value) {
 export function collectionScopeHash(request) {
   return hash({ workspaceId: request.workspaceId, ledgerId: request.ledgerId, ledgerPeriod: request.ledgerPeriod,
     ledgerVersion: request.ledgerVersion ?? null,
+    ...(request.requestKind === 'catalog' ? {sourceProductIds:request.sourceProductIds.toSorted(),catalogOnly:true} : {}),
     ...(request.historyMappings?.length ? { historyMappings: request.historyMappings } : {}),
     skcs: [...new Set((request.platformSkcs ?? []).map(item => canonical(item?.platformSkc ?? item)))].sort(),
     skus: (request.expectedSkus ?? []).map(item => [canonical(item.platformSku), canonical(item.platformSkc), canonical(item.store ?? item.storeName)]).sort((a,b) => stable(a).localeCompare(stable(b))),
   });
 }
 
-function requestFor(records, requestId) {
-  const request = records.find(item => item.kind === 'request' && item.requestKind !== 'catalog' && item.requestId === requestId);
+function requestFor(records, requestId, catalogOnly = false) {
+  const request = records.find(item => item.kind === 'request' && item.requestId === requestId && (item.requestKind === 'catalog') === catalogOnly);
+  if (catalogOnly) {
+    const parents = new Set(request?.expectedSkus?.filter(item=>canonical(item.platformSku)).map(item=>canonical(item.platformSkc)));
+    if (!request?.sourceProductIds?.length || request.sourceRequestId || request.ledgerId !== null || !request.platformSkcs?.length
+      || request.platformSkcs.some(item=>!parents.has(canonical(item?.platformSkc ?? item)))) {
+      fail('ERP_TASK_REQUEST_INVALID', '预存区档案需要已确认的商品和平台 SKU。');
+    }
+  }
   if (!request || !['registered', 'expired'].includes(request.status)) fail('ERP_TASK_REQUEST_INVALID', '任务关联的账本请求已变更，请从工作台重新开始。');
   return request;
 }
@@ -56,6 +64,11 @@ function refresh(task) {
     manualEffective: task.batches.reduce((sum, batch) => sum + (batch.adoption?.manualEffectiveCount ?? 0), 0),
     adoptedUnit: 'SKU', failedBatches: task.batches.filter(batch => ['failed','incomplete'].includes(batch.status)).length,
     totalBatches: task.batches.length, deliveredBatches: task.batches.filter(batch => !!batch.deliveryId).length };
+  if (task.catalogOnly) {
+    task.summary.failedBatches = task.batches.filter(batch=>batch.catalogStatus === 'failed').length;
+    task.summary.catalogCompleted = count(batch=>batch.catalogStatus === 'completed');
+    return task;
+  }
   if (task.status === 'running' && task.batches.every(batch => ['delivered', 'failed', 'incomplete'].includes(batch.status))) {
     task.status = task.batches.every(batch => batch.status === 'delivered') ? 'cost_complete' : 'partial';
   }
@@ -97,6 +110,13 @@ export function collectionCatalogSeed(batch) {
     directoryComplete: batch.sourceMeta?.scopeDirectoryComplete === true };
 }
 
+function finishCatalogRun(task) {
+  if (!task.catalogOnly || task.status !== 'running'
+    || !task.batches.every(batch => ['completed', 'failed'].includes(batch.catalogStatus))) return false;
+  task.status = refresh(task).summary.failedBatches ? 'partial' : 'completed';
+  return true;
+}
+
 export function recoverCollectionTasks(records, instanceId, now = Date.now()) {
   let changed = false;
   for (const task of records.filter(item => item.kind === 'collection-task')) {
@@ -105,7 +125,7 @@ export function recoverCollectionTasks(records, instanceId, now = Date.now()) {
     const lostRunner = task.runnerId && Date.parse(task.runnerLeaseExpiresAt) <= now;
     const needsRecovery = task.instanceId !== instanceId || Date.parse(task.leaseExpiresAt) <= now || lostRunner;
     if (!needsRecovery) continue;
-    if (task.runnerId && task.catalogMode === 'on_demand' && hasFinishedCostAttemptWithIssues(task)) {
+    if (finishCatalogRun(task) || task.runnerId && task.catalogMode === 'on_demand' && hasFinishedCostAttemptWithIssues(task)) {
       // Closing the app between the last lookup and release leaves a stale
       // executor. Keep the finished outcome and allow an explicit retry.
       delete task.runnerId; delete task.runnerLeaseExpiresAt; changed = true;
@@ -208,7 +228,11 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
   }
   if (!parts.length && method === 'POST') {
     if (payload.costFlow != null && (payload.executionProtocol !== 2 || payload.costFlow !== 'task')) fail('ERP_TASK_MODE_INVALID', '成本任务执行方式无效。', 400);
-    const request = requestFor(records, payload.requestId);
+    const catalogOnly = payload.catalogOnly === true;
+    if (catalogOnly && (payload.costFlow != null || payload.executionProtocol !== 2 || payload.executionTarget !== 'desktop' || payload.catalogMode !== 'on_demand')) {
+      fail('ERP_TASK_MODE_INVALID','预存区只支持桌面档案采集。',400);
+    }
+    const request = requestFor(records, payload.requestId, catalogOnly);
     if (requestedWorkspace !== request.workspaceId) fail('ERP_TASK_WORKSPACE_MISMATCH', '任务工作区不匹配。', 403);
     if (request.status !== 'registered') fail('ERP_TASK_REQUEST_EXPIRED', '请求已过期，请在工作台重新核对范围后继续。');
     const filters = payload.filters && typeof payload.filters === 'object' && !Array.isArray(payload.filters) ? payload.filters : {};
@@ -227,8 +251,9 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
       createdAt: timestamp(now), updatedAt: timestamp(now), instanceId, batches: [] };
     if (coordinated) Object.assign(task, { executionProtocol: 2, catalogMode: payload.catalogMode === 'after_costs' ? 'after_costs' : 'on_demand', runMode: 'cost',
       ...(payload.costFlow === 'task' ? { costFlow: 'task' } : {}), ...(payload.executionTarget === 'desktop' ? { executionTarget: 'desktop' } : {}) });
-    const batchSize = task.costFlow === 'task' ? Math.max(1, skcs.length) : coordinated ? COST_BATCH_SIZE : 20;
-    for (let i = 0; i < skcs.length; i += batchSize) task.batches.push({ batchId: `${task.taskId}:${i / batchSize + 1}`, platformSkcs: skcs.slice(i,i+batchSize), status: 'pending', attemptId: null });
+    if (catalogOnly) Object.assign(task,{catalogOnly:true,phase:'catalog',runMode:'catalog'});
+    const batchSize = catalogOnly ? 20 : task.costFlow === 'task' ? Math.max(1, skcs.length) : coordinated ? COST_BATCH_SIZE : 20;
+    for (let i = 0; i < skcs.length; i += batchSize) task.batches.push({ batchId: `${task.taskId}:${i / batchSize + 1}`, platformSkcs: skcs.slice(i,i+batchSize), status: catalogOnly ? 'catalog' : 'pending', attemptId: null });
     records.push(refresh(task));
     return { status: 201, body: { task } };
   }
@@ -237,6 +262,7 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
   if (requestedWorkspace !== task.workspaceId) fail('ERP_TASK_WORKSPACE_MISMATCH', '任务工作区不匹配。', 403);
   if (method === 'GET' && parts.length === 1) return { status: 200, body: { task: refresh(structuredClone(task)) } };
   if (method === 'GET' && parts[1] === 'batches' && parts[3] === 'catalog-seed') {
+    if (task.catalogOnly) fail('ERP_TASK_MODE_INVALID','预存区档案没有成本收件。');
     if (collectionScopeHash(requestFor(records, task.requestId)) !== task.scopeHash) fail('ERP_TASK_SCOPE_CHANGED', '任务账本范围已变化。');
     const batch = task.batches.find(item => item.batchId === parts[2]);
     if (!batch || batch.attemptId !== url.searchParams.get('attemptId')) fail('ERP_TASK_STALE_ATTEMPT', '资料种子的批次尝试已变化。');
@@ -252,11 +278,15 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
   if (method !== 'POST') fail('METHOD_NOT_ALLOWED', '不支持的任务操作。', 405);
   if (parts[1] === 'control') {
     const action = payload.action;
+    if (task.catalogOnly && (payload.requestId && payload.requestId !== task.requestId
+      || action === 'request_resume' && payload.mode !== 'catalog'
+      || payload.catalogMode && payload.catalogMode !== 'on_demand'
+      || payload.progress && payload.progress.phase !== 'catalog')) fail('ERP_TASK_MODE_INVALID','预存区任务只能按原范围获取档案。',400);
     if (['request_resume', 'claim', 'release', 'reconnect'].includes(action)) {
       if (action === 'release') {
         if (!payload.runnerId || payload.runnerId !== task.runnerId) fail('ERP_TASK_RUNNER_CHANGED', '执行者已变化，请刷新任务状态。');
         delete task.runnerId; delete task.runnerLeaseExpiresAt;
-        refresh(task);
+        if (!finishCatalogRun(task)) refresh(task);
         if (task.status === 'running') { task.status = 'paused'; task.recoveryRequired = true; }
         if (task.catalogMode === 'after_costs' && task.batches.some(batch => batch.catalogStatus === 'running')) {
           task.status = 'paused'; task.recoveryRequired = true;
@@ -267,11 +297,11 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
         task.updatedAt = timestamp(now);
         return { status: 200, body: { task: refresh(task) } };
       }
-      const request = requestFor(records, task.requestId);
+      const request = requestFor(records, task.requestId, task.catalogOnly);
       if (payload.requestId && payload.requestId !== task.requestId || collectionScopeHash(request) !== task.scopeHash
         || payload.filters && hash(payload.filters) !== hash(task.filters)) fail('ERP_TASK_SCOPE_CHANGED', '任务月份、店铺、SKU/SKC 或导入版本已变化，请从当前账本重新准备采集。');
       const reopenCatalog = task.status === 'completed' && action === 'request_resume' && payload.mode === 'catalog'
-        && task.batches.length > 0 && task.batches.every(batch => batch.deliveryId)
+        && task.batches.length > 0 && (task.catalogOnly || task.batches.every(batch => batch.deliveryId))
         && (payload.refreshCatalog === true || task.batches.some(batch => batch.catalogStatus !== 'completed'));
       if (['stopped', 'completed', 'invalidated'].includes(task.status) && !reopenCatalog) fail('ERP_TASK_STOPPED', '任务已结束，请从当前账本准备新任务。');
       if (action === 'reconnect') {
@@ -293,7 +323,7 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
         if (payload.deliveryOnly != null && (typeof payload.deliveryOnly !== 'boolean' || mode !== 'cost')) fail('ERP_TASK_MODE_INVALID', '暂存回传方式无效。', 400);
         if (!['cost', 'catalog'].includes(mode) || payload.retryFailed != null && typeof payload.retryFailed !== 'boolean'
           || payload.refreshCatalog != null && (typeof payload.refreshCatalog !== 'boolean' || mode !== 'catalog')) fail('ERP_TASK_MODE_INVALID', '任务继续方式无效。', 400);
-        if (mode === 'catalog' && task.batches.some(batch => !batch.deliveryId)) fail('ERP_TASK_COST_FIRST', '请先完成成本采集，再按需补齐商品资料。');
+        if (mode === 'catalog' && !task.catalogOnly && task.batches.some(batch => !batch.deliveryId)) fail('ERP_TASK_COST_FIRST', '请先完成成本采集，再按需补齐商品资料。');
         if (mode === 'catalog' && task.catalogMode === 'after_costs' && task.batches.some(batch => batch.status !== 'delivered')) fail('ERP_TASK_COST_FIRST', '成本证据尚未完整，请先重试失败批次。');
         if (!reopenCatalog && (task.runnerId && Date.parse(task.runnerLeaseExpiresAt) > now && task.status !== 'paused'
           || task.status === 'ready' && task.runMode === mode && !payload.retryFailed
@@ -304,6 +334,14 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
         }
         if (payload.refreshCatalog) for (const batch of task.batches) {
           delete batch.catalogStatus; delete batch.catalogError; delete batch.catalogUpdatedAt;
+        }
+        if (task.catalogOnly) {
+          delete task.progress;
+          for (const batch of task.batches) {
+            if (batch.catalogStatus === 'completed') continue;
+            batch.attemptId = crypto.randomUUID();
+            delete batch.catalogStatus; delete batch.catalogError; delete batch.catalogUpdatedAt; delete batch.catalogDeliveryId;
+          }
         }
         if (mode === 'cost') splitPendingBatches(task);
         Object.assign(task, { executionProtocol: 2, catalogMode: payload.catalogMode ?? (task.catalogMode === 'after_costs' ? 'after_costs' : 'on_demand'), runMode: mode, status: 'ready', recoveryRequired: false,
@@ -329,7 +367,7 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
     if (['resume','retry_failed','heartbeat'].includes(action)) {
       if (task.executionProtocol === 2 && action !== 'heartbeat') fail('ERP_TASK_USE_COORDINATED_RESUME', '请更新 ERP 助手，使用统一的继续原任务入口。');
       if (task.executionProtocol === 2 && (!task.runnerId || payload.runnerId !== task.runnerId)) fail('ERP_TASK_RUNNER_CHANGED', '执行者已变化，请刷新任务状态。');
-      const request = requestFor(records, payload.requestId ?? task.requestId);
+      const request = requestFor(records, payload.requestId ?? task.requestId, task.catalogOnly);
       if (collectionScopeHash(request) !== task.scopeHash || (payload.filters && hash(payload.filters) !== hash(task.filters))) fail('ERP_TASK_SCOPE_CHANGED', '店铺、月份、SKU/SKC、查询条件或台账导入版本已变化，请新建采集任务。');
       if (action === 'heartbeat' && (task.status === 'stopped' || task.recoveryRequired || request.status !== 'registered')) fail('ERP_TASK_RESUME_REQUIRED', '需要核对范围并点击继续。');
       if (action === 'heartbeat' && payload.progress !== undefined) {
@@ -369,7 +407,14 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
     if (!batch) fail('ERP_TASK_BATCH_NOT_FOUND', '任务批次不存在。', 404);
     if (task.status === 'stopped' || task.recoveryRequired) fail('ERP_TASK_NOT_RUNNING', '任务已经停止或等待恢复。');
     if (task.executionProtocol === 2 && (!task.runnerId || payload.runnerId !== task.runnerId)) fail('ERP_TASK_RUNNER_CHANGED', '执行者已变化，旧页面不能继续写入任务。');
-    const request = requestFor(records, task.requestId);
+    const request = requestFor(records, task.requestId, task.catalogOnly);
+    if (task.catalogOnly) {
+      if (request.status !== 'registered' || collectionScopeHash(request) !== task.scopeHash) fail('ERP_TASK_SCOPE_CHANGED', '预存区档案范围已变化。');
+      if (task.status !== 'running' || task.runMode !== 'catalog') fail('ERP_TASK_NOT_RUNNING','预存区档案已暂停或停止。');
+      if (!['catalog_running','catalog_completed','catalog_failed'].includes(payload.state)) fail('ERP_TASK_MODE_INVALID','预存区任务不能采集成本。');
+      if (batch.catalogStatus === 'completed' || (payload.state !== 'catalog_running' && batch.catalogStatus !== 'running')) fail('ERP_TASK_BATCH_TERMINAL','资料批次状态已变化。');
+      if (payload.state === 'catalog_completed' && !batch.catalogDeliveryId) fail('ERP_TASK_CATALOG_UNDELIVERED','本机尚未确认收到档案。');
+    }
     if (payload.state === 'partition') {
       if (request.status !== 'registered' || collectionScopeHash(request) !== task.scopeHash) fail('ERP_TASK_SCOPE_CHANGED', '任务账本范围或有效期已变化，不能拆分旧范围。');
       return partitionRunningBatch(task, batch, payload, now);
@@ -377,7 +422,7 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
     if (['catalog_running','catalog_completed','catalog_failed'].includes(payload.state)) {
       if (task.catalogMode === 'after_costs' && !collectionCostsSettled(task)) fail('ERP_TASK_COST_FIRST', '全部成本采集和本机核算完成后才能统一整理资料。');
       if (!payload.attemptId || payload.attemptId !== batch.attemptId) fail('ERP_TASK_STALE_ATTEMPT', '旧尝试不能更新当前资料批次。');
-      if (!batch.deliveryId || !['delivered','incomplete'].includes(batch.status)) fail('ERP_TASK_COST_FIRST', '成本批次送达后才能补充资料。');
+      if (!task.catalogOnly && (!batch.deliveryId || !['delivered','incomplete'].includes(batch.status))) fail('ERP_TASK_COST_FIRST', '成本批次送达后才能补充资料。');
       if (payload.state === 'catalog_running' && task.status === 'paused') fail('ERP_TASK_NOT_RUNNING', '任务已暂停。');
       batch.catalogStatus = payload.state.slice('catalog_'.length); batch.catalogUpdatedAt = timestamp(now);
       batch.catalogError = payload.state === 'catalog_failed' ? String(payload.error ?? '资料采集失败').slice(0,2000) : null;
@@ -408,6 +453,7 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
     return { status: 200, body: { task: refresh(task), batch } };
   }
   if (parts[1] === 'adoption') {
+    if (task.catalogOnly) fail('ERP_TASK_MODE_INVALID', '预存区档案不参与成本采用。');
     const batch = task.batches.find(item => item.deliveryId === payload.deliveryId);
     if (!batch) fail('ERP_TASK_RECEIPT_NOT_FOUND', '采用报告没有对应的已送达批次。');
     // Older clients also used "pending" for a finished evaluation with zero
@@ -433,11 +479,30 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
   fail('NOT_FOUND', '未知任务接口。', 404);
 }
 
+// Direct requests have no cost batch. Bind each receipt to the running
+// attempt so a delayed delivery cannot advance a later or stopped task.
+export function directCatalogDelivery(records, request, payload) {
+  const task = records.findLast(item => item.kind === 'collection-task' && item.catalogOnly
+    && item.requestId === request.requestId && item.workspaceId === request.workspaceId);
+  if (!task && !payload.collectionTask) return null;
+  const identity = payload.collectionTask;
+  const batch = task?.batches.find(item=>item.batchId === identity?.batchId);
+  if (!task || !batch || task.taskId !== identity.taskId || !task.runnerId || task.runnerId !== identity.runnerId
+    || !batch.attemptId || batch.attemptId !== identity.attemptId || batch.catalogStatus !== 'running' || task.status !== 'running'
+    || task.recoveryRequired || batch.catalogDeliveryId) fail('ERP_TASK_STALE_ATTEMPT','预存区档案的采集批次已变化。');
+  if (task.scopeHash !== collectionScopeHash(request) || payload.platformScopePolicy !== 'ledger_platform_pair'
+    || !Array.isArray(payload.querySkcs) || hash(payload.querySkcs.map(canonical).sort()) !== hash(batch.platformSkcs.map(canonical).sort())) {
+    fail('ERP_TASK_SCOPE_CHANGED','回传范围与预存区档案不一致。');
+  }
+  return batch;
+}
+
 export function validateCollectionDelivery(records, payload) {
   if (!payload.collectionTask) return null;
   const { taskId, batchId, attemptId } = payload.collectionTask;
   const task = records.find(item => item.kind === 'collection-task' && item.taskId === taskId);
   const batch = task?.batches.find(item => item.batchId === batchId);
+  if (task?.catalogOnly) fail('ERP_TASK_MODE_INVALID','档案任务不能回传成本。');
   if (!task || !batch || !attemptId || batch.attemptId !== attemptId) fail('ERP_TASK_STALE_ATTEMPT', '采集批次已被新尝试替代。');
   if (task.status === 'stopped' || task.recoveryRequired) fail('ERP_TASK_STOPPED', '任务已停止，不能接收未完成读取。');
   if (payload.requestId !== task.requestId || payload.workspaceId !== task.workspaceId || payload.ledgerId !== task.ledgerId || hash([...new Set(payload.querySkcs.map(item => canonical(item?.platformSkc ?? item)))].sort()) !== hash(batch.platformSkcs.map(canonical).sort())) fail('ERP_TASK_SCOPE_CHANGED', '回传范围与任务批次不一致。');

@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { db, saveProductCatalogRecord, getProductEditorSnapshot, getSelectionReferenceSnapshot, createWorkspaceBackupPayload, restoreWorkspaceBackupPayload, createOrGetMonthlyLedger, saveErpCostRequest } from "./database";
-import { saveErpCatalogRequest, receiveErpCatalogInboxEnvelope, registerCostCatalogCompanion, prepareProductArchiveCollection } from "./repositories/erpCatalogRepository";
+import { db, saveProductCatalogRecord, getProductEditorSnapshot, getSelectionPrestorageSnapshot, getSelectionReferenceSnapshot, createWorkspaceBackupPayload, restoreWorkspaceBackupPayload, createOrGetMonthlyLedger, saveErpCostRequest } from "./database";
+import { saveErpCatalogRequest, receiveErpCatalogInboxEnvelope, registerCostCatalogCompanion, prepareProductArchiveCollection, requestPrestorageCatalog } from "./repositories/erpCatalogRepository";
 import { buildErpCatalogRequest, buildErpCatalogInboxEnvelope, ERP_CATALOG_GROUPS } from "../domain/erpCatalogRequest";
-import { buildSelectionReferenceRows } from "../lib/selectionReferences";
+import { buildSelectionReferenceRows, groupSelectionReferenceRows } from "../lib/selectionReferences";
 import { buildErpCostRequest } from "../domain/erpCosts";
 import { buildErpCostBatchEnvelope } from "../domain/erpCostBatchEnvelope";
 import { buildErpCostInboxEnvelope } from "../domain/erpInboxContract";
@@ -97,6 +97,66 @@ it('holds an older companion catalog receipt when its cost task is continued wit
 });
 
 describe("independent trusted catalog lifecycle", () => {
+  it("recovers 56 draft scopes from visible product identities with no usable cost task, rejecting stale or mismatched variants", async () => {
+    const transport = await import("../lib/erpInboxTransport");
+    const spy = vi.spyOn(transport, 'registerErpBridgeRequest').mockResolvedValue({accepted:true,status:'registered'});
+    try {
+      const ledger = await createOrGetMonthlyLedger({period:'2026-11'});
+      const products = [];
+      for (let i=0; i<56; i++) {
+        const variants = Array.from({ length: i<4 ? 3 : 2 }, (_,j) => ({ platformSku: `SKU-${i}-${j}` }));
+        const {product} = await saveProductCatalogRecord({status:'draft',draft:{prestorage:true,name:i===1?'人工名称':'',fieldEdits:{name:i===1},platformSkc:'SKC-'+i,variants}});
+        products.push(product);
+      }
+      const workspaceId = products[0].workspaceId;
+      const rows = buildSelectionReferenceRows(await getSelectionReferenceSnapshot());
+      const groups = groupSelectionReferenceRows(rows);
+      expect(groups).toHaveLength(56);
+      expect(rows).toHaveLength(116);
+      const {request} = await requestPrestorageCatalog({workspaceId,groups});
+      expect(request).toMatchObject({ledgerPeriod:ledger.period,ledgerId:null,sourceRequestId:null});
+      expect(request.sourceProductIds.toSorted()).toEqual(products.map(p=>p.id).toSorted());
+      expect(request.confirmedSkus).toHaveLength(116);
+      for (let offset=0;offset<56;offset+=20) {
+        const skcs=request.platformSkcs.slice(offset,offset+20);
+        const rows=request.confirmedSkus.filter(row=>skcs.includes(row.platformSkc)).map(row=>{
+          const mapping={...row,warehouseSku:'WH-'+row.platformSku,attribute:'银色',productName:'收纳挂钩',imageUrl:'https://images.example.invalid/hook.jpg'};
+          return {...mapping,catalogMappings:[mapping],supplierName:'合成供应商',
+            archive1688Links:[{type:'product',url:'https://detail.1688.com/offer/900000000004.html'}]};
+        });
+        const envelope=buildErpCatalogInboxEnvelope({deliveryId:'DIRECT-'+offset,catalog:{workspaceId,ledgerId:null,
+          ledgerPeriod:ledger.period,requestId:request.id,batchId:'BATCH-'+offset,generatedAt:new Date().toISOString(),
+          query:{unit:'platform_skc',platformSkcs:skcs},platformScopePolicy:'ledger_platform_pair',
+          rows,coverage:Object.fromEntries(ERP_CATALOG_GROUPS.map(group=>[group,{state:'partial',reasons:['query_scope_subset']}])),
+          warehouseEvidence:rows.map(row=>({warehouseSku:row.warehouseSku,evidenceComplete:true,purchaseRecords:[]}))}},{request});
+        await receiveErpCatalogInboxEnvelope({envelope});
+      }
+      const drafts=await getSelectionPrestorageSnapshot();
+      expect(drafts.products.filter(product=>product.name==='收纳挂钩')).toHaveLength(55);
+      expect(drafts.products.find(product=>product.id===products[1].id).name).toBe('人工名称');
+      const restored=await getProductEditorSnapshot({productId:products[0].id});
+      expect(restored.draft.name).toBe('收纳挂钩');
+      expect(restored.draft.imageUrl).toBe('https://images.example.invalid/hook.jpg');
+      const linkOnly = restored.draft.suppliers.find(item=>item.sourceLinks?.length);
+      expect(linkOnly.sourceLinks[0].url).toBe('https://detail.1688.com/offer/900000000004.html');
+      expect(linkOnly.supplierName).toBe('');
+      expect(restored.draft.suppliers.find(item=>item.supplierName==='合成供应商').sourceLinks).toEqual([]);
+      expect(restored.draft.variants).toHaveLength(3);
+      expect(spy).toHaveBeenCalledWith({request,expectedSkus:request.confirmedSkus});
+      const first = groups[0];
+      const variants = [first.variants[0],{...first.variants[1],platformSkcConflict:true}, {...first.variants[1],productId:'OTHER'}, {...first.variants[1],platformSku:'UNBOUND'}];
+      const filtered = await requestPrestorageCatalog({workspaceId,groups:[{...first,variants},{...groups[1],productId:'MISSING'}]});
+      expect(filtered.skipped).toBe(1);
+      expect(filtered.request.confirmedSkus).toHaveLength(1);
+      expect(filtered.request.confirmedSkus[0].platformSku).toBe(first.variants[0].platformSku);
+      await expect(requestPrestorageCatalog({workspaceId,groups:[{...first,variants:variants.slice(1)}]})).rejects.toThrow('没有可确认');
+      await expect(requestPrestorageCatalog({workspaceId:'OTHER',groups})).rejects.toThrow('工作区');
+      db.close(); await db.open();
+      await prepareProductArchiveCollection({catalogOnly:true,requestId:request.id,workspaceId,ledgerId:null});
+      expect(await db.erpCostRows.count()).toBe(0);
+      expect(await db.erpCostRequests.count()).toBe(0);
+    } finally { spy.mockRestore(); }
+  }, 30000);
   it("carries production extension catalog output through receipt, save and reopen without inventing a platform unit conversion", async () => {
     const { product } = await saveProductCatalogRecord({ draft: { name: "人工商品", platformSkc: "SKC-PRODUCTION", variants: [{ platformSku: "SKU-SOLD" }] } });
     const request = buildErpCatalogRequest({ id: "PRODUCTION-CAT", workspaceId: product.workspaceId, ledgerPeriod: "2026-08", platformSkcs: ["SKC-PRODUCTION"], confirmedSkus: [{ platformSku: "SKU-SOLD", platformSkc: "SKC-PRODUCTION" }], sourceProductIds: [product.id], idempotencyKey: "production-catalog" });

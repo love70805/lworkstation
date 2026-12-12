@@ -10,10 +10,23 @@
 }
 .profit-report-top .report-primary-actions { flex:1 1 360px; padding:0; min-width:0; }
 .profit-report-top .report-primary-actions > p { flex:1 1 150px; margin:0; overflow-wrap:anywhere; }
-.profit-report-top .monthly-report-manager > :not(details, .report-primary-actions),
-.profit-report-top .monthly-report-manager > details[open] { flex:1 1 100%; min-width:0; }
-.profit-report-top .monthly-report-manager > details[open] { border-top:1px solid var(--border); padding-top:var(--space-2); }
-.profit-report-top summary { cursor:pointer; padding:8px 0; }
+.profit-report-top .monthly-report-manager > :not(.report-primary-actions) { flex: 1 1 100%; min-width: 0; }
+.profit-report-top .report-primary-actions { gap: 6px 14px; }
+.report-source-actions, .report-export-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.report-source-actions .button { padding-inline: 8px; color: var(--text); font-weight: 500; }
+.report-source-actions .button:hover { color: var(--primary); }
+.report-source-actions svg { color: var(--primary); }
+.report-export-actions { margin-inline-start: auto; }
+.profit-collection-toolbar .erp-anomaly-actions { margin: 0; }
+@media (max-width: 760px) {
+  .profit-report-top .report-primary-actions > p { flex-basis: 100%; }
+  .report-source-actions, .report-export-actions { flex: 1 1 100%; gap: 4px; }
+  .report-source-actions .button, .report-export-actions .button { flex: 1 0 auto; padding-inline: 5px; }
+}
+@media (max-width: 490px) {
+  .report-source-actions .button > svg { display: none; }
+  .report-source-actions .button { font-size: var(--text-sm); }
+}
 .profit-cost-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin:0 0 var(--space-3); padding:6px 16px; background:var(--surface); border:1px solid var(--border); border-radius:0 0 var(--radius-lg) var(--radius-lg); min-width:0; }
 .profit-cost-tools > * { flex: 1 1 100%; min-width: 0; }
 .profit-cost-tools > .profit-collection-toolbar { flex: 1 1 500px; }
@@ -133,7 +146,6 @@
 .monthly-report-manager { margin-top:20px; padding:20px; scroll-margin-top:80px; }
 .monthly-report-manager h2 { margin:0 0 10px; font-size:16px; line-height:24px; font-weight:600; }
 .monthly-report-manager p { line-height:1.6; margin:10px 0; }
-.report-sources-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin:16px 0; }
 .report-source { margin:12px 0; padding:10px; border:1px solid var(--border); overflow-wrap:anywhere; }
 .report-source label { display:block; margin:8px 0; }
 .report-source select { max-width:100%; }
@@ -227,7 +239,6 @@
 .report-import .report-preview-rows table { width:100%; border-collapse:collapse; }
 .report-import .report-preview-rows td:first-child { min-width:130px; max-width:200px; white-space:normal; overflow-wrap:anywhere; }
 .report-import .report-preview-rows td:last-child { min-width:150px; max-width:260px; white-space:normal; overflow-wrap:anywhere; }
-.report-history-row { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 0; }
 .profit-page,
 .profit-page .page-container,
 .profit-page .profit-table-panel,
@@ -333,13 +344,26 @@
 .approval-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .approval-reason { grid-column: 1 / -1; }
 .approval-reason textarea { min-height: 84px; resize: vertical; }
-.report-history-list { list-style: none; margin: 4px 0; padding: 0; }
-.report-history-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; font-variant-numeric: tabular-nums; }
+.report-history-dialog .modal-body { padding-top: 0; }
+.report-history-filters { position: sticky; top: 0; z-index: 1; display: flex; gap: var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
+.report-history-filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 46px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted); font: inherit; cursor: pointer; padding: 0 4px; }
+.report-history-filters button[aria-pressed="true"] { border-bottom-color: var(--primary); color: var(--primary); font-weight: 600; }
+.report-history-filters span { border-radius: 6px; padding: 1px 6px; background: var(--surface-soft); font-variant-numeric: tabular-nums; }
+.report-history-filters button[aria-pressed="true"] span { background: var(--primary-soft); }
+.report-history-list { list-style: none; margin: 0; padding: 0; }
+.report-history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 20px; padding: 12px 4px; font-variant-numeric: tabular-nums; }
 .report-history-row + .report-history-row { border-top: 1px solid var(--border); }
-.report-history-row time { color: var(--text-muted); }
-.report-history-profit { margin-inline-start: auto; }
-.report-history-actions { display: inline-flex; gap: 8px; }
-.report-history-deleted { margin-inline-start: 12px; }
+.report-history-row time { display: block; color: var(--text-muted); font-size: var(--text-sm); margin-top: 3px; }
+.report-history-profit { font-size: var(--text-lg); font-weight: 600; text-align: end; overflow-wrap: anywhere; }
+.report-history-actions { display: flex; gap: 6px; }
+.report-history-actions .button-ghost { color: var(--text-muted); }
+.report-history-actions .button-ghost:hover { color: var(--danger); }
+.report-history-dialog .report-history-empty { padding-block: 30px; color: var(--text-muted); text-align: center; }
+@media (max-width: 620px) {
+  .report-history-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 8px; }
+  .report-history-actions { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+  .report-history-profit { font-size: var(--text-md); }
+}
 
 /* Profit panel v2: output-first monthly statement layout */
 .profit-page .page-heading { align-items: center; }
@@ -540,10 +564,7 @@
 .profit-group-pages span { margin-right: auto; color: var(--text-muted); font-size: 12px; }
 .profit-group-pages select { min-height: 36px; padding: 0 6px; }
 .profit-table-panel > .profit-filter-bar { margin-bottom:0; }
-.monthly-report-manager .report-sources-summary > div { min-width:0; border:1px solid var(--border); border-radius:10px; padding:14px; background:var(--surface-soft); }
 .monthly-report-manager > p { color:var(--text-muted); font-size:12px; margin:6px 0 14px; }
-.report-history-row { gap:12px; padding:10px; border-bottom:1px solid var(--border); }
-.report-history-row:nth-child(even) { background:var(--surface-soft); }
 .report-readiness { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; padding:12px; margin:12px 0; border:1px solid var(--border); border-radius:8px; background:var(--surface-soft); }
 .report-readiness > div, .report-current > div { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .report-readiness span { font-size:12px; color:var(--text-muted); overflow-wrap:anywhere; }
@@ -589,7 +610,6 @@
 .profit-sales-disclosure > summary { padding: 14px 16px; cursor: pointer; color: var(--text); font-weight: 600; font-size: 14px; }
 .profit-sales-disclosure > summary > span { margin-left: 12px; color: var(--text-muted); font-weight: 400; font-size: 12px; }
 .profit-sales-disclosure .sales-analytics { margin: 0; border: 0; box-shadow: none; }
-.profit-page .monthly-report-manager .report-sources-summary > div { border-radius: 6px; }
 @media (max-width: 760px) {
   .profit-page .profit-next-step > .button { width: 100%; min-height: 44px; }
   .profit-sales-disclosure > summary > span { display: block; margin: 6px 0 0; }
