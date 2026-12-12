@@ -102,6 +102,30 @@ it('toggles the sidebar immediately on every click and never changes accounting 
  await localDb.settings.delete('inventory-accounting:W');
 });
 
+it('retains session navigation when saving the sidebar preference fails',async()=>{
+ const storage = vi.fn(() => { throw new Error('unavailable'); });
+ vi.stubGlobal('localStorage', { getItem:()=>null, setItem:storage });
+ try {
+  const toggle = host.querySelector('.brand-toggle');
+  const expanded = toggle.getAttribute('aria-expanded');
+  await act(async()=>toggle.click());
+  expect(toggle.getAttribute('aria-expanded')).not.toBe(expanded);
+  expect(storage).toHaveBeenCalledWith('shopeers-sidebar-collapsed',expanded);
+ } finally { vi.unstubAllGlobals(); }
+});
+it('restores focus and scroll position at the top of a long page',async()=>{
+ const scroll = vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
+ const y = vi.spyOn(window,'scrollY','get').mockReturnValue(480);
+ try {
+  await act(async()=>window.dispatchEvent(new Event('scroll')));
+  await act(async()=>button('返回顶部').click());
+  expect(document.activeElement).toBe(host.querySelector('#main-content'));
+  expect(scroll).toHaveBeenCalledWith({top:0,behavior:'auto'});
+  y.mockReturnValue(0);
+  await act(async()=>window.dispatchEvent(new Event('scroll')));
+  expect(button('返回顶部')).toBeUndefined();
+ } finally { y.mockRestore(); scroll.mockRestore(); }
+});
 it('keeps a manual sidebar choice across compact-width navigation, resizing and remounting',async()=>{
  const listeners=new Set();
  const media={matches:true,addEventListener:(_event,listener)=>listeners.add(listener),removeEventListener:(_event,listener)=>listeners.delete(listener)};

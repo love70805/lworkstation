@@ -229,11 +229,16 @@ export default function Diagnostics() {
     <AppShell pageClass="diagnostics-page system-page">
       <PageHeader
         title="系统与备份"
-        description="查看本机状态，保存和恢复工作区备份。"
-        actions={<Button icon={RefreshCw} loading={refreshing} disabled={refreshing} onClick={refresh}>刷新状态</Button>}
+        actions={<>
+          <Button variant="ghost" onClick={() => {
+            const target = document.getElementById('extensions');
+            target?.focus({ preventScroll:true });
+            target?.scrollIntoView({ block:'start' });
+          }}>查看 ERP 连接</Button>
+          <Button icon={RefreshCw} loading={refreshing} disabled={refreshing} onClick={refresh}>刷新状态</Button>
+        </>}
       />
       {check.status === 'error' ? <div className="system-check-error" role="alert">本机检查失败：{check.error}<Button onClick={refresh} loading={refreshing} disabled={refreshing}>重试检查</Button></div> : null}
-      <p className="system-check-note">本机检查读取数据库记录与存储占用；可读取不代表业务数据均正确，也不代表 ERP 服务正常。各连接状态在下方独立检查。</p>
 
       <div className="diagnostic-meta"><span>应用 <strong className="mono">{APP_VERSION}</strong></span><span>环境 <strong className="mono">{RUNTIME_COPY.environment}</strong></span><span>云端协作 <strong className="mono">{runtimeSummary.cloudConfigured ? runtimeConfig.syncProvider : "未配置"}</strong></span><span>上次检查 <strong className="mono">{lastCheckedAt ? formatDateTime(lastCheckedAt) : "未运行"}</strong></span></div>
 
@@ -242,6 +247,9 @@ export default function Diagnostics() {
         <Panel className="diagnostic-card"><HardDrive size={22} /><div><h2>{DESKTOP_RUNTIME ? "桌面存储" : "浏览器存储"}</h2><Badge tone={quotaBytes > 0 ? "success" : "neutral"}>{check.status !== 'ready' ? check.status === 'error' ? '未读取' : '读取中' : quotaBytes > 0 ? "已估算" : "未提供配额"}</Badge></div><strong className="mono">{check.status !== 'ready' || !storageEstimate ? '--' : formatBytes(usageBytes)}</strong><p>{check.status !== 'ready' ? '等待本机检查完成' : quotaBytes > 0 ? `${formatBytes(usageBytes)} / ${formatBytes(quotaBytes)}` : '当前环境未提供存储估算'}</p></Panel>
         <Panel className="diagnostic-card"><ShieldCheck size={22} /><div><h2>备份状态</h2><Badge tone={check.status !== 'ready' ? 'neutral' : lastBackup ? "success" : "warning"}>{check.status !== 'ready' ? check.status === 'error' ? '未读取' : '读取中' : lastBackup ? "有导出记录" : "尚未导出"}</Badge></div><strong className="mono">{lastBackup ? `${lastBackup.recordCount.toLocaleString("zh-CN")} 条` : "--"}</strong><p>{lastBackup ? `最近导出：${formatDateTime(lastBackup.generatedAt)}，文件是否仍在磁盘需另行确认` : check.status === 'ready' ? "请先保存本机完整备份" : '等待本机检查完成'}</p></Panel>
       </div>
+
+      <p className="system-check-note">本机检查只读取记录数和存储占用。业务数据请在账本中核对，ERP 连接请单独检查。</p>
+      <WorkspaceBackupTools check={check} />
 
       <Panel className="support-log-panel">
         <div>
@@ -252,9 +260,7 @@ export default function Diagnostics() {
         </div>
         <SupportLogButton />
       </Panel>
-      <WorkspaceBackupTools check={check} />
-
-      <section className="diagnostic-extension-section" id="extensions" aria-labelledby="diagnostic-extension-title">
+      <section className="diagnostic-extension-section" id="extensions" tabIndex={-1} aria-labelledby="diagnostic-extension-title">
         <div className="diagnostic-section-heading">
           <div><h2 id="diagnostic-extension-title">ERP 助手与本机服务</h2><p>{DESKTOP_RUNTIME ? "ERP 助手随桌面版内置，可在这里检查连接。" : "检查浏览器扩展与本机收件服务；安装入口仍保留在对应业务页面。"}</p></div>
           <Badge tone={DESKTOP_RUNTIME ? "success" : "info"}>{DESKTOP_RUNTIME ? "桌面内置" : "浏览器扩展"}</Badge>

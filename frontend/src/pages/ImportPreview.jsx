@@ -44,6 +44,16 @@ const sourceScope = item => sourceIsFiltered(item) || item.sourceScope === "part
 function Totals({ summary }) {
   return <span>数量 {summary.quantity} · 销售原额 ¥{money(summary.revenue)} · 扣款 ¥{money(summary.penalty)}</span>;
 }
+function ImportTotals({ preview }) {
+  return <div className="batch-total-comparison">
+    <table aria-label="本次写入与导入后全月对比">
+      <thead><tr><th scope="col">范围</th><th scope="col">数量</th><th scope="col">销售原额</th><th scope="col">扣款</th></tr></thead>
+      <tbody>{[['本次写入', preview.summary], ['导入后全月', preview.finalSummary]].map(([label, summary]) => (
+        <tr key={label}><th scope="row">{label}</th><td>{summary.quantity}</td><td>¥{money(summary.revenue)}</td><td>¥{money(summary.penalty)}</td></tr>
+      ))}</tbody>
+    </table>
+  </div>;
+}
 function CatalogImportResult({ catalog, onOpen }) {
   if (!catalog) return null;
   const labels = { missing_skc: '缺少平台 SKC', skc_conflict: '同一 SKU 对应多个 SKC', store_conflict: '店铺归属有冲突',
@@ -146,6 +156,15 @@ export default function ImportPreview() {
   const stageOwnerRef = useRef(crypto.randomUUID());
   const inputRef = useRef(null);
   const previewRef = useRef(null);
+  const openPreview = event => {
+    const target = previewRef.current;
+    if (!target) return;
+    const bar = event.currentTarget.closest('.batch-action-bar');
+    const offset = bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight + 24 : 12;
+    target.style.scrollMarginTop = offset + 'px';
+    target.focus({ preventScroll:true });
+    target.scrollIntoView({ block:'start' });
+  };
   const clientRef = useRef(null);
   const operationRef = useRef(false);
   const periodChoiceRef = useRef(false);
@@ -539,9 +558,9 @@ export default function ImportPreview() {
   }, [configurationKey, ready, busy, result]);
   return <main className={`wizard-shell batch-import${files.length ? ' has-supplier-files' : ''}`}>
     <ImportLeaveGuard pending={!result && files.length > 0} committing={committing} />
-    <header className="wizard-topbar"><button disabled={busy} onClick={() => navigate(returnHref)}><X size={20} />{result ? returnLabel : "取消导入"}</button><strong>月度台账批量导入</strong></header>
+    <header className="wizard-topbar"><button disabled={busy} onClick={() => navigate(returnHref)}><X size={20} />{result ? returnLabel : "取消导入"}</button><h1>导入店铺台账</h1></header>
     <section className="wizard-content">
-      <div className="wizard-intro"><h1>导入店铺台账</h1><p>选择同一个月的店铺文件，自动识别明细、校验并显示概览，核对归属后一次导入。导入后仍可以补充、更换或重新导入，不会锁死本月数据。</p></div>
+      {!files.length && !result && <p className="batch-intro">选择同一个月的店铺文件，确认货号和店铺归属后批量导入。之后仍可补充、更换或重新导入。</p>}
       <section className="import-flow-guide" aria-label="月度核算流程">
         <div className="import-flow-guide-heading"><strong>月度核算流程</strong><span>正常 ERP 成本回传后自动采用；异常和最终报告仍需核对。</span></div>
         <div className="import-flow-guide-steps">
@@ -559,6 +578,10 @@ export default function ImportPreview() {
             : <strong>{period || '月份待确认'}</strong>}</div>
           <div className="batch-action-summary"><strong>{files.length} 个文件{requestedLedgerId ? ' · 沿用当前账本' : suggestedPeriod ? ' · 按台账日期识别' : ''}</strong><span id="batch-import-status" role="status">{busy ? progress.label || '正在校验…' : preview ? `新增 ${preview.items.reduce((n, item) => n + item.addedGroupCount, 0)} 组 · 替换 ${preview.items.reduce((n, item) => n + item.replacedGroupCount, 0)} 组 · 移除 ${preview.items.reduce((n, item) => n + (item.removedGroupCount ?? 0), 0)} 组${preview.requiresOverwrite && overwriteSignature !== preview.targetSignature ? ' · 请确认替换范围后导入' : ''}` : importPreparation}</span></div>
           {preview?.requiresOverwrite && <label className="batch-overwrite"><input disabled={busy} type="checkbox" checked={overwriteSignature === preview.targetSignature} onChange={event => setOverwriteSignature(event.target.checked ? preview.targetSignature : null)} />确认本次全部替换范围（含分页内容）与移除旧分组；可展开下方 SKC 明细核对。</label>}
+          {preview && !supplierDirty && supplierMatched && <>
+            <div className="batch-revenue"><span>导入后全月销售原额</span><strong>¥{money(preview.finalSummary.revenue)}</strong></div>
+            <Button onClick={openPreview} aria-controls="import-preview-detail">查看预览</Button>
+          </>}
           <Button variant="primary" aria-describedby="batch-import-status" disabled={busy || supplierDirty || !preview || (preview.requiresOverwrite && overwriteSignature !== preview.targetSignature)} loading={busy} onClick={confirmImport}>导入</Button>
           {busy && <div className="import-progress"><ProgressBar value={progress.value} label={progress.label || '正在处理导入…'} />{Number.isFinite(progress.value) && <span className="import-progress-value" aria-hidden="true">{Math.round(progress.value)}%</span>}<Button onClick={cancel}>取消当前处理</Button></div>}
         </section>}
@@ -604,11 +627,11 @@ export default function ImportPreview() {
           <div className="wizard-card-footer"><span>{files.length ? `${files.length} 个文件 · 已自动解析与校验` : "添加文件后自动校验"}</span>{(error || preview) && ready && <Button disabled={busy || supplierDirty} onClick={() => { invalidate(); void validate(); }}>重新校验</Button>}</div>
         </section>
         {error && <div className="import-error" role="alert"><AlertCircle size={18} />{error}</div>}
-        {preview && !supplierDirty && supplierMatched && <section ref={previewRef} tabIndex={-1} aria-label={`整批预览 ${period}`} className="wizard-card batch-preview"><h2>整批预览</h2>
+        {preview && !supplierDirty && supplierMatched && <section id="import-preview-detail" ref={previewRef} tabIndex={-1} aria-label={`整批预览 ${period}`} className="wizard-card batch-preview"><h2>整批预览</h2>
+          <ImportTotals preview={preview} />
           {preview.items.map((item) => <article key={item.itemId}><h3>{item.storeName} · {item.fileName}</h3><p>{item.status === "skipped_duplicate" ? "已生效重复，本次跳过" : `新增 ${item.addedGroupCount} 组，替换 ${item.replacedGroupCount} 组`} · {item.removedGroupCount ? `移除 ${item.removedGroupCount} 个旧分组 · ` : ""}有效 {item.validRowCount} / 跳过 {item.ignoredRowCount} / 错误 {item.errorCount}</p><p>{item.sourceCoverage?.scope === "full_month" ? "完整月台账" : "部分或旧来源"}{item.replacementScope === "store_month" ? " · 本店本月完整替换" : " · 按分组追加或替换"}</p><Totals summary={item.summary} />
             <OverlapPreview item={item} />
           </article>)}
-          <p><strong>本次写入：</strong><Totals summary={preview.summary} /></p><p><strong>导入后全月：</strong><Totals summary={preview.finalSummary} /></p>
           <p>核对文件、店铺及上方账本月份后，即可导入。修改配置后会自动重新校验。</p>
         </section>}
       </> : <section className="wizard-card batch-preview"><h2>整批处理完成 · {period}</h2>

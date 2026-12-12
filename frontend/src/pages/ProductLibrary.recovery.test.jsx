@@ -332,7 +332,17 @@ it('previews five SKU branches per product, expands all columns together and sea
   await act(async () => container.querySelector('.product-sku-toggle').click());
   expect(container.querySelectorAll('.product-sku-branch')).toHaveLength(40);
   expect(container.querySelectorAll('.product-price-line')).toHaveLength(40);
+  const variants = [...container.querySelectorAll('tbody.product-record tr.product-sku-row')];
+  expect(variants).toHaveLength(40);
+  for (const row of variants) {
+    expect(row.querySelectorAll('th[scope="row"] .product-sku-branch')).toHaveLength(1);
+    expect(row.querySelectorAll('.product-price-line')).toHaveLength(1);
+    expect(row.querySelectorAll('.product-cost-line')).toHaveLength(1);
+    expect(row.querySelectorAll('.product-profit-line')).toHaveLength(1);
+  }
+  expect(container.querySelector('.product-record-heading [rowspan]').getAttribute('rowspan')).toBe('41');
   expect(container.querySelector('.product-sku-toggle').getAttribute('aria-expanded')).toBe('true');
   await act(async () => container.querySelector('.product-sku-toggle').click());
   expect(container.querySelectorAll('.product-sku-branch')).toHaveLength(5);
+  expect(container.querySelector('.product-record-heading [rowspan]').getAttribute('rowspan')).toBe('6');
 });

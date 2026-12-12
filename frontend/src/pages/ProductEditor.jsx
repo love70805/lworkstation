@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, CheckCircle2, ChevronRight, ExternalLink, Image, Pencil, Plus, Trash2 } from "lucide-react";
 import AppShell from "../components/AppShell";
+import TableScrollArea from "../components/TableScrollArea";
 import SelectionSalesTag from "../components/SelectionSalesTag";
 import SelectionReadState, { useSelectionRead } from "../components/SelectionReadState";
 import ProductEditorLeaveGuard from "../components/ProductEditorLeaveGuard";
@@ -40,6 +41,10 @@ function createVariant() {
   };
 }
 
+// Local reference for newly added rows in suppliers that cover only some
+// SKUs. Symbol keys never become part of the saved or exported record.
+const draftRow = Symbol('draftRow');
+
 function createSupplier(variants = []) {
   return {
     id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
@@ -50,6 +55,7 @@ function createSupplier(variants = []) {
     shippingAmount: 0,
     handlingFee: 0,
     variants: variants.map((variant) => ({
+      [draftRow]: variant.id,
       platformSku: variant.platformSku,
       sourceSku: "",
       purchaseUnitPrice: "",
@@ -75,35 +81,38 @@ function syncSupplierVariantAdded(suppliers, variant) {
     ...supplier,
     variants: [
       ...(Array.isArray(supplier.variants) ? supplier.variants : []),
-      supplierVariantFor(variant.platformSku, supplier === suppliers[0] ? variant : {}),
+      { ...supplierVariantFor(variant.platformSku, supplier === suppliers[0] ? variant : {}), [draftRow]:variant.id },
     ],
   }));
 }
 
-function syncSupplierVariantRemoved(suppliers, platformSku, variantIndex) {
-  const key = String(platformSku ?? "").trim().toUpperCase();
-  if (!Array.isArray(suppliers) || suppliers.length === 0) return suppliers;
-  return suppliers.map((supplier) => ({
-    ...supplier,
-    variants: (Array.isArray(supplier.variants) ? supplier.variants : [])
-      .filter((variant, index) => key
-        ? String(variant.platformSku ?? "").trim().toUpperCase() !== key
-        : index !== variantIndex),
-  }));
+// A newly added row starts blank and an intermediate input can be a prefix
+// of another SKU. Always target just one supplier row during an edit.
+const variantKey = sku => String(sku ?? "").trim() ? canonicalPlatformSku(sku) : "";
+function supplierRow(offers, variant, index) {
+  const key = variantKey(variant.platformSku);
+  const matches = item => item[draftRow] ? item[draftRow] === variant.id : variantKey(item.platformSku) === key;
+  if (offers[index] && matches(offers[index])) return index;
+  const identified = variant.id ? offers.findIndex(item => item[draftRow] === variant.id) : -1;
+  return identified >= 0 || !key ? identified : offers.findIndex(matches);
 }
 
-function syncSupplierVariantRenamed(suppliers, previousSku, nextSku, variantIndex) {
-  const previousKey = String(previousSku ?? "").trim().toUpperCase();
+function syncSupplierVariantRemoved(suppliers, removed, variantIndex) {
   if (!Array.isArray(suppliers) || suppliers.length === 0) return suppliers;
-  return suppliers.map((supplier) => ({
-    ...supplier,
-    variants: (Array.isArray(supplier.variants) ? supplier.variants : []).map((variant, index) => (
-      (previousKey && String(variant.platformSku ?? "").trim().toUpperCase() === previousKey)
-        || (!previousKey && index === variantIndex)
-        ? { ...variant, platformSku: nextSku }
-        : variant
-    )),
-  }));
+  return suppliers.map(supplier => {
+    const offers = supplier.variants ?? [];
+    const row = supplierRow(offers, removed, variantIndex);
+    return { ...supplier, variants:offers.filter((_, index) => index !== row) };
+  });
+}
+
+function syncSupplierVariantRenamed(suppliers, previous, nextSku, variantIndex) {
+  if (!Array.isArray(suppliers) || suppliers.length === 0) return suppliers;
+  return suppliers.map(supplier => {
+    const offers = supplier.variants ?? [];
+    const row = supplierRow(offers, previous, variantIndex);
+    return { ...supplier, variants:offers.map((variant, index) => index === row ? { ...variant, platformSku:nextSku, [draftRow]:previous.id } : variant) };
+  });
 }
 
 function editableSuppliers(draft) {
@@ -164,6 +173,7 @@ function ProductEditor() {
   const statusRead = useSelectionRead(getSelectionStatusDefinitions);
   const salesStatusDefinitions = useMemo(() => statusRead.data ?? [], [statusRead.data]);
   const loadedKeyRef = useRef("");
+  const skuTable = useRef(null);
   const submittedSnapshot = useRef(null);
   const provisionalFields = useRef(null);
   const [appliedSnapshot, setAppliedSnapshot] = useState(null);
@@ -318,9 +328,9 @@ function ProductEditor() {
         const excludedSkus = new Set([...(current.excludedIdentitySkus ?? []).map(canonicalPlatformSku), ...Object.entries(next.variantChoices).filter(([, choice]) => choice.state === "excluded").map(([key]) => key)]);
         const newlyExcluded = next.variants.filter(item => item.platformSku?.trim() && excludedSkus.has(canonicalPlatformSku(item.platformSku)));
         next.variants = next.variants.filter(item => !item.platformSku?.trim() || !excludedSkus.has(canonicalPlatformSku(item.platformSku)));
-        const existingSkus = new Set(next.variants.filter(item => item.platformSku).map(item => canonicalPlatformSku(item.platformSku)));
+        const existingSkus = new Set(next.variants.map(item => variantKey(item.platformSku)).filter(Boolean));
         for (const item of [...(incoming.variants ?? []), ...(incoming.excludedVariants ?? []).filter(item => next.variantChoices[canonicalPlatformSku(item.platformSku)]?.state === "included")]) {
-          if (!item.platformSku) continue;
+          if (!item.platformSku?.trim()) continue;
           const key = canonicalPlatformSku(item.platformSku);
           if (!existingSkus.has(key) && !excludedSkus.has(key)) { next.variants.push(item); existingSkus.add(key); }
         }
@@ -425,16 +435,20 @@ function ProductEditor() {
     setDraft((current) => {
       const previousVariant = current.variants[index];
       const variants = current.variants.map((variant, rowIndex) => rowIndex === index ? { ...variant, [field]: value } : variant);
-      const skuKey = canonicalPlatformSku(previousVariant?.platformSku || value);
-      const next = { ...current, variants, fieldEdits: { ...current.fieldEdits, variants: { ...current.fieldEdits?.variants, [skuKey]: { ...current.fieldEdits?.variants?.[skuKey], [field]: true } } } };
+      const skuKey = variantKey(variants[index].platformSku);
+      const next = { ...current, variants };
+      if (skuKey && field !== "platformSku") {
+        next.fieldEdits = { ...current.fieldEdits, variants: { ...current.fieldEdits?.variants, [skuKey]: { ...current.fieldEdits?.variants?.[skuKey], [field]: true } } };
+      }
       if (["purchaseUnitPrice", "purchasePackCount", "unitsPerPack"].includes(field)) {
         next.quoteEditIntent = { supplierIds: [...new Set([...(current.quoteEditIntent?.supplierIds ?? []), current.suppliers?.[0]?.id ?? "primary"])] };
       }
       if (field === "platformSku") {
-        next.suppliers = syncSupplierVariantRenamed(current.suppliers, previousVariant?.platformSku, value, index);
+        next.suppliers = syncSupplierVariantRenamed(current.suppliers, previousVariant, value, index);
       } else if (current.suppliers?.length && current.suppliers[0]?.variants?.length) {
+        const row = supplierRow(current.suppliers[0].variants, previousVariant, index);
         next.suppliers = current.suppliers.map((supplier, supplierIndex) => supplierIndex === 0
-          ? { ...supplier, variants: supplier.variants.map(variant => String(variant.platformSku).trim().toUpperCase() === String(previousVariant.platformSku).trim().toUpperCase() ? { ...variant, [field]: value } : variant) }
+          ? { ...supplier, variants: supplier.variants.map((variant,i) => i === row ? { ...variant, [field]: value } : variant) }
           : supplier);
       }
       return next;
@@ -476,18 +490,18 @@ function ProductEditor() {
     }));
   };
 
-  const updateSupplierVariant = (supplierIndex, platformSku, field, value) => {
+  const updateSupplierVariant = (supplierIndex, variantIndex, field, value) => {
     setSaved(false);
     setDraft((current) => ({
       ...current,
       quoteEditIntent: { supplierIds: [...new Set([...(current.quoteEditIntent?.supplierIds ?? []), editableSuppliers(current)[supplierIndex].id ?? (supplierIndex === 0 ? "primary" : `supplier-${supplierIndex}`)])] },
       suppliers: editableSuppliers(current).map((supplier, index) => {
         if (index !== supplierIndex) return supplier;
-        const key = String(platformSku).trim().toUpperCase();
-        const existing = supplier.variants.find(variant => String(variant.platformSku).trim().toUpperCase() === key);
+        const variant = current.variants[variantIndex];
+        const existing = supplier.variants[supplierRow(supplier.variants, variant, variantIndex)];
         return { ...supplier, variants: existing
           ? supplier.variants.map(variant => variant === existing ? { ...variant, [field]: value } : variant)
-          : [...supplier.variants, { ...supplierVariantFor(platformSku), [field]: value }] };
+          : [...supplier.variants, { ...supplierVariantFor(variant.platformSku), [field]:value, [draftRow]:variant.id }] };
       }),
     }));
   };
@@ -518,11 +532,13 @@ function ProductEditor() {
     setSaved(false);
     setDraft((current) => {
       const removed = current.variants[index];
+      const key = variantKey(removed.platformSku);
+      const variants = current.variants.filter((_, rowIndex) => rowIndex !== index);
       return {
         ...current,
-        variants: current.variants.filter((_, rowIndex) => rowIndex !== index),
-        suppliers: syncSupplierVariantRemoved(current.suppliers, removed?.platformSku, index),
-        ...(removed?.platformSku ? {
+        variants,
+        suppliers: syncSupplierVariantRemoved(current.suppliers, removed, index),
+        ...(key && !variants.some(item => variantKey(item.platformSku) === key) ? {
           variantChoices: { ...current.variantChoices, [canonicalPlatformSku(removed.platformSku)]: { state: "excluded", reason: "手动排除", source: "manual" } },
           excludedVariants: [...(current.excludedVariants ?? []).filter(item => canonicalPlatformSku(item.platformSku) !== canonicalPlatformSku(removed.platformSku)), removed],
         } : {}),
@@ -535,7 +551,7 @@ function ProductEditor() {
     setDraft(current => ({ ...current,
       variantChoices: { ...current.variantChoices, [canonicalPlatformSku(variant.platformSku)]: { state: "included", source: "manual" } },
       excludedVariants: (current.excludedVariants ?? []).filter(item => canonicalPlatformSku(item.platformSku) !== canonicalPlatformSku(variant.platformSku)),
-      variants: current.variants.some(item => canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(variant.platformSku)) ? current.variants : [...current.variants, variant],
+      variants: current.variants.some(item => variantKey(item.platformSku) === canonicalPlatformSku(variant.platformSku)) ? current.variants : [...current.variants, variant],
       suppliers: syncSupplierVariantAdded(current.suppliers, variant),
     }));
   };
@@ -669,14 +685,14 @@ function ProductEditor() {
   const canAdoptCommonTitle = !viewOnly && !draft.fieldEdits?.name && draft.name && commonTitle?.name !== draft.name
     && commonTitle?.platformSkus?.length > 1 && commonTitle.rawNames?.length > 1
     && commonTitle.rawNames.some(name => name === draft.name || erpProductTitle(name) === draft.name);
-  const pendingNewVariants = (snapshot.draft.variants ?? []).filter(candidate => candidate.platformSku && !draft.variants.some(variant => variant.platformSku?.trim() && canonicalPlatformSku(variant.platformSku) === canonicalPlatformSku(candidate.platformSku)) && !(draft.excludedIdentitySkus ?? []).some(sku => canonicalPlatformSku(sku) === canonicalPlatformSku(candidate.platformSku)) && draft.variantChoices?.[canonicalPlatformSku(candidate.platformSku)]?.state !== "excluded");
+  const pendingNewVariants = (snapshot.draft.variants ?? []).filter(candidate => candidate.platformSku?.trim() && !draft.variants.some(variant => variant.platformSku?.trim() && canonicalPlatformSku(variant.platformSku) === canonicalPlatformSku(candidate.platformSku)) && !(draft.excludedIdentitySkus ?? []).some(sku => canonicalPlatformSku(sku) === canonicalPlatformSku(candidate.platformSku)) && draft.variantChoices?.[canonicalPlatformSku(candidate.platformSku)]?.state !== "excluded");
   const addNewCatalogData = () => {
     setDraft(current => {
       const identity = supplier => supplier.supplierId || supplier.id;
       const suppliers = current.suppliers.map(supplier => {
         const incoming = (snapshot.draft.suppliers ?? []).find(item => identity(item) === identity(supplier));
         if (!incoming) return supplier;
-        return { ...supplier, variants: [...(supplier.variants ?? []), ...(incoming.variants ?? []).filter(candidate => !(supplier.variants ?? []).some(item => canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(candidate.platformSku)))] };
+        return { ...supplier, variants: [...(supplier.variants ?? []), ...(incoming.variants ?? []).filter(candidate => candidate.platformSku?.trim() && !(supplier.variants ?? []).some(item => variantKey(item.platformSku) === canonicalPlatformSku(candidate.platformSku)))] };
       });
       for (const incoming of snapshot.draft.suppliers ?? []) if (!suppliers.some(item => identity(item) === identity(incoming))) suppliers.push(incoming);
       return { ...current, variants: [...current.variants, ...pendingNewVariants], suppliers };
@@ -694,7 +710,12 @@ function ProductEditor() {
       {queueId ? <div className="continuous-catalog-progress" role="status"><span>{queueItem ? `第 ${queuePosition + 1} 个 / 共 ${catalogQueue.items.length} 个` : "连续建档"}</span><span>{queueScopeError || queueError || "沿预存列表顺序补齐"}</span>{queueItem ? <Button variant="ghost" disabled={saving || advancing || Boolean(queueScopeError)} onClick={() => advanceCatalog()}>跳过</Button> : null}</div> : null}
       <div className="editor-titlebar">
         <div className="editor-heading"><h1>{draft.name || (snapshot.product || isPrestorageFlow || isAccountingDraft ? "补充商品资料" : "新建商品档案")}</h1>{dirty ? <Badge tone="warning">未保存修改</Badge> : saved ? <Badge tone="success">已保存</Badge> : null}</div>
-        <div className="page-actions">{!trendOrigin && <Button variant="ghost" disabled={saving || advancing} onClick={() => navigate(returnTo)}>返回列表</Button>}
+        <div className="page-actions">
+          {draft.variants.length > 0 && <Button variant="ghost" aria-controls="catalog-sku-table" onClick={() => {
+            skuTable.current?.focus({ preventScroll:true });
+            skuTable.current?.scrollIntoView({ block:'start' });
+          }}>规格与成本 · {draft.variants.length} 个 SKU</Button>}
+          {!trendOrigin && <Button variant="ghost" disabled={saving || advancing} onClick={() => navigate(returnTo)}>返回列表</Button>}
           {viewOnly ? <Button variant="primary" icon={Pencil} onClick={() => setEditing(true)}>编辑资料</Button> : <>
             {existingRecord && <Button disabled={saving || advancing} onClick={() => dirty ? setDiscardEdit(true) : cancelEditing()}>取消编辑</Button>}
             {readingReferences ? <Button variant="primary" icon={CheckCircle2} disabled={!dirty || saveAfterRead} onClick={() => setSaveAfterRead(true)}>{saveAfterRead ? "等待核对后保存" : isPrestorageFlow ? "保存预存资料" : "保存修改"}</Button> : isPrestorageFlow ? <><Button variant="primary" icon={CheckCircle2} loading={saving} disabled={saving || advancing || !canSavePrestorage || Boolean(queueScopeError || queueError)} onClick={() => saveDraft({ stay: Boolean(queueItem) })}>保存预存资料</Button>{queueItem ? <Button loading={saving || advancing} disabled={saving || advancing || !canSavePrestorage || Boolean(queueScopeError || queueError)} onClick={() => saveDraft({ next: true })}>保存并下一个</Button> : null}</> : queueId ? <><Button loading={saving} disabled={saving || advancing || !canSave || Boolean(queueScopeError || queueError)} onClick={() => confirmEntry()}>保存商品</Button><Button variant="primary" icon={CheckCircle2} loading={saving || advancing} disabled={saving || advancing || !canSave || Boolean(queueScopeError || queueError)} onClick={() => confirmEntry({ next: true })}>保存并下一个</Button></> : isFormalProduct ? <Button variant="primary" icon={CheckCircle2} loading={saving} disabled={saving || !canSave} onClick={saveDraft}>保存修改</Button> : isAccountingDraft ? <Button variant="primary" icon={CheckCircle2} loading={saving} disabled={saving || !canSave} onClick={confirmEntry}>保存商品</Button> : <><Button loading={saving} disabled={saving || !draft.name.trim()} onClick={saveDraft}>保存草稿</Button><Button variant="primary" icon={CheckCircle2} disabled={!canSave || saving} onClick={() => setConfirmDialog(true)}>确认进入工作台</Button></>}</>}
@@ -704,7 +725,7 @@ function ProductEditor() {
       {readingReferences && viewOnly && <p className="editor-inline-note" role="status">正在读取销售与采购资料…</p>}
       {readingReferences && !viewOnly ? <p className="editor-inline-note" role="status">可先修改基本信息和规格名称。点击保存后，系统会在销售和采购资料核对完成时写入。</p> : null}
       {[["商品资料", snapshotRead], ["状态配置", statusRead], ["参考数据", referenceRead]].filter(([, read]) => read.status === "error").map(([label, read]) => <Panel key={label} role="alert"><p>{label}读取失败：{read.error} 已输入的内容仍保留。</p><Button onClick={read.retry}>重试{label}</Button></Panel>)}
-      {isPrestorageFlow && !viewOnly && !readingReferences ? <Panel className="prestorage-editor-status" role="status"><p>{snapshot.product ? "草稿已保存在本机，可先参与核算；名称、属性和图片按需补齐。" : "商品资料可分次补齐，不影响已有台账核算。"}</p><strong>{prestorageReadiness.ready ? "资料已齐全，保存后自动进入商品库" : "资料仍在预存区，可分次补齐并保存"}</strong>{prestorageReadiness.ready ? null : <><p>待补齐：{prestorageReadiness.labels.join("、")}</p><details><summary>查看各 SKU 缺项</summary><ul>{prestorageReadiness.missing.map(item => <li key={item.key}>{item.platformSku ? `${item.platformSku}：` : ""}{item.label}{item.key.startsWith("attribute_") || item.key.endsWith("_attribute") ? <button className="inline-link" type="button" onClick={() => document.getElementById(`variant-${draft.variants.findIndex(variant => canonicalPlatformSku(variant.platformSku) === canonicalPlatformSku(item.platformSku))}-attribute`)?.focus()}>处理属性</button> : null}</li>)}</ul></details></>}</Panel> : null}
+      {isPrestorageFlow && !viewOnly && !readingReferences ? <Panel className="prestorage-editor-status" role="status"><p>{snapshot.product ? "草稿已保存在本机，可先参与核算；名称、属性和图片按需补齐。" : "商品资料可分次补齐，不影响已有台账核算。"}</p><strong>{prestorageReadiness.ready ? "资料已齐全，保存后自动进入商品库" : "资料仍在预存区，可分次补齐并保存"}</strong>{prestorageReadiness.ready ? null : <><p>待补齐：{prestorageReadiness.labels.join("、")}</p><details><summary>查看各 SKU 缺项</summary><ul>{prestorageReadiness.missing.map(item => <li key={item.key}>{item.platformSku ? `${item.platformSku}：` : ""}{item.label}{item.key.startsWith("attribute_") || item.key.endsWith("_attribute") ? <button className="inline-link" type="button" onClick={() => document.getElementById(`variant-${draft.variants.findIndex(variant => variantKey(variant.platformSku) === canonicalPlatformSku(item.platformSku))}-attribute`)?.focus()}>处理属性</button> : null}</li>)}</ul></details></>}</Panel> : null}
       {accounting.error && <p className="editor-inline-note" role="alert">核算成本读取失败 · {accounting.error} <Button variant="ghost" onClick={accounting.retry}>重试</Button></p>}
       <fieldset className={'editor-grid catalog-record-fields' + (viewOnly ? ' is-viewing' : '')} disabled={viewOnly}>
         <Panel className="editor-basic-panel">
@@ -715,15 +736,13 @@ function ProductEditor() {
               <div className="form-field image-url-field"><label htmlFor="product-image-url">商品图片链接</label><input id="product-image-url" aria-label="商品图片链接" className="text-input" value={draft.imageUrl ?? ""} onChange={event => updateDraft("imageUrl", event.target.value)} placeholder="https://..." /></div>
             </div>
             <div className="editor-basic-fields">
-              <div className="form-field"><label className="required" htmlFor="product-name">商品名称</label><input id="product-name" aria-label="商品名称" aria-invalid={Boolean(issueText("product_name_required"))} aria-describedby={issueText("product_name_required") ? "product-name-error" : undefined} className="text-input" value={draft.name ?? ""} onChange={event => updateDraft("name", event.target.value)} />{showFieldIssue("product-name-error", "product_name_required")}
-                {canAdoptCommonTitle ? <button type="button" className="inline-link" onClick={() => updateDraft("name", commonTitle.name)}>采用共同名称「{commonTitle.name}」</button> : null}
-                {prefill?.titleCandidates?.length > 0 && prefill.needsTitleChoice && !draft.name ? <div className="title-candidates"><small>ERP 返回了不同商品名，请选择或填写。</small>{prefill.titleCandidates.map(candidate => <button type="button" key={candidate.name} onClick={() => updateDraft("name", candidate.name)} title={(candidate.rawNames ?? []).join("；")}>{candidate.name}</button>)}</div> : null}
-              </div>
-              <div className="mapping-two-col">
+              <div className="editor-identifiers">
+                <div className="form-field"><label className="required" htmlFor="product-name">商品名称</label><input id="product-name" aria-label="商品名称" aria-invalid={Boolean(issueText("product_name_required"))} aria-describedby={issueText("product_name_required") ? "product-name-error" : undefined} className="text-input" value={draft.name ?? ""} onChange={event => updateDraft("name", event.target.value)} />{showFieldIssue("product-name-error", "product_name_required")}
+                  {canAdoptCommonTitle ? <button type="button" className="inline-link" onClick={() => updateDraft("name", commonTitle.name)}>采用共同名称「{commonTitle.name}」</button> : null}
+                  {prefill?.titleCandidates?.length > 0 && prefill.needsTitleChoice && !draft.name ? <div className="title-candidates"><small>ERP 返回了不同商品名，请选择或填写。</small>{prefill.titleCandidates.map(candidate => <button type="button" key={candidate.name} onClick={() => updateDraft("name", candidate.name)} title={(candidate.rawNames ?? []).join("；")}>{candidate.name}</button>)}</div> : null}
+                </div>
                 <div className="form-field"><label htmlFor="product-user-status">状态</label><select disabled={readingReferences} id="product-user-status" aria-label="商品状态" aria-describedby={statusChoiceRequired ? "product-status-conflict" : undefined} className="select-input" value={statusChoiceRequired ? "" : userStatus.statusId} onChange={event => updateDraft("productStatus", event.target.value)}>{statusChoiceRequired ? <option value="">请选择统一状态</option> : null}{statusOptions.map(status => <option value={status.id} key={status.id}>{status.label}{status.archivedAt ? "（已归档）" : ""}</option>)}</select>{statusChoiceRequired ? <small id="product-status-conflict" className="field-error">旧选品状态“{selectionStatusById(salesStatusDefinitions, userStatus.legacyStatuses.salesStatus).label}”与旧发布状态“{selectionStatusById(salesStatusDefinitions, userStatus.legacyStatuses.publicationStatus).label}”不一致，请选择一次。</small> : null}</div>
                 <div className="form-field"><label htmlFor="product-tags">手工标签</label><input id="product-tags" aria-label="商品标签" className="text-input" value={tagsText} onChange={event => { setSaveAfterRead(false); provisionalFields.current?.basic.add("tags"); setTagsText(event.target.value); setDraft(current => ({ ...current, fieldEdits: { ...current.fieldEdits, tags: true } })); }} placeholder="逗号分隔，例如：高潜、活动款" /></div>
-              </div>
-              <div className="mapping-two-col">
                 <div className="form-field"><label htmlFor="product-platform-skc">平台 SKC</label><input disabled={readingReferences} id="product-platform-skc" aria-label="平台 SKC" aria-invalid={Boolean(issueText("platform_skc_required"))} aria-describedby={issueText("platform_skc_required") ? "product-skc-error" : undefined} className="text-input mono" value={draft.platformSkc ?? ""} onChange={event => updateDraft("platformSkc", event.target.value)} />{showFieldIssue("product-skc-error", "platform_skc_required")}</div>
                 <div className="form-field"><label htmlFor="product-store">店铺来源</label><input id="product-store" aria-label="分配店铺" className="text-input" value={draft.store ?? ""} onChange={event => updateDraft("store", event.target.value)} placeholder="可后续补充" /></div>
               </div>
@@ -733,13 +752,13 @@ function ProductEditor() {
           </div>
         </Panel>
 
-        <Panel className="variants-panel catalog-variants-panel">
+        <Panel className="variants-panel catalog-variants-panel" id="catalog-sku-table">
           <div className="panel-header"><div className="panel-title"><h2>SKU 规格与成本</h2>{!viewOnly && <span className="panel-subtitle">{isPrestorageFlow ? "资料可以逐步保存；全部缺项补齐后自动进入商品库。" : "商品名称和 SKC、SKU 归属明确后即可保存。"}</span>}</div>{!viewOnly && <Button disabled={readingReferences} variant="ghost" icon={Plus} onClick={() => setDraft(current => { const variant = createVariant(); return { ...current, variants: [...current.variants, variant], suppliers: syncSupplierVariantAdded(current.suppliers, variant) }; })}>添加规格</Button>}</div>
           {showFieldIssue("product-sku-error", "platform_sku_required")}
           {!viewOnly && pendingNewVariants.length ? <div className="catalog-new-data"><span>新资料有 {pendingNewVariants.length} 个明确 SKU，可带入当前草稿。</span><Button variant="ghost" onClick={addNewCatalogData}>带入新增资料</Button></div> : null}
           {unresolvedConflicts.length ? <div className="identity-conflicts" role="alert">{unresolvedConflicts.map((conflict, index) => <div key={`${conflict.platformSku}-${index}`}><span><strong className="mono">{conflict.platformSku}</strong> · {({ relationship_conflict: "SKC 与仓库映射存在冲突", owned_elsewhere: "已属于其他商品档案" })[conflict.reason] || conflict.reason || "身份关系存在冲突"}{conflict.productId ? <a href={`/products/edit?product=${encodeURIComponent(conflict.productId)}`}>查看对应档案</a> : null}</span><Button variant="ghost" onClick={() => excludeConflict(conflict)}>排除此冲突分支</Button></div>)}</div> : null}
           {draft.excludedIdentitySkus?.length ? <p className="editor-inline-note">已明确排除 {draft.excludedIdentitySkus.join("、")}；冲突线索会保留供后续补充。</p> : null}
-          <div className="table-wrap" tabIndex="0" aria-label="SKU 规格与成本表，可横向滚动">
+          <TableScrollArea label="SKU 规格与成本表，可横向滚动" stickyHeader ref={skuTable}>
             <table className="data-table variants-table catalog-variants-table">
               <thead><tr><th>平台属性 / 规格</th><th>平台 SKU</th><th>参考单件成本</th><th>当前售价</th><th>参考单件利润</th><th>详情</th>{!viewOnly && <th>操作</th>}</tr></thead>
               <tbody>{draft.variants.length === 0 ? <tr><td className="pending-text" colSpan={viewOnly ? 6 : 7}>尚未添加平台 SKU 分支</td></tr> : draft.variants.map((variant, index) => {
@@ -748,9 +767,10 @@ function ProductEditor() {
                 const referenceRow = reference.historical;
                 const { prices, costs } = accountingForVariant(accounting,variant);
                 const skuIssue = issueText(`variant_${index}_platform_sku_duplicate`) || (platformSku && saveFieldErrors[canonicalPlatformSku(platformSku)]);
+                const attributeConflicts = platformSku ? (prefill?.conflicts ?? []).filter(item => item.field === "attribute" && variantKey(item.platformSku) === canonicalPlatformSku(platformSku)) : [];
                 return <tr key={variant.id ?? index}>
-                  <td><input disabled={readingReferences && !platformSku} id={`variant-${index}-attribute`} aria-label={`第 ${index + 1} 个规格名称`} aria-describedby={(prefill?.conflicts ?? []).some(item => item.field === "attribute" && canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(platformSku)) ? `variant-${index}-attribute-source` : undefined} className="table-input catalog-text-input" value={variant.attribute ?? ""} onChange={event => updateVariant(index, "attribute", event.target.value)} placeholder="颜色 / 尺寸" />
-                    {(prefill?.conflicts ?? []).filter(item => item.field === "attribute" && canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(platformSku)).map(conflict => <div className="attribute-source-choice" id={`variant-${index}-attribute-source`} key={conflict.platformSku}>
+                  <td><input disabled={readingReferences && !platformSku} id={`variant-${index}-attribute`} aria-label={`第 ${index + 1} 个规格名称`} aria-describedby={attributeConflicts.length ? `variant-${index}-attribute-source` : undefined} className="table-input catalog-text-input" value={variant.attribute ?? ""} onChange={event => updateVariant(index, "attribute", event.target.value)} placeholder="颜色 / 尺寸" />
+                    {attributeConflicts.map(conflict => <div className="attribute-source-choice" id={`variant-${index}-attribute-source`} key={conflict.platformSku}>
                       <small role="status">{draft.fieldEdits?.variants?.[canonicalPlatformSku(platformSku)]?.attribute ? dirty ? "已确认属性，保存后生效" : "已采用人工确认属性" : "属性内容不同，请选择来源或填写正确属性"}</small>
                       {variant.attribute?.trim() && !(conflict.candidates ?? []).some(candidate => candidate.value === variant.attribute) ? <Button variant="ghost" disabled={saving || advancing} onClick={() => updateVariant(index, "attribute", variant.attribute)}>保留当前属性：{variant.attribute}</Button> : null}
                       {(conflict.candidates ?? []).map(candidate => <Button key={candidate.value} variant="ghost" disabled={saving || advancing} onClick={() => updateVariant(index, "attribute", candidate.value)}>采用{[...new Set((candidate.sources ?? []).map(source => ({ erp: " ERP", ledger: "台账", profit: "盘点", catalog: "档案" })[source.kind] ?? "来源"))].join("/") || "来源"}：{candidate.value}</Button>)}
@@ -769,7 +789,7 @@ function ProductEditor() {
                 </tr>;
               })}</tbody>
             </table>
-          </div>
+          </TableScrollArea>
           {draft.excludedVariants?.length ? <details className="editor-secondary-details excluded-variants"><summary>已排除规格（{draft.excludedVariants.length}）</summary>{draft.excludedVariants.map(variant => <div className="excluded-variant" key={variant.platformSku}><span><strong>{variant.attribute || variant.platformSku}</strong><small>{variant.platformSku} · {draft.variantChoices?.[canonicalPlatformSku(variant.platformSku)]?.reason || "已排除"}</small></span><Button disabled={readingReferences} variant="ghost" onClick={() => restoreVariant(variant)} aria-label={`恢复规格 ${variant.platformSku}`}>恢复</Button></div>)}</details> : null}
           <p className="editor-inline-note">参考成本覆盖 {referenceCostCount}/{draft.variants.length} 个 SKU。当前售价取自最近台账。参考单件利润扣除同店成本和账本仓储费。</p>
         </Panel>
@@ -783,7 +803,7 @@ function ProductEditor() {
             <div className="form-field"><label htmlFor={`supplier-${index}-url`}>1688 来源链接（可选常用链接）</label><input id={`supplier-${index}-url`} aria-label={index === 0 ? "1688 来源链接" : `供应商 ${index + 1} 来源链接`} className="text-input" value={supplier.sourceUrl ?? ""} onChange={event => index === 0 ? updateDraft("sourceUrl", event.target.value) : updateSupplier(index, "sourceUrl", event.target.value)} placeholder="可后续补充" /></div>
             {(() => { const links = erpSupplierLinks(supplier, prefill?.suppliers); return links.length ? <ErpSupplierLinks links={links} /> : null; })()}
             <small className="supplier-associated-skus">{(supplier.variants ?? []).map(variant => variant.platformSku).filter(Boolean).join(" · ") || "保存后可补充 SKU 关联"}</small>
-            {index > 0 ? <details className="editor-secondary-details"><summary>参考报价与单位换算</summary><div className="supplier-sku-grid supplier-sku-grid-detailed">{draft.variants.map(variant => { const offer = supplier.variants?.find(item => canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(variant.platformSku)) ?? {}; return <div className="supplier-sku-row" key={variant.platformSku || variant.id}><span className="mono">{variant.platformSku || "未填写 SKU"}</span>{[["purchaseUnitPrice", "采购价", "0.01", "0"], ["purchasePackCount", "采购份数", "1", "0"], ["unitsPerPack", "每份单品数", "1", "1"]].map(([field, label, step, min]) => <label className="supplier-quote-field" key={field}><span>{label}</span><input aria-label={`${supplier.supplierName || "供应商"} ${variant.platformSku || "SKU"} ${label}`} className="table-input mono" type="number" min={min} step={step} value={offer[field] ?? (field === "unitsPerPack" ? 1 : "")} onChange={event => updateSupplierVariant(index, variant.platformSku, field, event.target.value)} /></label>)}</div>; })}</div></details> : null}
+            {index > 0 ? <details className="editor-secondary-details"><summary>参考报价与单位换算</summary><div className="supplier-sku-grid supplier-sku-grid-detailed">{draft.variants.map((variant, rowIndex) => { const offers = supplier.variants ?? []; const offer = offers[supplierRow(offers, variant, rowIndex)] ?? {}; return <div className="supplier-sku-row" key={variant.id ?? rowIndex}><span className="mono">{variant.platformSku || "未填写 SKU"}</span>{[["purchaseUnitPrice", "采购价", "0.01", "0"], ["purchasePackCount", "采购份数", "1", "0"], ["unitsPerPack", "每份单品数", "1", "1"]].map(([field, label, step, min]) => <label className="supplier-quote-field" key={field}><span>{label}</span><input disabled={!variant.platformSku?.trim()} aria-label={`${supplier.supplierName || "供应商"} ${variant.platformSku || "SKU"} ${label}`} className="table-input mono" type="number" min={min} step={step} value={offer[field] ?? (field === "unitsPerPack" ? 1 : "")} onChange={event => updateSupplierVariant(index, rowIndex, field, event.target.value)} /></label>)}</div>; })}</div></details> : null}
           </div>)}</div>
         </Panel>
 

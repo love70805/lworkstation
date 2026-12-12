@@ -1,14 +1,14 @@
 import SummaryMetric from '../components/SummaryMetric';
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { BarChart3, CalendarDays, Download, FileSpreadsheet, Plus, Trash2, TrendingUp } from "lucide-react";
+import { BarChart3, CalendarDays, Download, FileSpreadsheet, Plus, TrendingUp } from "lucide-react";
 import AppShell from "../components/AppShell";
 import WorkspaceLedgerControls from "../components/WorkspaceLedgerControls";
 import { useWorkspaceLedgerScope } from "../lib/useWorkspaceLedgerScope";
-import { Badge, Button, EmptyState, Modal, PageHeader, Panel, ProgressBar, SearchInput, useToast } from "../components/UI";
+import { Button, EmptyState, Modal, PageHeader, Panel, useToast } from "../components/UI";
 import { deleteMonthlyLedger, formatLedgerPeriod, listLedgerSummaries } from "../data/database";
-import { filterMonthlyLedgers } from "../lib/ledgerFilter";
+import LedgerCollection from "./LedgerCollection";
 import { exportWorkbook } from "../lib/spreadsheetExport";
 import { withCurrentLedgerResults } from "../data/repositories/ledgerOverviewRepository";
 import { currentLedgerResult } from "../domain/ledgerWorkflow";
@@ -26,21 +26,6 @@ const ledgerStateLabels = {
   finalized: "可继续调整",
   locked: "可继续调整",
 };
-
-const ledgerStateTones = {
-  draft: "neutral",
-  cost_pending: "warning",
-  approval_pending: "warning",
-  ready: "success",
-  finalized: "success",
-  locked: "neutral",
-};
-
-function ledgerProgress(ledger) {
-  const expected = ledger.costSummary?.expectedCount ?? ledger.summary?.skuLineCount ?? 0;
-  const matched = ledger.costSummary?.formalMatchedCount ?? ledger.costSummary?.matchedCount ?? 0;
-  return expected > 0 ? Math.round((matched / expected) * 100) : 0;
-}
 
 function LedgerSourceEntry({ source, busy, onDownload, onAttach, onConfirm }) {
   const input = useRef(null);
@@ -91,7 +76,6 @@ export default function MonthlyLedger() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [query, setQuery] = useState("");
   const [sourceLedger, setSourceLedger] = useState(null);
   const [confirmingSource, setConfirmingSource] = useState(false);
   const [sourceAttempt, setSourceAttempt] = useState(0);
@@ -125,11 +109,6 @@ export default function MonthlyLedger() {
     finally { setConfirmingSource(false); }
   }
 
-  // The shared list is newest first for default selection and pending tasks.
-  // Only the visible cards follow calendar order.
-  const filteredItems = useMemo(() => filterMonthlyLedgers(items, query, ledgerStateLabels)
-    .toSorted((a, b) => a.period.localeCompare(b.period)), [items, query]);
-
   const currentYear = String(new Date().getFullYear());
   const yearLedgers = items.filter((item) => item.period.startsWith(currentYear));
   const yearQuantity = yearLedgers.reduce((total, item) => total.plus(item.summary?.quantityExact ?? item.summary?.quantity ?? 0), new Exact(0));
@@ -139,7 +118,8 @@ export default function MonthlyLedger() {
     total.plus(result.profitFraction ?? result.profitExact ?? result.profit), new CostFraction(0n)).decimal();
   const deductionCounts = ['complete', 'partial', 'missing'].map(status => yearResults.filter(result => result.deductionStatus === status).length);
   const pending = items.find(item => item.currentResult?.needsAttention);
-  const pendingLabel = pending?.currentResult?.state === 'pending' ? '待补成本' : '待补扣款';
+  const pendingLabel = ['empty','summary_only','pending'].includes(pending?.currentResult?.state)
+    ? pending.currentResult.label : '待补扣款';
 
   const deleteLedger = async () => {
     if (!deleteTarget || deleting) return;
@@ -168,7 +148,11 @@ export default function MonthlyLedger() {
         当前利润: (ledger.currentResult ?? currentLedgerResult(ledger)).profit ?? "待核算",
         利润来源: (ledger.currentResult ?? currentLedgerResult(ledger)).label,
         更新时间: ledger.updatedAt,
-      })), "shopeers-monthly-ledgers.xlsx", "月度账本");
+      })), "shopeers-monthly-ledgers.xlsx", "月度账本", {
+        月份:{ width:14 }, 状态:{ width:16 }, 分组数:{ width:12 }, "SKU 明细数":{ width:16 }, 销量:{ width:14 },
+        销售金额:{ width:20, format:'#,##0.00' }, 当前利润:{ width:20, format:'#,##0.00' },
+        利润来源:{ width:26 }, 更新时间:{ width:30 },
+      });
       notify(`已导出 ${items.length} 个月度账本摘要。`);
     } catch (error) {
       notify(`导出失败：${error.message}`, "error");
@@ -181,7 +165,7 @@ export default function MonthlyLedger() {
     <AppShell pageClass="ledger-page">
       <PageHeader
         title="月度账本"
-        description="每个自然月保存独立的销售数据、成本来源和利润结果，人工可以随时补充或修正。"
+        description="按月核对销售、成本与利润。各月可随时补充台账、调整成本和重新导出。"
         actions={<><Button icon={Download} loading={exporting} disabled={exporting || loadingResults || Boolean(result?.error) || items.length === 0} onClick={exportArchive}>导出归档</Button><Button variant={items.length > 0 ? "primary" : "secondary"} icon={Plus} onClick={startImport}>新建或导入账本</Button></>}
       />
 
@@ -189,17 +173,12 @@ export default function MonthlyLedger() {
         onError={message => notify('切换失败 · ' + message, 'error')}
         onOpenHome={() => navigate('/workspace?' + new URLSearchParams({ ledger: scope.context.selected.id }))} />}
 
-      <div className="ledger-filter-bar">
-        <SearchInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索月份或账本状态..." />
-        <span className="ledger-filter-count">{!result ? '正在读取账本…' : result.error ? '读取失败' : `显示 ${filteredItems.length} / ${items.length} 个账本`}</span>
-      </div>
-
       {result && !result.error && items.length > 0 ? <div className="summary-metrics ledger-stat-grid">
         <SummaryMetric className="ledger-stat" icon={CalendarDays} label="已建立月份" value={items.length} />
-        <SummaryMetric className="ledger-stat" icon={TrendingUp} label={currentYear + ' 年当前利润'}
+        <SummaryMetric className="ledger-stat ledger-annual-profit" icon={TrendingUp} label={currentYear + ' 年当前利润'}
           value={loadingResults ? '正在核算…' : currentProfits.length ? money(displayMoneyToCents(yearProfit)) : '--'}
           detail={<>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}
-            {!loadingResults && yearResults.some(result => result.profit == null) && <><br />不含成本未齐月份</>}</>} />
+            {!loadingResults && yearResults.length > currentProfits.length && <><br />未计入 {yearResults.length - currentProfits.length} 个待核算月份</>}</>} />
         <SummaryMetric className="ledger-stat" icon={BarChart3} label={currentYear + ' 年导入销量'} value={groupedAmount(yearQuantity)} />
         <SummaryMetric className="ledger-stat pending" icon={CalendarDays} label="当前待处理" tone={pending ? 'warning' : undefined}
           value={loadingResults ? '正在核对…' : pending ? formatLedgerPeriod(pending.period) : '无'}
@@ -208,31 +187,10 @@ export default function MonthlyLedger() {
 
       {!result ? <Panel><p role="status">正在读取月度账本与报告结果…</p></Panel> : result.error ? <Panel><p role="alert">账本读取失败：{result.error}</p><Button onClick={() => setRefresh(value => value + 1)}>重试</Button></Panel> : items.length === 0 ? (
         <Panel><EmptyState icon={FileSpreadsheet} title="还没有月度账本" description="导入第一个月度销售台账后，系统会保存来源批次并进入成本核对。" action={<Button variant="primary" icon={Plus} onClick={startImport}>导入月度台账</Button>} /></Panel>
-      ) : filteredItems.length === 0 ? (
-        <Panel><EmptyState icon={FileSpreadsheet} title="没有匹配的月度账本" description="可按月份，例如“2026-08”，或账本状态搜索。" /></Panel>
       ) : (
-        <div className="ledger-card-grid">
-          {filteredItems.map((ledger) => {
-            const progress = ledgerProgress(ledger);
-            const current = ledger.currentResult ?? currentLedgerResult(ledger);
-            return (
-              <Panel className="ledger-card" key={ledger.id} aria-current={scope.context?.selected?.id === ledger.id ? 'true' : undefined}>
-                <div className="ledger-card-head">
-                  <div><h2>{formatLedgerPeriod(ledger.period)}</h2><Badge tone={ledgerStateTones[ledger.status] ?? "neutral"}>{ledgerStateLabels[ledger.status] ?? ledger.status}</Badge></div>
-                  <span className="ledger-card-head-actions"><button aria-label={`删除 ${formatLedgerPeriod(ledger.period)} 账本`} title="删除账本" onClick={() => setDeleteTarget(ledger)}><Trash2 size={18} /></button></span>
-                </div>
-                <div className="ledger-metrics">
-                  <span>销售金额 <strong className="mono">{money(ledger.summary?.revenueExact ?? ledger.summary?.revenue ?? 0)}</strong></span>
-                  <span>总销量 <strong className="mono">{groupedAmount(ledger.summary?.quantityExact ?? ledger.summary?.quantity ?? 0)}</strong></span>
-                  <span className="ledger-month-profit">月度利润 <strong data-result={current.profit == null ? undefined : current.profit < 0 ? 'loss' : 'profit'}>{current.profit != null ? money(displayMoneyToCents(current.profitExact ?? current.profit)) : "待核算"}</strong></span>
-                  <small>{current.label}{current.state === 'deduction_pending' ? ' · 当前金额为未扣款基础' : ''}</small>
-                  <ProgressBar value={progress} tone={progress === 100 ? "success" : "warning"} label={`成本确认进度 ${progress}%`} />
-                </div>
-                <div className="ledger-card-footer"><Button icon={BarChart3} onClick={() => openProfit(ledger.id)}>继续核算</Button><Button variant="ghost" onClick={() => setSourceLedger(ledger)}>台账来源</Button></div>
-              </Panel>
-            );
-          })}
-        </div>
+        <LedgerCollection items={items} labels={ledgerStateLabels} loading={loadingResults}
+          selectedId={scope.context?.selected?.id} onOpen={openProfit} onSources={setSourceLedger} onDelete={setDeleteTarget}
+          onImport={id => navigate('/import-preview?' + new URLSearchParams({ledger:id}), { state:{ importReturnTo:'/ledger' + location.search } })} />
       )}
 
       <Modal size="small" open={Boolean(deleteTarget)} title="删除月度账本？" description="将删除该月份的台账原件、销售明细、ERP 回传、成本批次、人工成本、利润结果和报告历史。删除后只能从备份恢复。" onClose={() => { if (!deleting) setDeleteTarget(null); }} footer={<><Button disabled={deleting} onClick={() => setDeleteTarget(null)}>取消</Button><Button variant="danger" loading={deleting} disabled={deleting} onClick={deleteLedger}>确认删除{deleteTarget ? formatLedgerPeriod(deleteTarget.period) : ""}</Button></>}><p className="modal-note">备份不是必需步骤。<button className="inline-link" disabled={deleting} onClick={() => { setDeleteTarget(null); navigate("/data-security"); }}>先去备份中心</button></p></Modal>

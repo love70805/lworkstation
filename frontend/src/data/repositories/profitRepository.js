@@ -35,6 +35,8 @@ import { runtimeConfig } from "../../config/runtimeConfig";
 import { db } from "../db/clientDatabase";
 import { readLedgerSalesRows, ledgerSnapshotRevision, observeLedgerSnapshotRevision, forEachLedgerChunk } from './ledgerReadCache';
 import { readProfitPageSales } from './profitPageSalesRepository';
+import { readPageSaleChunks } from './ledgerPageSalesRepository';
+import { visitPageSaleIdentities } from '../../domain/ledgerPageSales';
 import { readActionCostFacts, readActionCostRows, readActionHeaderIndex, readCostIds, readIndexedProfitCosts, completeProfitResolutionIndex } from './profitCostIndex';
 import { hasOpenCostReview } from '../../lib/costReviewActivity';
 import { runDerivedComputation } from './derivedComputationService';
@@ -2638,7 +2640,7 @@ export async function getLedgerSnapshot(ledgerId, options = {}) {
   return options.profitPage ? withProfitRead(read) : read();
 }
 
-async function readLedgerSnapshot(ledgerId, { summaryOnly = false, profitPage = false, requestedMode } = {}) {
+async function readLedgerSnapshot(ledgerId, { summaryOnly = false, profitPage = false, overviewOnly = false, requestedMode } = {}) {
   await observeLedgerSnapshotRevision();
   const dataVersion = ledgerSnapshotRevision();
   const original = await db.ledgers.get(ledgerId);
@@ -2648,7 +2650,7 @@ async function readLedgerSnapshot(ledgerId, { summaryOnly = false, profitPage = 
   if (ledger.workspaceId !== member.workspaceId) return null;
   const accountingMode = ['weighted', LOWEST_ACCOUNTING].includes(requestedMode) ? requestedMode : await readAccountingMode(ledger.workspaceId);
   const [sales, batches, originalCosts, approvals, profitLines] = await Promise.all([
-    profitPage ? readProfitPageSales(ledger) : readLedgerSalesRows(member.workspaceId, ledgerId),
+    profitPage ? readProfitPageSales(ledger, { overviewOnly }) : readLedgerSalesRows(member.workspaceId, ledgerId),
     summaryOnly ? [] : db.importBatches.where("ledgerId").equals(ledgerId).toArray(),
     accountingMode === LOWEST_ACCOUNTING ? [] : profitPage ? readProfitPageCosts(ledger) : readOwnedLedgerCosts(ledger),
     db.costApprovals.where("ledgerId").equals(ledgerId).toArray(),
@@ -2699,9 +2701,9 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
     const member = await getActiveMemberContext();
     if (ledgers.some(ledger => ledger.workspaceId !== member.workspaceId)) throw new Error('账本成本摘要不属于当前工作区。');
     const mode = await readAccountingMode(member.workspaceId);
-    const projected = await Promise.all(ledgers.map(async original => {
+    const project = async original => {
       const ledger = operatingLedger(original);
-      if (mode === 'historical_lowest') return (await getLedgerSnapshot(ledger.id, { summaryOnly: true, profitPage: true }))?.ledger ?? ledger;
+      if (mode === LOWEST_ACCOUNTING) return (await getLedgerSnapshot(ledger.id, { summaryOnly:true, profitPage:true, overviewOnly:true }))?.ledger ?? ledger;
       const summaryVersion = ledger.costSummary?.identityPolicyVersion;
       if (summaryVersion === LEDGER_COST_IDENTITY_VERSION) return ledger;
       let priorCoverageApplies = summaryVersion === 'ledger-cost-identity@2-shared-manual';
@@ -2715,8 +2717,7 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
         revision, revisionReader: selectionFactsRevision, persist: false, compute: async () => {
           const saleIdentities = new Map(), latest = new Map(), batchStates = new Map();
           let needsOwnershipProof = false, invalidSales = false, foreignSales = false, foreignBatch = false, foreignCost = false;
-          await db.salesRows.where('ledgerId').equals(ledger.id).each(row => {
-            if (row.workspaceId && row.workspaceId !== ledger.workspaceId) { foreignSales = true; return; }
+          const addIdentity = row => {
             if (!row.workspaceId) needsOwnershipProof = true;
             // Historical sales rows may carry only ledgerId. The owned ledger
             // proves their scope; this read projection never rewrites the row.
@@ -2726,6 +2727,15 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
             const identityKey = JSON.stringify([storeIdentity(row.store), canonicalPlatformSku(sku), skc ? canonicalPlatformSkc(skc) : '']);
             saleIdentities.set(identityKey, { workspaceId: ledger.workspaceId, ledgerId: row.ledgerId,
               store: row.store, platformSku: row.platformSku ?? row.sku, platformSkc: row.platformSkc });
+          };
+          // Share the bounded source scan with the monthly list. A shard
+          // filters foreign rows but carries the fact they were present.
+          await readPageSaleChunks(ledger.workspaceId, ledger.id, {
+            parent:ledger,
+            visitShard(chunks) {
+              if (chunks.some(chunk => chunk.foreign)) foreignSales = true;
+              visitPageSaleIdentities(chunks, ledger.id, addIdentity);
+            },
           });
           if (foreignSales) throw new Error('台账存在跨工作区来源记录，请恢复完整备份后再核算。');
           if (invalidSales) throw new Error('台账来源缺少平台 SKU，请核对导入记录后再核算。');
@@ -2754,7 +2764,7 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
           const erpCosts = currentCosts.filter(row => row.withinPeriod);
           if (priorCoverageApplies && !erpCosts.some(row => row.unitCost === 0)) return null;
           const approvals = [];
-          await db.costApprovals.where('ledgerId').equals(ledger.id).each(row => {
+          const projectApproval = row => {
             if (row.workspaceId && row.workspaceId !== ledger.workspaceId) return;
             const snapshot = manualSnapshot(row);
             approvals.push({ id: row.id, workspaceId: row.workspaceId, ledgerId: row.ledgerId, platformSku: row.platformSku,
@@ -2762,7 +2772,10 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
               status: row.status, approvedAmount: row.approvedAmount, unitCost: row.unitCost, currency: row.currency,
               approvedBy: row.approvedBy, approvedAt: row.approvedAt, reason: row.reason,
               referenceCost: snapshot && { kind: snapshot.kind, store: snapshot.store } });
-          });
+          };
+          const records = db.costApprovals.where('ledgerId').equals(ledger.id);
+          if (await records.count() <= 512) (await records.toArray()).forEach(projectApproval);
+          else await records.each(projectApproval);
           // Period eligibility was already checked above, before discarding the
           // purchase payload. Coverage still owns manual priority and counts.
           const result = calculateLedgerCostCoverage({ salesRows, erpCosts, approvals, workspaceId: ledger.workspaceId, ledgerId: ledger.id });
@@ -2771,7 +2784,13 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
           return result;
         } });
       return coverage ? { ...ledger, ...buildLedgerCoveragePatch(ledger, coverage, ledger.updatedAt) } : ledger;
-    }));
+    };
+    // Read in the same order as the overview so both paths can share a
+    // bounded scan instead of competing for every month's sales at once.
+    const projected = new Array(ledgers.length);
+    const order = ledgers.map((ledger, index) => ({ ledger, index }))
+      .sort((a,b) => String(b.ledger.period).localeCompare(String(a.ledger.period)));
+    for (const { ledger, index } of order) projected[index] = await project(ledger);
     assertSourceRevision(revision, selectionFactsRevision);
     return projected;
   });

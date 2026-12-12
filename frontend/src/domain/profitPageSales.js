@@ -6,14 +6,14 @@ import { groupImportedSales } from '../lib/profit';
 // Page-only inputs. Reports, exports and evidence keep using the original sales.
 // Keep both ends of an identity in source order: coverage uses the last spelling
 // for a store/SKU, while evidence matching also uses the first observed parent.
-export function prepareProfitPageSales(sales) {
+export function prepareProfitPageSales(sales, { overviewOnly = false } = {}) {
   const identities = new Map(), references = new Map();
   for (let i = 0; i < sales.length; i++) {
     const row = sales[i];
     const key = JSON.stringify([row.workspaceId,row.ledgerId,row.store,row.platformSku,row.sku,row.platformSkc,row.supplierNumber,row.attribute]);
     const ends = identities.get(key);
     if (ends) ends[1] = i; else identities.set(key,[i,i]);
-    if (row.hasDirectUnitCost) references.set(`${row.groupKey ?? createLedgerGroupKey(row)}::${row.skuKey ?? createLedgerSkuKey(row)}`,
+    if (!overviewOnly && row.hasDirectUnitCost) references.set(`${row.groupKey ?? createLedgerGroupKey(row)}::${row.skuKey ?? createLedgerSkuKey(row)}`,
       new Decimal(row.directUnitCost ?? 0).toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber());
   }
   const rows = [...new Set([...identities.values()].flat())].sort((a,b)=>a-b).map(i=>{
@@ -22,13 +22,17 @@ export function prepareProfitPageSales(sales) {
   });
   // The compact collection controls need product identities and totals, never a
   // list of all sale order IDs. Attribute evidence in the full editor remains raw.
-  const lines = groupImportedSales(sales).map(({sourceRows,orderIds,...line})=>line);
+  // The monthly overview and top-five list use the exact report groups and
+  // the same identity evidence, but never open the editable collection rows.
+  const lines = overviewOnly ? [] : groupImportedSales(sales).map(({sourceRows,orderIds,...line})=>line);
   let groups, reportError;
   try { groups = groupReportSales(sales, true); }
   catch (error) { reportError = error.message; groups = []; }
-  const wanted = new Set(groups.map(g=>g.sourceRows[0].id));
   const firstOrders = new Map();
-  for (const row of sales) if (wanted.has(row.id)) firstOrders.set(row.id, row.order1688);
+  if (!overviewOnly) {
+    const wanted = new Set(groups.map(g=>g.sourceRows[0].id));
+    for (const row of sales) if (wanted.has(row.id)) firstOrders.set(row.id, row.order1688);
+  }
   return { rows, lines, groups, references, firstOrders, reportError };
 }
 

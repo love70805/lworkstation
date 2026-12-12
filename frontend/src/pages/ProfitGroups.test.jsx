@@ -6,7 +6,8 @@ import ProfitGroups from './ProfitGroups';
 import { indexProfitRowsBySkc } from '../lib/profit';
 import { clearProfitViewState } from '../lib/profitViewState';
 
-const columns = [{ accessorKey: 'id', header: '平台 SKU', cell: ({ getValue }) => getValue() }];
+const columns = [{ accessorKey: 'id', header: '平台 SKU', cell: ({ getValue }) => getValue() },
+  ...['qty','revenue','unitCost','purchaseCost','warehouseCost','profit','costStatus'].map(id => ({ id, header:id, cell:() => null }))];
 function makeGroup(index, count = 1) {
   const rows = Array.from({ length: count }, (_, variant) => ({
     groupKey: String(index), store: '甲', platformSkc: `SKC${index}`, groupSkc: `SKC${index}`,
@@ -34,12 +35,31 @@ const render = props => act(async () => root.render(<ProfitGroups columns={colum
   storeSkuCount={props.groups.reduce((count, group) => count + group.variants.length, 0)} {...props} />));
 const pageToggle = () => host.querySelector('.profit-table-heading button');
 
+it('reflects individually opening and closing the entire result set and jumps to later groups', async () => {
+  const groups = [makeGroup(1), makeGroup(2)];
+  await render({ groups });
+  for (const toggle of host.querySelectorAll('.profit-group-toggle')) await click(toggle);
+  expect(pageToggle().textContent).toBe('收起全部明细');
+  expect(pageToggle().getAttribute('aria-expanded')).toBe('true');
+  await click(pageToggle());
+  expect(host.querySelector('.profit-variant-row')).toBeNull();
+  await click(pageToggle());
+  for (const toggle of host.querySelectorAll('.profit-group-toggle')) await click(toggle);
+  expect(pageToggle().textContent).toBe('展开全部明细');
+  await render({ groups: Array.from({ length: 38 }, (_, index) => makeGroup(index)) });
+  const jump = host.querySelector('[aria-label="利润分组页码"]');
+  await act(async () => { jump.value = '3'; jump.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(host.querySelector('.profit-group-toggle').textContent).toContain('SKC36');
+  expect(host.querySelector('.profit-groups-pagination').textContent).toContain('4 / 4 页');
+});
+
 it('keeps the exact cents and sub-cent digits in grouped positive sales and losses', async () => {
   const groups = indexProfitRowsBySkc([{store: '甲', groupSkc: 'A', platformSku: 'SKU1', qty: 1400,
-    revenueExact: '23456.7891', finalizable: true, profitExact: '-1234.56'}]);
+    revenueExact: '23456.7891', warehouseCostExact:'123.4567', purchaseCostExact:'24567.8924', finalizable: true, profitExact: '-1234.56'}]);
   await render({ groups });
-  expect(host.querySelector('.profit-group-toggle').textContent).toContain('1,400 件 · 销售 ¥23,456.7891 · 利润 ¥-1,234.56');
-  expect(host.querySelector('.profit-group-toggle .profit-negative').textContent).toBe('¥-1,234.56');
+  const row = host.querySelector('.profit-group-summary');
+  expect([...row.cells].slice(1).map(cell => cell.textContent)).toEqual(['1,400','¥23,456.7891','—','¥24,567.8924','¥123.4567','¥-1,234.56','成本已齐']);
+  expect(row.querySelector('.profit-negative').textContent).toBe('¥-1,234.56');
 });
 
 it('summarizes only visible groups, then refreshes the active page when a row changes', async () => {
@@ -53,12 +73,17 @@ it('summarizes only visible groups, then refreshes the active page when a row ch
   expect(readRevenue).not.toHaveBeenCalled();
   await click(host.querySelector('.profit-groups-pagination button:last-child'));
   expect(readRevenue).toHaveBeenCalledOnce();
-  expect(host.querySelector('.profit-group-toggle').textContent).toContain('销售 ¥0.0099999999999999999');
+  expect(host.querySelector('.profit-group-summary').cells[2].textContent).toBe('¥0.0099999999999999999');
   await show();
   expect(readRevenue).toHaveBeenCalledOnce();
   rows[12] = { ...rows[12], revenueExact: '2.58', finalizable: false };
   await show();
-  expect(host.querySelector('.profit-group-toggle').textContent).toContain('销售 ¥2.58 · 利润 待核对');
+  const updated = host.querySelector('.profit-group-summary');
+  expect(updated.cells[2].textContent).toBe('¥2.58');
+  expect(updated.cells[4].textContent).toBe('待核对');
+  expect(updated.cells[6].textContent).toBe('待核对');
+  await click(updated.cells[6]);
+  expect(host.querySelector('.profit-variant-row').cells).toHaveLength(columns.length);
 });
 
 it('shares a header across groups, keeps collapsed rows unmounted and restores the first page for a missing-cost request', async () => {
@@ -101,12 +126,12 @@ it('pages large groups separately and uses the same column layout for every visi
   groups[0].supplierNumber = '供方-1';
   groups[1].platformSkc = '';
   groups[1].supplierNumber = '供方-2';
-  const detailColumns = [...columns, { id: 'store', header: '店铺', cell: () => '甲' }];
+  const detailColumns = [columns[0], { id: 'store', header: '店铺', cell: () => '甲' }];
   await render({ groups, columns: detailColumns });
   await click(pageToggle());
   const [first, second] = host.querySelectorAll('tbody');
   expect(host.querySelectorAll('thead th')).toHaveLength(2);
-  expect(first.querySelector('th[scope="rowgroup"]').colSpan).toBe(2);
+  expect(first.querySelector('th[scope="rowgroup"]').parentElement.cells).toHaveLength(2);
   expect(first.querySelectorAll('.profit-variant-row')).toHaveLength(20);
   expect(second.querySelectorAll('.profit-variant-row')).toHaveLength(3);
   expect(second.querySelector('.profit-group-toggle strong').textContent).toContain('供方货号 供方-2');

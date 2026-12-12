@@ -22,6 +22,8 @@ const MAX_MEMORY_ROWS = 600000;
 const MAX_DISK = 24;
 const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
 const MAX_DISK_BYTES = 64 * 1024 * 1024;
+const MAX_NAVIGATION_ENTRIES = 4;
+const MAX_NAVIGATION_BYTES = 512 * 1024;
 const tableReaders = new Map();
 const tablesChangedInTransaction = new WeakMap();
 const inboxTokens = new Map();
@@ -267,7 +269,8 @@ function persistEntry(entry, revision, revisionReader) {
         await derivedCacheDb.transaction('rw', derivedCacheDb.entries, derivedCacheDb.metadata, async () => {
           assertSourceRevision(revision, revisionReader);
           await derivedCacheDb.entries.put(entry);
-          await derivedCacheDb.metadata.put({ key: entry.key, bytes: entry.bytes, createdAt: entry.createdAt, namespace: entry.namespace });
+          await derivedCacheDb.metadata.put({ key: entry.key, bytes: entry.bytes, createdAt: entry.createdAt,
+            namespace: entry.namespace, navigation: entry.navigation });
           const entries = await derivedCacheDb.metadata.orderBy('createdAt').reverse().toArray();
           // A single inbox recovery can insert a dozen short-lived results.
           // Keep a bounded set of recent chart results ahead of those entries.
@@ -282,7 +285,13 @@ function persistEntry(entry, revision, revisionReader) {
             charts.add(item.key);
             chartBytes += item.bytes;
           }
-          entries.sort((a, b) => Number(charts.has(b.key)) - Number(charts.has(a.key)));
+          // Reserve at most four compact final views within the same count and
+          // byte limits. A single multi-month read creates dozens of temporary
+          // entries and would otherwise evict the page the user just left.
+          const preferred = new Set(charts);
+          for (const item of entries.filter(item => item.navigation && item.bytes <= MAX_NAVIGATION_BYTES)
+            .slice(0, MAX_NAVIGATION_ENTRIES)) preferred.add(item.key);
+          entries.sort((a, b) => Number(preferred.has(b.key)) - Number(preferred.has(a.key)));
           let size = 0, count = 0;
           const expired = entries.filter(item => {
             // Superseded final projections must not crowd out unchanged ledger
@@ -302,7 +311,7 @@ function persistEntry(entry, revision, revisionReader) {
   });
 }
 
-export async function cachedDerived({ scope, formula, revisionReader = sourceRevision, revision = revisionReader(), compute, persist = true, boundedMemory = false, measure = derivedValueBytes, onStatus = () => {} }) {
+export async function cachedDerived({ scope, formula, revisionReader = sourceRevision, revision = revisionReader(), compute, persist = true, navigation = false, boundedMemory = false, measure = derivedValueBytes, onStatus = () => {} }) {
   assertSourceRevision(revision, revisionReader);
   const key = JSON.stringify([formula, scope, revision]);
   if (memory.has(key)) { onStatus('ready'); return memory.get(key); }
@@ -321,7 +330,7 @@ export async function cachedDerived({ scope, formula, revisionReader = sourceRev
       memorySize = await measure(value);
       if (persist && durable) {
         try {
-          if (memorySize <= MAX_ENTRY_BYTES) await persistEntry({ key, namespace: JSON.stringify([formula, scope]), value, bytes: memorySize, createdAt: Date.now() }, revision, revisionReader);
+          if (memorySize <= MAX_ENTRY_BYTES) await persistEntry({ key, namespace: JSON.stringify([formula, scope]), value, bytes: memorySize, createdAt: Date.now(), navigation }, revision, revisionReader);
         } catch { /* quota/private mode must not block a correct calculation */ }
       }
     }

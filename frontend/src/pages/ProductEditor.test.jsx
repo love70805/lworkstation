@@ -199,6 +199,54 @@ describe("product editing workflow", () => {
     await waitFor(async () => (await db.products.get(product.id)).name === "重试后修改");
   });
 
+  it("edits several new rows before SKU entry without overwriting the SKU sharing a prefix or its supplier", async () => {
+    const { product } = await saveProductCatalogRecord({ draft, status:"draft" });
+    await mount(`/products/edit?product=${product.id}`);
+    await click("添加供应商");
+    await change(input("供应商 2 名称"), "备用供货");
+    await click("添加规格");
+    await click("添加规格");
+    await change(input("第 2 个规格名称"), "蓝色");
+    await change(input("第 3 个规格名称"), "白色");
+    await change(input("第 3 个平台 SKU"), "　");
+    expect(container.querySelector('.prestorage-editor-status').textContent).toContain('平台 SKU');
+    await change(input("第 2 个平台 SKU"), "SKU-A");
+    expect(button("保存预存资料").disabled).toBe(true);
+    await change(input("第 2 个平台 SKU"), "SKU-A2");
+    await change(input("第 2 个平台 SKU"), "");
+    await change(input("第 2 个平台 SKU"), "SKU-A2");
+    expect(input("第 2 个规格名称").value).toBe("蓝色");
+    await act(async()=>input("删除第 3 个规格").click());
+    expect(button("保存预存资料").disabled).toBe(false);
+    await click("保存预存资料");
+    await waitFor(async () => await db.platformSkus.count() === 2);
+    expect((await db.platformSkus.toArray()).map(sku=>[sku.platformSku, sku.attribute]).sort()).toEqual([["SKU-A","红色"], ["SKU-A2","蓝色"]]);
+    const saved = delayedWrite.input.draft;
+    expect(saved.suppliers).toHaveLength(2);
+    for (const supplier of saved.suppliers) expect(supplier.variants.map(variant=>variant.platformSku)).toEqual(["SKU-A","SKU-A2"]);
+    expect(saved.fieldEdits?.variants?.["蓝色"]).toBeUndefined();
+  });
+
+  it("matches new rows in a sparse supplier even while a duplicate SKU is being edited or removed", async () => {
+    const { product } = await saveProductCatalogRecord({ draft, status:"draft" });
+    const variants = [...draft.variants, {platformSku:'SKU-B', attribute:'蓝色'}];
+    const suppliers = [{id:'main', variants}, {id:'other', supplierName:'乙', variants:[{platformSku:'SKU-B', purchaseUnitPrice:11, purchasePackCount:1}]}];
+    editorSnapshotOverride.value = {mode:"product", product, draft:{...draft, variants, suppliers}};
+    await mount(`/products/edit?product=${product.id}`);
+    await click("添加规格");
+    await click("添加规格");
+    await change(input("第 3 个平台 SKU"), "SKU-B");
+    await change(input("第 3 个平台 SKU"), "SKU-B3");
+    await change(input("第 4 个平台 SKU"), "SKU-B");
+    await act(async()=>input("删除第 4 个规格").click());
+    expect(input("乙 SKU-B 采购价").value).toBe("11");
+    expect(input("乙 SKU-B3 采购价").value).toBe("");
+    expect(container.querySelector(".excluded-variants")).toBeNull();
+    await click("保存预存资料");
+    await waitFor(() => delayedWrite.input?.draft.variants.length === 3);
+    expect(delayedWrite.input.draft.suppliers[1].variants.map(item=>item.platformSku)).toEqual(["SKU-B","SKU-B3"]);
+  });
+
   it("explicitly confirms an existing attribute from its source without requiring a text change", async () => {
     const { product } = await saveProductCatalogRecord({ draft, status: "draft" });
     editorSnapshotOverride.value = { mode: "product", product, draft: { ...draft, suppliers: [] }, prefill: { conflicts: [{ platformSku: "SKU-A", field: "attribute", candidates: [{ value: "蓝色", sources: [{ kind: "erp" }] }] }] } };

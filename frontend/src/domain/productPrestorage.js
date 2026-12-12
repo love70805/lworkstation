@@ -45,7 +45,9 @@ export function productPrestorageReadiness({ draft = {}, prefill = {}, historica
   const identityConflicts = (draft.identityConflicts ?? prefill.identityConflicts ?? []).filter(item => !excluded.has(canonicalPlatformSku(item.platformSku)));
   if (identityConflicts.length) add('identity_conflict', '商品身份冲突');
   if (draft.legacyStatusConflict && !draft.statusEdited) add('status_conflict', '商品状态待选择');
-  const included = new Set(variants.map(variant => canonicalPlatformSku(variant.platformSku)));
+  // A row is editable before the user has entered an identifier. It was
+  // already listed as missing above and cannot resolve a source conflict.
+  const included = new Set(variants.filter(variant => text(variant.platformSku)).map(variant => canonicalPlatformSku(variant.platformSku)));
   (prefill.conflicts ?? []).filter(item => included.has(canonicalPlatformSku(item.platformSku))
     && !draft.fieldEdits?.variants?.[canonicalPlatformSku(item.platformSku)]?.[item.field]).forEach(item => add(`conflict_${item.platformSku}_${item.field}`, '资料来源冲突', item.platformSku));
   return { ready: missing.length === 0, missing, labels: [...new Set(missing.map(item => item.label))], references };

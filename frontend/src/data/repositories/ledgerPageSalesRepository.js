@@ -4,7 +4,7 @@ import { cachedDerived, observeTableRevision, ledgerTableRevision } from '../db/
 import { packPageSales } from '../../domain/ledgerPageSales';
 import { capturePageSaleIdentities } from './saleIdentityProjection';
 
-export async function readPageSaleChunks(workspaceId, ledgerId, { parent, cache = true } = {}) {
+export async function readPageSaleChunks(workspaceId, ledgerId, { parent, cache = true, visitShard } = {}) {
   const ledger = parent ?? await db.ledgers.get(ledgerId);
   if (!ledger || ledger.id !== ledgerId || ledger.workspaceId !== workspaceId) throw new Error('账本不属于当前工作区。');
   await Promise.all([db.salesRows.count(), observeTableRevision('salesRows')]);
@@ -39,7 +39,8 @@ export async function readPageSaleChunks(workspaceId, ledgerId, { parent, cache 
       }
       return parts;
     }, keys.length > 2048);
-    chunks.push(...shard);
+    if (visitShard) visitShard(shard);
+    else chunks.push(...shard);
   }
   identities?.finish(keys.length);
   return chunks;

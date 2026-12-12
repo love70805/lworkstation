@@ -4,6 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   Activity,
   ArrowLeft,
+  ArrowUp,
   Archive,
   Bell,
   CalendarDays,
@@ -66,8 +67,10 @@ function readStoredNotificationIds() {
 }
 
 function readStoredSidebarCollapsed() {
-  const stored = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-  return stored === "true" ? true : stored === "false" ? false : null;
+  try {
+    const stored = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    return stored === "true" ? true : stored === "false" ? false : null;
+  } catch { return null; }
 }
 
 function readCompactSidebar() {
@@ -84,7 +87,24 @@ function formatCheckTime(value) {
 const readShellSummary = () => getWorkspaceOperationalSummary({ includeRecordCount: false });
 const readMaintenanceNavigation = () => getWorkspaceOperationalSummary({ includeRecordCount: false, navigationOnly: true });
 
-export default function AppShell({ children, pageClass = "" }) {
+function ScrollShortcut({ period }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const update = () => setVisible(window.scrollY > 160);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
+  if (!visible) return null;
+  return <button type="button" className="topbar-to-start" title="返回顶部" aria-label="返回顶部" onClick={() => {
+    document.getElementById('main-content')?.focus({ preventScroll:true });
+    window.scrollTo({ top:0, behavior:'auto' });
+  }}>
+    {period && <span>{period}</span>}<ArrowUp size={16} aria-hidden="true" /><span>返回顶部</span>
+  </button>;
+}
+
+export default function AppShell({ children, pageClass = "", overviewPeriod }) {
   const location = useLocation();
   const { pathname } = location;
   const navigate = useNavigate();
@@ -232,7 +252,9 @@ export default function AppShell({ children, pageClass = "" }) {
   }, [openDialog, desktopRuntime]);
 
   useEffect(() => {
-    if (sidebarCollapsed !== null) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed));
+    if (sidebarCollapsed === null) return;
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed)); }
+    catch { /* Keep the navigation usable even when local preferences cannot be persisted. */ }
   }, [sidebarCollapsed]);
 
   useEffect(() => {
@@ -295,7 +317,8 @@ export default function AppShell({ children, pageClass = "" }) {
   const persistReadNotifications = (ids) => {
     const compact = ids.slice(-50);
     setReadNotificationIds(compact);
-    localStorage.setItem(READ_NOTIFICATIONS_KEY, JSON.stringify(compact));
+    try { localStorage.setItem(READ_NOTIFICATIONS_KEY, JSON.stringify(compact)); }
+    catch { /* Keep notifications usable for this session when storage is unavailable. */ }
   };
 
   const openNotification = (notification) => {
@@ -415,6 +438,7 @@ export default function AppShell({ children, pageClass = "" }) {
             : trendOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(trendOrigin.href,trendReturnLocation(trendOrigin))}><ArrowLeft size={17} />{trendOrigin.area === 'observation' ? '返回工作区首页' : '返回趋势明细'}</button>
             : backTarget ? <IconButton icon={ArrowLeft} label="返回上一级" className="global-back" onClick={goBack} /> : null}
           <span className="topbar-location">{navigation.find(item => isActive(pathname, item))?.label}</span>
+          <ScrollShortcut period={overviewPeriod || (navigationSearch && ['/profit','/ledger'].includes(pathname) ? navigationContext.ledger.period : null)} />
         </div>
         {desktopRuntime?.edition === "beta" && <span className="edition-indicator" title={APP_VERSION_LABEL}>Beta 独立工作区</span>}
         <div className="topbar-actions" ref={menuRef} onKeyDown={menuKeys}>

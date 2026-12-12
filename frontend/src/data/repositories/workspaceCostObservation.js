@@ -3,37 +3,21 @@ import { readCachedReportProducts } from './derivedComputationService';
 import { getActiveMemberContext } from './selectionRepository';
 import { db } from '../db/clientDatabase';
 import { readProfitPageSales } from './profitPageSalesRepository';
+import Dexie from 'dexie';
 import { retrySourceRead, assertSourceRevision, sourceRevision, observeSourceRevision } from '../db/derivedCache';
+import { salesRanking, cachedSalesLeaders, rankRevision } from './salesLeaders';
 import { adoptedCostEvidence, selectedPurchaseBasis } from '../../domain/erpPurchaseEvidence';
 import { CostFraction, Exact, sumCostAmounts } from '../../domain/profitAmounts';
 import { canonicalPlatformSku } from '../../domain/identifiers';
 
-// Rank on sales only. Older months count for a SKU until it has three
-// recorded months, even when another SKU sold more recently.
-async function rankProducts(workspaceId) {
-  const ledgers = await db.ledgers.where('workspaceId').equals(workspaceId).reverse().sortBy('period');
-  const ranked = new Map();
+async function rankProducts(ledgers) {
+  const ranking = salesRanking();
   for (const ledger of ledgers) {
-    const {groups, rows, reportError} = await readProfitPageSales(ledger);
+    const {groups, rows, reportError} = await readProfitPageSales(ledger, { overviewOnly:true });
     if (reportError && rows.length) throw new Error(ledger.period + ' · ' + reportError);
-    for (const row of groups) {
-      const key = row.canonicalPlatformSku;
-      if (!key) continue;
-      let item = ranked.get(key);
-      if (!item) {
-        item = {key, ledgerId:ledger.id, period:ledger.period, months:0, revenue:new Exact(0)};
-        ranked.set(key, item);
-      }
-      if (item.lastPeriod !== ledger.period) {
-        if (item.months === 3) continue;
-        item.months++;
-        item.lastPeriod = ledger.period;
-      }
-      item.revenue = item.revenue.plus(row.revenueExact);
-    }
+    ranking.add(ledger, groups);
   }
-  return [...ranked.values()].sort((a,b) => b.revenue.cmp(a.revenue)
-    || b.period.localeCompare(a.period) || a.key.localeCompare(b.key)).slice(0,5);
+  return ranking.topFive();
 }
 
 function latestProduct({key, ledgerId, period, revenue}, {ledger, products, identities}) {
@@ -51,7 +35,7 @@ function latestProduct({key, ledgerId, period, revenue}, {ledger, products, iden
     }
   }
   return {
-    key, ledgerId, period, mode:ledger.accountingMode, recentRevenue:revenue.toFixed(),
+    key, ledgerId, period, mode:ledger.accountingMode, recentRevenue:revenue,
     sku:rows[0].platformSku, skc:rows[0].platformSkc || '',
     specifications:[...specifications],
     stores:[...stores].sort(),
@@ -64,13 +48,19 @@ function latestProduct({key, ledgerId, period, revenue}, {ledger, products, iden
 // lines. Only price the latest selling month of each of the five leaders.
 export function readTopCostProducts(workspaceId) {
   return retrySourceRead(async () => {
-    await observeSourceRevision();
+    const observable = await observeSourceRevision();
     const revision = sourceRevision();
     const checkWorkspace = async () => {
       if ((await getActiveMemberContext()).workspaceId !== workspaceId) throw new Error('工作区已切换，请刷新总览。');
     };
     await checkWorkspace();
-    const top = await rankProducts(workspaceId);
+    // Rank only on sales. Re-read the current costs and mode even when the
+    // five leaders have not changed, including after a manual correction.
+    const version = rankRevision();
+    const ledgers = await db.ledgers.where('workspaceId').equals(workspaceId).reverse().sortBy('period');
+    const top = observable && !Dexie.currentTransaction
+      ? await cachedSalesLeaders(workspaceId, ledgers, version, () => rankProducts(ledgers))
+      : await rankProducts(ledgers);
     const prices = new Map();
     for (const ledgerId of new Set(top.map(row => row.ledgerId))) {
       const snapshot = await getLedgerSnapshot(ledgerId, {summaryOnly:true, profitPage:true});

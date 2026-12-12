@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
+  FileUp,
   History,
   Hourglass,
   Inbox,
@@ -142,7 +143,10 @@ export default function WorkspacePortal({ onInitialTrend }) {
   // the overview responds, use only the same month's verified cost coverage.
   const coverage = (monthData ? currentMonth?.ledger : workflowLedger)?.costSummary;
   const costsReady = coverage?.missingCount === 0 && coverage.expectedCount !== 0 && (!monthData || profit?.state === 'current');
-  const nextStep = ledgerNextStep(workflowLedger, {
+  const emptyMonth = profit?.state === 'empty';
+  const summaryOnly = profit?.state === 'summary_only';
+  const nextStep = summaryOnly ? { key:'source', text:'本月仅有摘要，请在月度账本核对台账来源。' }
+    : emptyMonth ? { key:'import', text:'本月暂无销售明细，请先导入台账。' } : ledgerNextStep(workflowLedger, {
     loading: !ledgerScope.ready,
     missingCount: costsReady || coverage?.missingCount > 0 ? coverage.missingCount : null,
   });
@@ -150,9 +154,10 @@ export default function WorkspacePortal({ onInitialTrend }) {
   const homeQuery = workflowLedger ? new URLSearchParams({ ledger: workflowLedger.id }).toString() : '';
   const workflowQuery = workflowLedger ? new URLSearchParams({ ledger: workflowLedger.id, store: 'all', missing: '0' }).toString() : '';
   const trendOrigin = { entry:historyEntry, href:'/workspace?' + homeQuery, workspaceId:workflowLedger?.workspaceId };
-  const workflowStep = !workflowLedger ? 0 : resultsReady ? 3 : 1;
+  const workflowStep = !workflowLedger || emptyMonth || summaryOnly ? 0 : resultsReady ? 3 : 1;
   const workflowSteps = [
-    { title: "导入销售台账", detail: workflowLedger ? "沿用当前账本月份" : "先建立月度账本", path: `/import-preview?${workflowQuery}` },
+    summaryOnly ? { title:"核对台账来源", detail:"缺少销售明细", path:`/ledger?${workflowQuery}` }
+      : { title: "导入销售台账", detail: workflowLedger ? "沿用当前账本月份" : "先建立月度账本", path: `/import-preview?${workflowQuery}` },
     { title: "核对成本", detail: "ERP 默认，人工更正优先", path: workflowLedger ? profitWorkspaceHref(workflowQuery, 'cost') : "/import-preview" },
     { title: "查看本月利润", detail: "核对明细，按需导出", path: workflowLedger ? profitWorkspaceHref(workflowQuery, 'detail') : "/import-preview" },
   ];
@@ -179,11 +184,21 @@ export default function WorkspacePortal({ onInitialTrend }) {
   };
 
   return (
-    <AppShell pageClass="workspace-page">
+    <AppShell pageClass="workspace-page" overviewPeriod={workflowLedger?.period}>
       <PageHeader
         title="经营概览"
-        description={workflowLedger ? monthLabel + ' · 全部店铺' : noMonthLabel}
-        actions={<Button icon={healthChecked ? Check : RefreshCw} loading={checkingHealth} disabled={checkingHealth} onClick={runHealthCheck}>{healthChecked ? "总览已刷新" : "刷新总览"}</Button>}
+        context={workflowLedger ? '全部店铺' : noMonthLabel}
+        actions={<>
+          {workflowLedger && ledgerScope.context.ledgers?.length > 0 && <label className="workspace-month-picker">
+            <span>总览月份</span>
+            <select className="select-input" aria-label="总览月份" value={workflowLedger.id}
+              onChange={event => navigate('/workspace?' + new URLSearchParams({ledger:event.target.value}))}>
+              {ledgerScope.context.ledgers.map(ledger => <option key={ledger.id} value={ledger.id}>{ledger.period}</option>)}
+            </select>
+          </label>}
+          <Button icon={healthChecked ? Check : RefreshCw} loading={checkingHealth} disabled={checkingHealth} onClick={runHealthCheck}>{healthChecked ? "总览已刷新" : "刷新总览"}</Button>
+          {workflowLedger && <Button icon={FileUp} variant="primary" title="按文件日期识别月份" onClick={() => openStep('/import-preview')}>导入台账</Button>}
+        </>}
       />
 
       {!portalData || checkingHealth ? <div className="workspace-load-state" role="status" aria-live="polite"><RefreshCw className="spin" size={16} />正在读取工作区总览...</div> : null}
@@ -192,13 +207,18 @@ export default function WorkspacePortal({ onInitialTrend }) {
 
       {summary ? <div className="summary-metrics dashboard-metric-grid">
         <SummaryMetric className="dashboard-metric-card" icon={PackageCheck} tone="primary" label="已登记商品" value={summary.productCount ?? 0}
+          actionLabel="打开商品资料" onOpen={() => navigate('/products')}
           detail={`${summary.platformSkuCount ?? 0} 个平台 SKU（含草稿）`} />
         <SummaryMetric className="dashboard-metric-card" icon={Hourglass} label="待核算账本" value={summary.pendingLedgerTasks?.length ?? 0}
-          tone="warning" detail={summary.pendingLedgerTasks?.length ? '进入当前月份继续处理' : '当前账本均已处理'} />
+          actionLabel="查看月度账本" onOpen={() => navigate(workflowLedger ? '/ledger?' + workflowQuery : '/ledger')}
+          tone="warning" detail={summary.pendingLedgerTasks?.length ? '查看各月成本进度' : '暂无待核算账本'} />
         <SummaryMetric className="dashboard-metric-card" icon={ShoppingCart} tone="info" label={monthLabel + ' 销售额'}
+          actionLabel="查看该月账本" onOpen={workflowLedger ? () => navigate('/ledger?' + workflowQuery) : undefined}
           value={sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}
           detail={workflowLedger ? sales?.quantity != null ? `全部店铺 · ${groupedAmount(sales.quantityExact ?? sales.quantity)} 件` : '暂无销量' : noMonthLabel} />
         <SummaryMetric className="dashboard-metric-card" icon={CircleDollarSign} tone="success" label={monthLabel + ' 利润'}
+          actionLabel={summaryOnly ? '核对本月台账来源' : emptyMonth ? '导入本月台账' : '核对本月全部店铺的利润'}
+          onOpen={workflowLedger ? () => openStep(workflowSteps[emptyMonth || summaryOnly ? 0 : 2].path) : undefined}
           value={profit?.profit != null ? money(displayMoneyToCents(profit.profitExact ?? profit.profit)) : '--'}
           detail={workflowLedger ? `全部店铺 · ${profit?.label ?? (currentMonth?.error ? '读取失败' : '正在核算…')}` : noMonthLabel} />
       </div> : null}
@@ -254,13 +274,16 @@ export default function WorkspacePortal({ onInitialTrend }) {
         </div>
 
         <aside className="workspace-secondary">
-          <Panel className="dashboard-widget tasks-panel">
+          {summary && !taskItems.length ? <Panel className="dashboard-widget tasks-panel tasks-clear">
+            <div className="panel-title"><Inbox size={19} /><h2>当前待办</h2></div>
+            <span><Check size={15} />暂无待办</span>
+          </Panel> : <Panel className="dashboard-widget tasks-panel">
             <div className="panel-header"><div className="panel-title"><Inbox size={19} /><h2>当前待办</h2></div><span className="widget-count">{taskItems.length} 项</span></div>
-            {!summary ? <div className="task-empty" role="status">{portalData?.error ? '待办读取失败，请重试总览。' : '正在读取工作区待办…'}</div> : taskItems.length > 0 ? <>
+            {!summary ? <div className="task-empty" role="status">{portalData?.error ? '待办读取失败，请重试总览。' : '正在读取工作区待办…'}</div> : <>
               <div className="task-list">{taskItems.slice(0, 3).map(item => <WorkspaceTask key={item.path} item={item} navigate={navigate} />)}</div>
               {taskItems.length > 3 ? <details className="task-more"><summary>查看其余 {taskItems.length - 3} 项待办</summary><div className="task-list">{taskItems.slice(3).map(item => <WorkspaceTask key={item.path} item={item} navigate={navigate} />)}</div></details> : null}
-            </> : <div className="task-empty"><CircleDollarSign size={20} /><span>当前没有待办事项。</span></div>}
-          </Panel>
+            </>}
+          </Panel>}
 
           <WorkspaceCostObservation workspaceId={deferSecondary ? undefined : ledgerScope.context?.workspaceId} refresh={refresh} navigate={href => {
             trendCheckpoint.current?.();

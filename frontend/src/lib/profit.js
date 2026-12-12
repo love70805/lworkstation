@@ -91,6 +91,7 @@ export function summarizeProfitGroups(groups, cache) {
       quantityExact: summary.exactTotals.quantity,
       revenueExact: summary.exactTotals.revenue,
       purchaseCostExact: allFinalizable ? summary.exactTotals.purchaseCost : null,
+      warehouseCostExact: summary.exactTotals.warehouseCost,
       profitExact: allFinalizable ? summary.exactTotals.profit : null,
     };
     cache?.set(group.variants[0], { key: group.groupKey, rows: group.variants, result });

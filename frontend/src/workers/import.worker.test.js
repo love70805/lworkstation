@@ -5,6 +5,22 @@ import { readImportStage, readImportStageChunk, clearImportStages } from '../lib
 import { validateSalesRows } from '../lib/salesImport';
 
 afterEach(async () => { await clearImportStages('worker-test'); vi.unstubAllGlobals(); vi.doUnmock('../lib/workbookSheetChunks'); });
+it('formats numeric archive amounts for WPS, leaving identifiers, pending states and raw values unchanged', async () => {
+  vi.resetModules();
+  const messages = [];
+  vi.stubGlobal('self', { postMessage: message => messages.push(message) });
+  await import('./import.worker');
+  const rows = [{月份:'2026-10',当前利润:1.239}, {月份:'2026-11',当前利润:-0.414545454545455}, {月份:'2026-12',当前利润:'待核算'}];
+  await self.onmessage({data:{ type:'export', requestId:'ledger', sheetName:'月度账本', rows, columns:{当前利润:{width:20,format:'#,##0.00'}} }});
+  const sheet = XLSX.read(messages.at(-1).bytes, { type:'array', cellNF:true, cellStyles:true }).Sheets['月度账本'];
+  expect(sheet.B2).toMatchObject({t:'n', v:1.239, w:'1.24'});
+  expect(sheet.B3).toMatchObject({t:'n', v:rows[1].当前利润, w:'-0.41'});
+  expect(sheet.B4).toMatchObject({t:'s', v:'待核算'});
+  expect(sheet.A2).toMatchObject({t:'s', v:'2026-10'});
+  expect(sheet['!autofilter'].ref).toBe('A1:B4');
+  expect(sheet['!cols'][1].wch).toBeGreaterThanOrEqual(19);
+});
+
 it('keeps multiple-sheet choice and every source row after blank leading records', async () => {
   vi.resetModules();
   const messages = [];

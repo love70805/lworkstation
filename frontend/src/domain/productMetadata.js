@@ -11,7 +11,7 @@ export function productFieldEdits({ draft, existingProduct, existingSkus = [] })
   const previous = new Map(existingSkus.map(sku => [sku.canonicalPlatformSku ?? canonicalPlatformSku(sku.platformSku), sku]));
   edits.variants = { ...(existingProduct?.attributes?.fieldEdits?.variants ?? {}), ...(draft.fieldEdits?.variants ?? {}) };
   for (const variant of draft.variants ?? []) {
-    if (!variant.platformSku) continue;
+    if (!String(variant.platformSku ?? "").trim()) continue;
     const key = canonicalPlatformSku(variant.platformSku), old = previous.get(key);
     if (!old) continue;
     const edited = { ...(edits.variants[key] ?? {}) };
