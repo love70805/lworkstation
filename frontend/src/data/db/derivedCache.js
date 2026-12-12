@@ -28,6 +28,9 @@ const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const sharedInputs = new Set();
 const MAX_SHARED_INPUTS = MAX_CACHE_ENTRIES / 2;
 const MAX_SHARED_BYTES = 12 * 1024 * 1024;
+const recentSummaries = new Set();
+const MAX_SUMMARY_INPUTS = 8;
+const MAX_SUMMARY_BYTES = MAX_SHARED_BYTES / 3;
 const MAX_NAVIGATION_ENTRIES = 4;
 const MAX_NAVIGATION_BYTES = 512 * 1024;
 const tableReaders = new Map();
@@ -119,22 +122,35 @@ export function selectionFactsRevision() {
     return revision;
   } catch { factsClockAvailable = false; durable = false; return volatileFactsRevision; }
 }
-function preferSharedInput(key) {
-  if (memoryBytes.get(key) > MAX_SHARED_BYTES) return;
-  sharedInputs.add(key);
+// Reusable summaries share the same budget as the sales columns. A six-month
+// history can read more shards than there are protected slots and evict both
+// comparison months. Prefer at most two compared months and six history
+// inputs within that budget, leaving room for sales on the other pages.
+function trimInputs(inputs, count, limit, preferred) {
   let bytes = 0;
-  for (const input of sharedInputs) bytes += memoryBytes.get(input);
-  for (const input of sharedInputs) {
-    if (sharedInputs.size <= MAX_SHARED_INPUTS && bytes <= MAX_SHARED_BYTES) break;
-    sharedInputs.delete(input);
+  for (const input of inputs) bytes += memoryBytes.get(input);
+  for (const input of inputs) {
+    if (inputs.size <= count && bytes <= limit) break;
+    if (preferred?.has(input)) continue;
+    inputs.delete(input);
     bytes -= memoryBytes.get(input);
   }
+}
+function preferSharedInput(key, kind) {
+  if (memoryBytes.get(key) > MAX_SHARED_BYTES) return;
+  if (kind === 'summary' && memoryBytes.get(key) <= MAX_SUMMARY_BYTES) {
+    recentSummaries.delete(key);
+    recentSummaries.add(key);
+    trimInputs(recentSummaries, MAX_SUMMARY_INPUTS, MAX_SUMMARY_BYTES);
+  }
+  sharedInputs.add(key);
+  trimInputs(sharedInputs, MAX_SHARED_INPUTS, MAX_SHARED_BYTES, recentSummaries);
 }
 function oldestDisposableKey() {
   for (const key of memory.keys()) if (!sharedInputs.has(key)) return key;
   return memory.keys().next().value;
 }
-function removeMemory(key) { sharedInputs.delete(key); memory.delete(key); memoryReaders.delete(key); memoryBytes.delete(key); memoryNamespaces.delete(key); }
+function removeMemory(key) { recentSummaries.delete(key); sharedInputs.delete(key); memory.delete(key); memoryReaders.delete(key); memoryBytes.delete(key); memoryNamespaces.delete(key); }
 function clearMemoryFor(reader) {
   for (const [key, entryReader] of memoryReaders) if (entryReader === reader) removeMemory(key);
 }
@@ -268,7 +284,7 @@ export function installDerivedInvalidation(database) {
   } });
 }
 
-export function clearDerivedMemory() { sharedInputs.clear(); memory.clear(); memoryReaders.clear(); memoryBytes.clear(); memoryNamespaces.clear(); pending.clear(); }
+export function clearDerivedMemory() { recentSummaries.clear(); sharedInputs.clear(); memory.clear(); memoryReaders.clear(); memoryBytes.clear(); memoryNamespaces.clear(); pending.clear(); }
 
 function readPersistedEntry(key) {
   // Cache insertions/evictions are not business changes. Observing these reads
@@ -335,7 +351,11 @@ function persistEntry(entry, revision, revisionReader) {
 export async function cachedDerived({ scope, formula, revisionReader = sourceRevision, revision = revisionReader(), compute, persist = true, navigation = false, sharedInput = false, boundedMemory = false, measure = derivedValueBytes, onStatus = () => {} }) {
   assertSourceRevision(revision, revisionReader);
   const key = JSON.stringify([formula, scope, revision]);
-  if (memory.has(key)) { onStatus('ready'); return memory.get(key); }
+  if (memory.has(key)) {
+    if (sharedInput === 'summary') preferSharedInput(key, sharedInput);
+    onStatus('ready');
+    return memory.get(key);
+  }
   onStatus('reading');
   if (pending.has(key)) { const value = await pending.get(key); assertSourceRevision(revision, revisionReader); onStatus('ready'); return value; }
   const task = (async () => {
@@ -367,7 +387,7 @@ export async function cachedDerived({ scope, formula, revisionReader = sourceRev
       memoryNamespaces.set(key, namespace);
       memoryReaders.set(key, revisionReader);
       memoryBytes.set(key, memorySize);
-      if (sharedInput) preferSharedInput(key);
+      if (sharedInput) preferSharedInput(key, sharedInput);
     }
     const rowCount = () => [...memory.values()].reduce((count, item) => count + (Array.isArray(item) ? item.length : item?.rows?.length ?? item?.computedReferenceRows?.length ?? 0), 0);
     while (memory.size > MAX_CACHE_ENTRIES || rowCount() > MAX_MEMORY_ROWS

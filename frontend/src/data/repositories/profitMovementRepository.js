@@ -31,7 +31,7 @@ function productMonth(scope, period, revision, reusable, analysis) {
   }
   return reusable ? cachedDerived({
     formula:'movement-products@1', scope:[scope.workspaceId, scope.ledgerId, period],
-    revision, compute, persist:false, sharedInput:true,
+    revision, compute, persist:false, sharedInput:'summary',
   }) : compute();
 }
 
@@ -68,7 +68,7 @@ export function readProfitMovement({ workspaceId, ledgers, target, mode, custom,
       if (!monthly || !reusable) return compute();
       return cachedDerived({
         formula:'movement-month@1', scope:[workspaceId, ledger.id, period, today],
-        revision, compute, persist:false, sharedInput:true,
+        revision, compute, persist:false, sharedInput:'summary',
       });
     }
 
