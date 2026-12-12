@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from './UI';
 import { recordSupport } from '../lib/supportLog';
-import { erpCollectionPresentation, hasFinishedCostAttemptWithIssues } from '../domain/erpCollectionStatus';
+import { erpCollectionPresentation, hasFinishedCostAttemptWithIssues, isSettledCatalogQuery } from '../domain/erpCollectionStatus';
 
 export default function ErpCollectionLauncher({ workspaceId, ledgerId, requestId, ready, task, onStarted, onRegistrationRetry, mode = 'cost', onStart, onRecollect, recollectReady = false, preparing = false, scopeEmpty = false, supplement = false }) {
   const runtime = globalThis.window?.shopeersDesktopRuntime;
@@ -13,7 +13,10 @@ export default function ErpCollectionLauncher({ workspaceId, ledgerId, requestId
     void read();const timer=setInterval(read,3000);
     return()=>{active=false;clearInterval(timer);};
   },[runtime,requestId]);
-  const current=state?.requestId===requestId?state:null;
+  // An acknowledged short query may finish before the desktop status poll.
+  const staleProgress = mode === 'catalog' && task?.requestId === requestId && isSettledCatalogQuery(task)
+    && ['starting','waiting_ack','reconnecting','ready','running'].includes(state?.status);
+  const current=state?.requestId===requestId && !staleProgress ? state : null;
   const syncFailed=current?.status==='sync_error';
   useEffect(() => {
     if (syncFailed) recordSupport('erp_sync', {}, current?.error);

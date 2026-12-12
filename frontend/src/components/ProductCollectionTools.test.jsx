@@ -58,6 +58,9 @@ it('counts matching SKCs individually and retries only unmatched drafts in the a
       {batchId:'2',platformSkcs:['E'],status:'catalog',catalogStatus:'failed'}]}];
   mocks.direct.mockResolvedValue({request:{id:'R2',platformSkcs:['B'],confirmedSkus:[{platformSku:'SKU-B'}]},skipped:0});
   runtime.startErpCollection.mockResolvedValue({ok:true,status:'starting',taskId:'NEXT'});
+  await render({prestorageGroups,filterPending:true});
+  expect(button('补取 ERP 档案 · 3 款').disabled).toBe(true);
+  expect(button('仅重试未完整匹配的 1 款').disabled).toBe(true);
   await render({prestorageGroups});
   const text=host.querySelector('.erp-collection-counts').textContent;
   expect(text).toContain('完整匹配 2 SKC');

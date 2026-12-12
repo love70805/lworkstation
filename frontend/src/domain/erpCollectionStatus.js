@@ -105,7 +105,7 @@ export function erpCostCollectionTiming(task) {
 // A finished direct query remains accessible under 商品资料. It must not
 // become a permanent progress banner on every page after a targeted retry.
 export function isSettledCatalogQuery(task) {
-  return Boolean(task?.catalogOnly && !task.runnerId && !task.recoveryRequired &&
+  return Boolean(task?.catalogOnly && task.runMode === 'catalog' && !task.runnerId && !task.recoveryRequired &&
     task.status === 'partial' && task.batches?.length &&
     task.batches.every(batch => ['completed', 'failed'].includes(batch.catalogStatus)));
 }

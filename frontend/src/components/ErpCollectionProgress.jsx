@@ -83,7 +83,7 @@ function CatalogIssues({ matches, batches, issues }) {
     <details>
       <summary>{matches ? `查询详情 · ${issues.length} 个批次待核对` : `商品资料待核对，涉及 ${scopeSkcs(issues).length} 个 SKC`}</summary>
       {missing.length > 4 && ids}
-      {matches && <p>完整匹配表示该款所有平台 SKU 均已找到。仍缺名称、图片等资料的商品会留在预存区。</p>}
+      {matches && <p>完整匹配表示本次查询的该款 SKU 均已找到。仍缺名称、图片等资料的商品会留在预存区。</p>}
       {issues.map(batch => <p key={batch.batchId}>{matches ? `第 ${batches.indexOf(batch) + 1} 批` : scopeLabel(batch)} · {batch.catalogError || '资料尚未齐全或回执未确认，可继续补充资料。'}</p>)}
     </details>
   </>;

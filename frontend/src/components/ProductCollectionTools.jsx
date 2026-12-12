@@ -21,7 +21,7 @@ function describeTask(task) {
   return { task, scope, active, attempted, complete, label, priority, size: scope.skuCount || scope.total };
 }
 
-export default function ProductCollectionTools({ workspaceId, prestorageGroups, requestedTask, onSelectTask, focusCollection = false }) {
+export default function ProductCollectionTools({ workspaceId, prestorageGroups, filterPending = false, requestedTask, onSelectTask, focusCollection = false }) {
   const collection = useErpCollectionTasks(workspaceId);
   const [selected, setSelected] = useState(''), [busy, setBusy] = useState(false), [failure, setFailure] = useState(null);
   const inFlight = useRef(false);
@@ -63,7 +63,7 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
     panel?.focus({ preventScroll: true });
   }, [focusCollection, collection.loading, selection, startedHere]);
   const runtime = window.shopeersDesktopRuntime;
-  const cannotStart = busy || awaitingTask || collection.loading || !!collection.error || current?.active || !!otherRunning;
+  const cannotStart = filterPending || busy || awaitingTask || collection.loading || !!collection.error || current?.active || !!otherRunning;
   async function startPrestorage(groups) {
     if (cannotStart || inFlight.current || !runtime?.startErpCollection || !groups?.length) return;
     inFlight.current = true;

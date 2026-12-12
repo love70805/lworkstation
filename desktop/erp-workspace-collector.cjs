@@ -167,8 +167,15 @@ function createWorkspaceErpCollector({ requestInbox, createView, getContext, che
       // request. The hidden view may outlive that stop until the next poll.
       const { task } = await readTask(previous);
       if (!owns(previous, previousRevision) || getContext()?.workspaceId !== input.workspaceId) throw new Error('工作区或采集状态已改变，请重试。');
+      // A direct archive can return a partial receipt and release its runner
+      // before the desktop poll closes its hidden view. A filtered retry has
+      // a new request ID. Never release a running batch or a cost collection.
+      const settledCatalog = previous.mode === 'catalog' && previous.ledgerId === null &&
+        task?.catalogOnly === true && task.runMode === 'catalog' && task.status === 'partial' &&
+        !task.runnerId && !task.recoveryRequired && task.batches?.length &&
+        task.batches.every(batch => ['completed', 'failed'].includes(batch.catalogStatus));
       if (task?.taskId !== previous.task.taskId || task.workspaceId !== input.workspaceId || task.ledgerId !== previous.ledgerId || task.requestId !== previous.requestId
-        || !['stopped', 'invalidated', 'completed'].includes(task.status)) throw new Error('已有成本采集正在执行，请先停止。');
+        || (!settledCatalog && !['stopped', 'invalidated', 'completed'].includes(task.status))) throw new Error('已有采集正在执行，请等待结束或先停止。');
       previous.task = task;
       generation++; closeView(previous);
     }

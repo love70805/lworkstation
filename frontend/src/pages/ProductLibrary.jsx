@@ -754,6 +754,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
         </div>
         <ProductCollectionTools key={workspaceId} workspaceId={workspaceId} requestedTask={params.get('collection') === '1' ? params.get('task') ?? '' : ''}
           prestorageGroups={view === 'reference' && referenceRead.status === 'ready' && catalogState.status === 'ready' ? groupedReferences : undefined}
+          filterPending={query !== deferredQuery || supplierNumber !== deferredSupplierNumber}
           focusCollection={params.get('collection') === '1'} onSelectTask={id => setSearchParams(previous => {
             const next = new URLSearchParams(previous);
             next.set('collection', '1'); next.set('task', id);

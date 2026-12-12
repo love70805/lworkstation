@@ -22,6 +22,18 @@ it('starts the registered scope from one workstation action without any copy or 
   expect(runtime.startErpCollection).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'W', ledgerId: 'L', requestId: 'R', retryFailed: true });
   expect(props.onStarted).toHaveBeenCalledOnce(); expect(button('正在采集成本').disabled).toBe(true);
 });
+it.each(['waiting_ack','running'])('uses confirmed archive receipts despite a stale desktop %s status', async status => {
+  runtime.getErpCollection.mockResolvedValue({ status, requestId:'R' });
+  Object.assign(props,{mode:'catalog',ledgerId:null,onStart:vi.fn().mockResolvedValue({ok:true}),
+    task:{requestId:'R',taskId:'T',status:'partial',runMode:'catalog',catalogOnly:true,
+      executionProtocol:2,batches:[{status:'catalog',catalogStatus:'failed'}]}});
+  await render();
+  expect(host.textContent).not.toContain('正在连接 ERP');
+  expect(button('继续获取商品档案')?.disabled).toBe(false);
+  await act(async()=>button('继续获取商品档案').click());
+  expect(props.onStart).toHaveBeenCalledTimes(1);
+});
+
 it.each(['completed','paused','partial'])('offers explicit recollection alongside the existing %s action', async status => {
   props.task={requestId:'R',taskId:'T',status,batches:[status==='completed'?{deliveryId:'D'}:{status:'pending'}]};
   props.onRecollect=vi.fn();props.recollectReady=true;await render();
