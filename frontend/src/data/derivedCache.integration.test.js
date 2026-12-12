@@ -179,6 +179,42 @@ it('keeps the first and final rows in order across paired pages, gaps and a shor
   expect(items.map(item => item.platformSku)).toEqual(['A', ...rows.map(row => row.platformSku)]);
 });
 
+it('keeps recent month summaries through sales shard churn and retires them on source edits', async () => {
+  const calculate = vi.fn(async () => (await db.salesRows.toCollection().first()).amount);
+  const summary = index => cachedDerived({ scope: ['W', index], formula: 'summary', sharedInput: 'summary',
+    persist: false, compute: calculate });
+  for (let index = 0; index < 8; index++) await summary(index);
+  await summary(0); // Revisiting the comparison protects it when a ninth input arrives.
+  await summary(8);
+  for (let index = 0; index < 32; index++) {
+    await cachedDerived({ scope: ['W', index], formula: 'columns', sharedInput: true, persist: false, compute: () => index });
+  }
+  expect(await summary(0)).toBe(0.009);
+  expect(await summary(8)).toBe(0.009);
+  expect(calculate).toHaveBeenCalledTimes(9);
+  await summary(1);
+  expect(calculate).toHaveBeenCalledTimes(10);
+  await db.salesRows.toCollection().modify({ amount: 5 });
+  expect(await summary(0)).toBe(5);
+  expect(calculate).toHaveBeenCalledTimes(11);
+  expect(await derivedCacheDb.entries.count()).toBe(0);
+});
+
+it('shares the existing byte allowance between monthly summaries and sales columns', async () => {
+  const calculate = vi.fn(index => index);
+  const read = (index, summary) => cachedDerived({ scope: ['W', index], formula: 'shared-byte-budget',
+    sharedInput: summary ? 'summary' : true, persist: false, measure: () => (summary ? 1 : 2) * 1024 * 1024, compute: () => calculate(index) });
+  for (let i = 0; i < 6; i++) await read(i, true);
+  for (let i = 6; i < 18; i++) await read(i, false);
+  for (let i = 0; i < 28; i++) await cachedDerived({ scope: [i], formula: 'ordinary', persist: false, compute: () => i });
+  for (let i = 2; i < 6; i++) await read(i, true);
+  for (let i = 14; i < 18; i++) await read(i, false);
+  expect(calculate).toHaveBeenCalledTimes(18);
+  await read(1, true);
+  await read(13, false);
+  expect(calculate).toHaveBeenCalledTimes(20);
+});
+
 it('reuses monthly sales columns after summary churn but not after a sale edit or rollback', async () => {
   const sale = await db.salesRows.toCollection().first();
   const columns = () => readPageSaleChunks('W', 'L').then(([part]) => part.columns.find(([key]) => key === 'platformSku')[1]);
