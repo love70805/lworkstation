@@ -20,7 +20,7 @@ export default function ProductCatalogRows({ row, table, rowProps }) {
     {variants.map(sku => <tr key={sku.id ?? sku.platformSku} className="product-sku-row" onClick={rowProps?.onClick}>
       <th scope="row"><span className="product-sku-branch">
         <strong className="mono">{sku.platformSku}</strong>
-        <small>{sku.attribute || '未填写属性'}</small>
+        <small title={sku.attribute}>{(sku.displayAttribute ?? sku.attribute) || '未填写属性'}</small>
       </span></th>
       {fields.map(({ column }) => <td key={column.id}>{column.columnDef.meta.renderSku(sku)}</td>)}
     </tr>)}

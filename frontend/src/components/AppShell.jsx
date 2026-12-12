@@ -437,7 +437,10 @@ export default function AppShell({ children, pageClass = "", overviewPeriod }) {
           {productOrigin && (!trendOrigin || trendOrigin.area === 'observation') ? <button type="button" className="topbar-trend-return" onClick={() => navigate(productOrigin,{replace:true,state:{trendOrigin}})}><ArrowLeft size={17} />返回商品资料</button>
             : trendOrigin ? <button type="button" className="topbar-trend-return" onClick={() => navigate(trendOrigin.href,trendReturnLocation(trendOrigin))}><ArrowLeft size={17} />{trendOrigin.area === 'observation' ? '返回工作区首页' : '返回趋势明细'}</button>
             : backTarget ? <IconButton icon={ArrowLeft} label="返回上一级" className="global-back" onClick={goBack} /> : null}
-          <span className="topbar-location">{navigation.find(item => isActive(pathname, item))?.label}</span>
+          <span className="topbar-location">
+            <span className="topbar-root"><LayoutGrid size={16} aria-hidden="true" />工作台<ChevronRight size={14} aria-hidden="true" /></span>
+            <span>{navigation.find(item => isActive(pathname, item))?.label}</span>
+          </span>
           <ScrollShortcut period={overviewPeriod || (navigationSearch && ['/profit','/ledger'].includes(pathname) ? navigationContext.ledger.period : null)} />
         </div>
         {desktopRuntime?.edition === "beta" && <span className="edition-indicator" title={APP_VERSION_LABEL}>Beta 独立工作区</span>}

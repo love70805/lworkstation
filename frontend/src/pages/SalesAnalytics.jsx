@@ -2,6 +2,7 @@ import { buildSalesMonth, salesScale, salesGroupedScale, salesStoreKey, salesSto
 import { SalesMonthChart, SalesGroupedMonthChart } from './SalesMonthChart';
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ChartNoAxesCombined } from 'lucide-react';
 import { Panel } from '../components/UI';
 import SalesReconciliation from '../components/SalesReconciliation';
 import SalesMarginTable from './SalesMarginTable';
@@ -391,7 +392,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   return <Panel className="sales-analytics" style={{...assignSalesStoreColors([...storeNames, ...stores], colorAssignments.current),
     minHeight: !selection && noStores ? emptyLayout?.panel : undefined}}>
     <header className="sales-analytics-heading">
-      <h2>销售与利润趋势</h2>
+      <h2><ChartNoAxesCombined size={19} aria-hidden="true" />销售与利润趋势</h2>
       {selection ? <div className="sales-range-fields is-detail">{metricPicker}</div> :
         <div className="sales-heading-controls">
           <div className="sales-range-fields is-detail"><label>图表范围<select aria-label="趋势月份" value={activeRange ?? ''} onChange={event=>changeRange(event.target.value)}>

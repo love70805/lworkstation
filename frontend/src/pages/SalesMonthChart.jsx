@@ -71,9 +71,12 @@ const DayStack = memo(function DayStack({ day, metric, zero }) {
   if (day[metric] == null && !day.plotted.length) {
     return <span className="sales-unknown-mark" style={{ top: Math.min(zero, 94) + '%' }}>·</span>;
   }
+  // Round only the outside of each stack. Interior boundaries stay flush.
+  const top = day.plotted.findLast(item => Number(item[metric]) > 0);
+  const bottom = day.plotted.findLast(item => Number(item[metric]) < 0);
   return day.plotted.map(segment => {
     const amount = Number(segment[metric]);
-    return <span key={segment.key}
+    return <span key={segment.key} data-cap={segment === top ? "top" : segment === bottom ? "bottom" : undefined}
       className={'sales-stack-segment' + (amount < 0 ? ' is-negative' : amount === 0 ? ' is-zero' : '')}
       style={{ top: segment.top + '%', height: segment.height + '%', background: salesStoreColor(segment.store) }}>
       {amount === 0 && <span className="sales-zero-tick" />}

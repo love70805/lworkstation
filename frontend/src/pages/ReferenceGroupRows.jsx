@@ -2,15 +2,15 @@ import { AlertCircle, Pencil } from "lucide-react";
 import { Badge, Button } from "../components/UI";
 import SelectionSalesTag from "../components/SelectionSalesTag";
 import ReferenceIdentityEvidence from "../components/ReferenceIdentityEvidence";
+import { money, percent } from "../lib/selectionFormat";
 import { referenceSourceLabels } from "../domain/productSelectionDraft";
 
 const columnLabels = ["平台 SKU / 属性", "当前参考成本", "最近盘点月", "近三月经营", "最近实际利润", "单件参考利润", "参考状态"];
-const money = (value, fractionDigits = 2) => Number(value ?? 0).toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
-const percent = value => value == null ? "--" : `${Number(value).toFixed(1)}%`;
 const count = value => Number(value ?? 0).toLocaleString("zh-CN");
+const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit" });
 const shortDate = value => {
   const date = value ? new Date(value) : null;
-  return date && Number.isFinite(date.getTime()) ? date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" }) : null;
+  return date && Number.isFinite(date.getTime()) ? dateFormat.format(date) : null;
 };
 
 export function ReferenceTableHeader() {
@@ -48,7 +48,7 @@ export default function ReferenceGroupRows({ group, onEdit, onOpenLedger }) {
       tabIndex={variant.latestLedgerId ? 0 : undefined}
       onClick={event => { if (!event.target.closest("button, a, summary, details")) openLedger(variant); }}
       onKeyDown={event => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); openLedger(variant); } }}>
-      <td className="reference-identity-cell"><div className="reference-sku-identity"><strong className="mono">{variant.platformSku}</strong><span>{variant.attribute || (variant.attributeConflict ? "属性来源待核对" : "未提供属性")}</span><ReferenceIdentityEvidence variant={variant} /></div></td>
+      <td className="reference-identity-cell"><div className="reference-sku-identity"><strong className="mono">{variant.platformSku}</strong><span title={variant.attribute}>{(variant.displayAttribute ?? variant.attribute) || (variant.attributeConflict ? "属性来源待核对" : "未提供属性")}</span><ReferenceIdentityEvidence variant={variant} /></div></td>
       <td className="reference-cost-cell"><ReferenceCost variant={variant} /></td>
       <td className="reference-period-cell">{variant.latestPeriod ? <div className="reference-value-stack"><button className="reference-period-link mono" type="button" disabled={!variant.latestLedgerId} onClick={() => openLedger(variant)} aria-label={`查看 ${variant.platformSku} ${variant.latestPeriod} 历史利润`}>{variant.latestPeriod}</button><small>销量 {count(variant.latestQuantity)}</small></div> : <span className="pending-text">暂无报表</span>}</td>
       <td className="reference-revenue-cell"><div className="reference-value-stack"><strong className="mono reference-money">{money(variant.recentRevenue)}</strong><small>{variant.recentMonthCount} 个月 · {count(variant.recentQuantity)} 件</small></div></td>

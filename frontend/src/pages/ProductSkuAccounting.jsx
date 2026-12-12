@@ -7,9 +7,10 @@ import { storeIdentity } from '../domain/manualCostOverride';
 import { CostFraction, Exact } from '../domain/profitAmounts';
 
 const empty = [];
+const displayAmount = amount => '¥' + amount.toFixed(Math.max(2, amount.decimalPlaces()));
 const money = value => {
   const exact = new Exact(value), rounded = exact.toDecimalPlaces(4);
-  return '¥' + (rounded.isZero() && !exact.isZero() ? exact.toSignificantDigits(3) : rounded).toFixed();
+  return displayAmount(rounded.isZero() && !exact.isZero() ? exact.toSignificantDigits(3) : rounded);
 };
 
 // All variants on this screen share each ledger read. Preserve the store on both sides
@@ -48,7 +49,7 @@ export function useProductSkuAccounting(workspaceId, historicalRows, params) {
 export function CurrentSkuPrice({ prices = empty, loading }) {
   if (!prices.length) return <small>{loading ? '正在读取售价…' : '暂无台账售价'}</small>;
   return prices.map(price => <div className="catalog-accounting-value" key={price.ledgerId + ':' + price.store}>
-    <strong title={price.value ?? undefined}>{price.status === 'ready' ? '¥' + price.value : price.status === 'choose' ? '多价待核' : '暂无有效售价'}</strong>
+    <strong title={price.value ?? undefined}>{price.status === 'ready' && price.value != null ? displayAmount(new Exact(price.value)) : price.status === 'choose' ? '多价待核' : '暂无有效售价'}</strong>
     <details className="sale-price-source"><summary>{price.store} 店 · {price.date || price.period}</summary>
       {price.candidates.map(candidate => <small key={candidate.priceExact}>¥{candidate.priceExact} · 月净销 {candidate.quantityExact ?? '待核'} 件</small>)}
       {price.sources.map((source,index) => <small key={index}>{source.sourceSheet || '台账'}{source.sourceRow != null && ' 第 ' + source.sourceRow + ' 行'}{source.sourceCount > 1 && ' 等 ' + source.sourceCount + ' 行'} · 批次 {source.batchId}</small>)}
@@ -66,7 +67,7 @@ export function AccountingCosts({ costs, reference, loading, profitLink, linkSta
       <strong title={cost.unit ?? undefined}>{profitLink && cost.ledgerId ? <Link className="catalog-profit-link" to={profitLink(cost)} state={linkState} aria-label={`查看 ${cost.store} 店 ${skuLabel} 的利润明细和采购记录`} title="查看月度利润明细和采购记录">{cost.unit == null ? '核算成本待补' : money(cost.unit)}<span aria-hidden="true"> ›</span></Link> : cost.unit == null ? '核算成本待补' : money(cost.unit)}</strong>
       <small>{cost.store} 店 · {cost.period}{cost.unit != null && ' · ' + (cost === shared ? reference.sourceLabel : cost.source === 'manual_override' ? '人工更正' : 'ERP')}</small>
     </div>)}
-    {reference.unitCost != null && !shared && <div className="catalog-accounting-value"><strong>{money(reference.unitCost)}</strong>
+    {reference.unitCost != null && !shared && <div className={`catalog-accounting-value${costs.length ? ' catalog-extra-reference' : ''}`}><strong title={reference.unitCost}>{money(reference.unitCost)}</strong>
       <small>{adopted ? `${adopted.referenceStore} 店 · ${adopted.referencePeriod} · ${reference.sourceLabel}` : reference.sourceLabel + ' · 选品参考'}</small></div>}
     {reference.historical && reference.supplier && <small>当前 1688 报价 {money(reference.supplier.unitCost)}</small>}
     {!costs.length && reference.unitCost == null && <><strong>{loading ? '读取中' : '待补'}</strong>{!loading && <small>{({ not_checked:'尚未查询采购', incomplete:'采购证据尚未读齐', no_valid_purchase:'已读齐，无有效采购', mapping_conflict:'商品映射待核对' })[reference.erpPurchaseState] ?? '采购资料待补'}</small>}</>}

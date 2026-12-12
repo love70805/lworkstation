@@ -229,6 +229,7 @@ export function buildSelectionReferenceRows({
       canonicalPlatformSku: canonicalSku,
       platformSku,
       ...identity,
+      ...(variantEdits.attribute ? { manualAttribute: true } : {}),
       attribute: variantEdits.attribute ? skuRecord?.attribute ?? "" : identity.attribute,
       warehouseSku: variantEdits.warehouseSku ? skuRecord?.warehouseSku ?? "" : skuRecord?.warehouseSku || erpCatalogField(erpCatalog, "warehouseSku").value,
       productId: product?.id ?? null,

@@ -841,6 +841,11 @@ export async function listProductCatalogRecords({ includeDrafts = true, onProduc
           warehouseSku: sku.warehouseSku ?? "",
           canonicalWarehouseSku: sku.canonicalWarehouseSku ?? (sku.warehouseSku ? canonicalWarehouseSku(sku.warehouseSku) : ""),
           attribute: sku.attribute ?? "",
+          ...(projectedReference?.attributeOrderEquivalent ? {
+            attributeAlternatives: projectedReference.attributeEvidence.map(item => item.value),
+          } : {}),
+          ...(projectedReference?.attributeConflict ? { attributeConflict: true } : {}),
+          ...(projectedReference?.platformSkcConflict ? { platformSkcConflict: true } : {}),
           salePrice,
           unitCost: source ? unitCost : null,
           source,
@@ -2076,7 +2081,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
   const key = observable && revision && JSON.stringify([scope, revision]);
   const displayed = key && lastSelectionRead?.key === key ? lastSelectionRead.snapshot.deref() : null;
   const result = displayed || (observable ? await cachedDerived({
-    scope, formula: "selection-reference@10-adopted-erp", revision, revisionReader:selectionReferenceRevision, compute,
+    scope, formula: "selection-reference@11-attribute-order", revision, revisionReader:selectionReferenceRevision, compute,
   }) : await compute());
   assertSourceRevision(revision, selectionReferenceRevision);
   if (key && !displayed && typeof WeakRef !== 'undefined') {

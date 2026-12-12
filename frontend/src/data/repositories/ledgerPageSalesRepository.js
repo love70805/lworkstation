@@ -11,8 +11,8 @@ export async function readPageSaleChunks(workspaceId, ledgerId, { parent, cache 
   const readRevision = () => ledgerTableRevision('salesRows', ledgerId);
   const revision = readRevision();
   const identities = capturePageSaleIdentities(ledger);
-  const read = (formula, scope, compute, persist = false) => !cache || Dexie.currentTransaction ? compute() :
-    cachedDerived({ formula, scope: [workspaceId, ledgerId, ...scope], revisionReader: readRevision, revision, compute, persist });
+  const read = (formula, scope, compute, { persist = false, sharedInput = false } = {}) => !cache || Dexie.currentTransaction ? compute() :
+    cachedDerived({ formula, scope: [workspaceId, ledgerId, ...scope], revisionReader: readRevision, revision, compute, persist, sharedInput });
   const keys = await read('page-sales-keys@1', [], () => db.salesRows.where('ledgerId').equals(ledgerId).primaryKeys());
   const chunks = [];
   for (let offset = 0; offset < keys.length; offset += 12000) {
@@ -38,7 +38,7 @@ export async function readPageSaleChunks(workspaceId, ledgerId, { parent, cache 
         }
       }
       return parts;
-    }, keys.length > 2048);
+    }, { persist: keys.length > 2048, sharedInput: true });
     if (visitShard) visitShard(shard);
     else chunks.push(...shard);
   }

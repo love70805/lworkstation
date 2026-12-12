@@ -19,9 +19,15 @@ const pending = new Map();
 const memoryReaders = new Map();
 const memoryBytes = new Map();
 const MAX_MEMORY_ROWS = 600000;
-const MAX_DISK = 24;
+const MAX_CACHE_ENTRIES = 24;
 const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
-const MAX_DISK_BYTES = 64 * 1024 * 1024;
+const MAX_CACHE_BYTES = 64 * 1024 * 1024;
+// A multi-month overview creates several results per ledger. Within the
+// existing heap limits, retain a bounded share of inputs used on other pages.
+// No extra copy, disk write or change to revision/invalidation semantics.
+const sharedInputs = new Set();
+const MAX_SHARED_INPUTS = MAX_CACHE_ENTRIES / 2;
+const MAX_SHARED_BYTES = 12 * 1024 * 1024;
 const MAX_NAVIGATION_ENTRIES = 4;
 const MAX_NAVIGATION_BYTES = 512 * 1024;
 const tableReaders = new Map();
@@ -113,7 +119,22 @@ export function selectionFactsRevision() {
     return revision;
   } catch { factsClockAvailable = false; durable = false; return volatileFactsRevision; }
 }
-function removeMemory(key) { memory.delete(key); memoryReaders.delete(key); memoryBytes.delete(key); memoryNamespaces.delete(key); }
+function preferSharedInput(key) {
+  if (memoryBytes.get(key) > MAX_SHARED_BYTES) return;
+  sharedInputs.add(key);
+  let bytes = 0;
+  for (const input of sharedInputs) bytes += memoryBytes.get(input);
+  for (const input of sharedInputs) {
+    if (sharedInputs.size <= MAX_SHARED_INPUTS && bytes <= MAX_SHARED_BYTES) break;
+    sharedInputs.delete(input);
+    bytes -= memoryBytes.get(input);
+  }
+}
+function oldestDisposableKey() {
+  for (const key of memory.keys()) if (!sharedInputs.has(key)) return key;
+  return memory.keys().next().value;
+}
+function removeMemory(key) { sharedInputs.delete(key); memory.delete(key); memoryReaders.delete(key); memoryBytes.delete(key); memoryNamespaces.delete(key); }
 function clearMemoryFor(reader) {
   for (const [key, entryReader] of memoryReaders) if (entryReader === reader) removeMemory(key);
 }
@@ -247,7 +268,7 @@ export function installDerivedInvalidation(database) {
   } });
 }
 
-export function clearDerivedMemory() { memory.clear(); memoryReaders.clear(); memoryBytes.clear(); memoryNamespaces.clear(); pending.clear(); }
+export function clearDerivedMemory() { sharedInputs.clear(); memory.clear(); memoryReaders.clear(); memoryBytes.clear(); memoryNamespaces.clear(); pending.clear(); }
 
 function readPersistedEntry(key) {
   // Cache insertions/evictions are not business changes. Observing these reads
@@ -299,7 +320,7 @@ function persistEntry(entry, revision, revisionReader) {
             const namespace = item.namespace ?? JSON.stringify(JSON.parse(item.key).slice(0, 2));
             if (namespace === entry.namespace && item.key !== entry.key) return true;
             size += item.bytes;
-            return count++ >= MAX_DISK || size > MAX_DISK_BYTES;
+            return count++ >= MAX_CACHE_ENTRIES || size > MAX_CACHE_BYTES;
           });
           await derivedCacheDb.entries.bulkDelete(expired.map(item => item.key));
           await derivedCacheDb.metadata.bulkDelete(expired.map(item => item.key));
@@ -311,7 +332,7 @@ function persistEntry(entry, revision, revisionReader) {
   });
 }
 
-export async function cachedDerived({ scope, formula, revisionReader = sourceRevision, revision = revisionReader(), compute, persist = true, navigation = false, boundedMemory = false, measure = derivedValueBytes, onStatus = () => {} }) {
+export async function cachedDerived({ scope, formula, revisionReader = sourceRevision, revision = revisionReader(), compute, persist = true, navigation = false, sharedInput = false, boundedMemory = false, measure = derivedValueBytes, onStatus = () => {} }) {
   assertSourceRevision(revision, revisionReader);
   const key = JSON.stringify([formula, scope, revision]);
   if (memory.has(key)) { onStatus('ready'); return memory.get(key); }
@@ -346,10 +367,11 @@ export async function cachedDerived({ scope, formula, revisionReader = sourceRev
       memoryNamespaces.set(key, namespace);
       memoryReaders.set(key, revisionReader);
       memoryBytes.set(key, memorySize);
+      if (sharedInput) preferSharedInput(key);
     }
     const rowCount = () => [...memory.values()].reduce((count, item) => count + (Array.isArray(item) ? item.length : item?.rows?.length ?? item?.computedReferenceRows?.length ?? 0), 0);
-    while (memory.size > MAX_DISK || rowCount() > MAX_MEMORY_ROWS
-      || [...memoryBytes.values()].reduce((sum, bytes) => sum + bytes, 0) > MAX_DISK_BYTES) removeMemory(memory.keys().next().value);
+    while (memory.size > MAX_CACHE_ENTRIES || rowCount() > MAX_MEMORY_ROWS
+      || [...memoryBytes.values()].reduce((sum, bytes) => sum + bytes, 0) > MAX_CACHE_BYTES) removeMemory(oldestDisposableKey());
     return value;
   })();
   pending.set(key, task);

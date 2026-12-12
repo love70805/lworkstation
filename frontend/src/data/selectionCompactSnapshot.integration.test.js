@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { liveQuery } from 'dexie';
-import { db, setActiveMemberContext, getSelectionReferenceSnapshot, getProductEditorSnapshot, saveProductCatalogRecord,
+import { db, getActiveMemberContext, setActiveMemberContext, getSelectionReferenceSnapshot, getProductEditorSnapshot, saveProductCatalogRecord,
   getSelectionPrestorageSnapshot, getSelectionPrestorageAutomationSnapshot } from './database';
-import { derivedCacheDb, clearDerivedMemory, sourceRevision, selectionFactsRevision, cachedDerived, derivedValueBytes } from './db/derivedCache';
+import { derivedCacheDb, tableRevisionReader, clearDerivedMemory, sourceRevision, selectionFactsRevision, cachedDerived, derivedValueBytes } from './db/derivedCache';
 import { buildSelectionReferenceRows } from '../lib/selectionReferences';
 import * as computations from './repositories/derivedComputationService';
 import { ensureDefaultWorkspace } from './repositories/selectionRepository';
@@ -19,6 +19,22 @@ beforeEach(async () => {
   await db.salesRows.bulkAdd([['SKU-A', 'SKC-A', 11], ['SKU-A', 'SKC-A', 2], ['SKU-B', 'SKC-B', 1]].map(([platformSku, platformSkc, quantity], index) => ({ workspaceId: 'W', ledgerId: 'L', batchId: 'B', platformSku, platformSkc, store: '甲', sourceSheet: '明细', sourceRow: index + 2, sourceAddedAt: '2026-08-31T12:00:00+08:00', sourceAddedDate: '2026-08-31', sourceTimePrecision: 'second', quantity, unitPrice: '0.0001', amountExact: String(quantity * 0.0001), raw: { original: 'retained' } })));
 });
 afterEach(async () => { await db.delete(); await derivedCacheDb.delete(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('ignores the previous desktop cache when only the attribute comparison rules changed', async () => {
+  const sales = await db.salesRows.where('platformSku').equals('SKU-A').toArray();
+  await db.salesRows.update(sales[0].id, { attribute: '杏色-多色' });
+  await db.salesRows.update(sales[1].id, { attribute: '多色-杏色' });
+  const context = await getActiveMemberContext();
+  const scope = [context.workspaceId, context.memberId, context.role, context.canSeeAllSelection, 'all'];
+  const revision = JSON.stringify(db.tables.filter(t => t.name !== 'auditEvents').map(t => tableRevisionReader(t.name)()));
+  await cachedDerived({ formula: 'selection-reference@10-adopted-erp', scope, revision, revisionReader: () => revision,
+    compute: () => ({ workspaceId: 'W', computedReferenceRows: [{ platformSku: 'SKU-A', attributeConflict: true }] }) });
+  clearDerivedMemory();
+  const snapshot = await getSelectionReferenceSnapshot({ compact: true });
+  const row = snapshot.computedReferenceRows.find(item => item.platformSku === 'SKU-A');
+  expect(row).toMatchObject({ attributeConflict: false, attributeOrderEquivalent: true });
+  expect(row.attributeEvidence.map(item => item.value).sort()).toEqual(['多色-杏色', '杏色-多色'].sort());
+});
 
 it('keeps price and whole-store seven-day completeness while targeting one product', async () => {
   const full = buildSelectionReferenceRows({ ...await getSelectionReferenceSnapshot(), compactEvidence: true });
@@ -262,7 +278,7 @@ it('reuses immutable ledger facts after a real product save, including after pro
     await getSelectionReferenceSnapshot({ compact: true });
   }
   const keys = await derivedCacheDb.entries.toCollection().primaryKeys();
-  expect(keys.filter(key => key.includes('selection-reference@10-adopted-erp'))).toHaveLength(1);
+  expect(keys.filter(key => key.includes('selection-reference@11-attribute-order'))).toHaveLength(1);
   expect(keys.filter(key => key.includes('selection-ledger-facts@7-cost-identity'))).toHaveLength(1);
   expect(read).not.toHaveBeenCalled();
 });

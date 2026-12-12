@@ -37,7 +37,14 @@
 .ledger-card-head > div { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
 .ledger-card-head h2 { font-size: var(--text-lg); line-height: var(--leading-lg); }
 .ledger-card-head .ledger-card-head-actions { margin-inline-start: auto; }
-.ledger-card[aria-current="true"] { border-color: var(--primary-bright); }
+.ledger-card[aria-current="true"] { border-color: var(--primary-bright); box-shadow: var(--brand-shadow); }
+.ledger-card:focus-within { border-color: var(--primary-bright); }
+.ledger-card h2 { display: inline-flex; align-items: center; gap: 9px; }
+.ledger-card h2::before { content: ""; width: 4px; height: 16px; border-radius: var(--radius-sm); background: var(--border-strong); }
+.ledger-card[aria-current="true"] h2::before { background: var(--brand-blue); }
+.ledger-card .progress-track { height: 5px; }
+.ledger-card .progress-success { background: #13a987; }
+.ledger-card .progress-primary { background: var(--brand-blue); }
 .ledger-card[aria-current="true"] .ledger-card-head { background: var(--primary-soft); }
 .ledger-card[aria-current="true"] h2 { color: var(--primary); }
 .ledger-card-head-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 24px; }
@@ -52,6 +59,8 @@
 .ledger-metrics > small { color: var(--text-muted); font-size: var(--text-xs); }
 .ledger-card-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--border); background: var(--surface-soft); }
 .ledger-card-footer .button:first-child { flex: 1 1 auto; }
+.ledger-card[aria-current="true"] .ledger-card-footer .button:first-child:not(:disabled) { background: var(--brand-fill); color: white; border-color: transparent; }
+.ledger-card[aria-current="true"] .ledger-card-footer .button:first-child:hover:not(:disabled) { background: #1d51c1; }
 .ledger-card-head-actions > button:focus-visible { color: var(--danger); background: var(--danger-bg); }
 @media (max-width: 760px) {
   .ledger-filter-bar .search-input { flex-basis: 100%; max-width: none; }
