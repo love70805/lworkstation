@@ -10,7 +10,7 @@ export async function encodeLedgerOriginal(file, expectedHash) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const fileHash = await sha256(bytes);
   if (fileHash !== expectedHash.toLowerCase()) throw new Error('所选文件与导入时的原件内容不一致，请选择当时使用的文件。');
-  return { fileHash, size: bytes.length, fileBase64: bytes.toBase64?.() ?? bytesToBase64(bytes) };
+  return { fileHash, size: bytes.length, fileBase64: bytesToBase64(bytes) };
 }
 
 async function verifiedBytes(record) {

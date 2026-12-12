@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.5.12 稳定版
+
+加快台账导入预览、预存区刷新、利润页汇总和报表生成。首页按当月成本核对结果提示下一步，账本标明当前月份，利润和商品表格更便于对账。[2.5.12 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.12)
+
 ## 2.5.11 稳定版
 
 预存区按规格和所属店铺读取最近台账售价，可用同店同月已采用的 ERP 成本补齐缺失参考。列表、编辑页与自动入库使用同一份来源判断。[2.5.11 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.5.11)

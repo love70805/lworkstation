@@ -138,7 +138,14 @@ export default function WorkspacePortal({ onInitialTrend }) {
     time: formatRelativeTime(event.createdAt),
   }));
 
-  const nextStep = ledgerNextStep(workflowLedger, { loading: !ledgerScope.ready });
+  // The stored summary of an older ledger can be incomplete or stale. Once
+  // the overview responds, use only the same month's verified cost coverage.
+  const coverage = (monthData ? currentMonth?.ledger : workflowLedger)?.costSummary;
+  const costsReady = coverage?.missingCount === 0 && coverage.expectedCount !== 0 && (!monthData || profit?.state === 'current');
+  const nextStep = ledgerNextStep(workflowLedger, {
+    loading: !ledgerScope.ready,
+    missingCount: costsReady || coverage?.missingCount > 0 ? coverage.missingCount : null,
+  });
   const resultsReady = nextStep.key === 'report';
   const homeQuery = workflowLedger ? new URLSearchParams({ ledger: workflowLedger.id }).toString() : '';
   const workflowQuery = workflowLedger ? new URLSearchParams({ ledger: workflowLedger.id, store: 'all', missing: '0' }).toString() : '';

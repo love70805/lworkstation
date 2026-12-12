@@ -77,6 +77,45 @@ it('keeps the selected month even when an older one was recalculated last, witho
   await select(oct);
   expect(container.querySelector('.dashboard-metric-card:last-child strong').textContent).toMatch(/0\.00$/);
 });
+it('uses current coverage for an older month without a stored missing count even before deductions arrive', async () => {
+  const selected = { id: 'old', period: '2026-11', status: 'ready', costSummary: { matchedCount: 3 } };
+  mocks.scope = { ready: true, context: { selected, store: '627', query: 'ledger=old&store=627' } };
+  await render([selected]);
+  expect(container.querySelector('.workspace-flow-toggle')).toBeNull();
+  const ledger = { ...selected, costSummary: { expectedCount: 3, missingCount: 0 },
+    currentResult: { state: 'current', label: '未扣款利润', profit: 0, deductionStatus: 'missing' } };
+  mocks.month = { source: selected, refresh: 0, ledger };
+  await render([ledger]);
+  expect(container.querySelector('.workspace-flow-toggle').getAttribute('aria-expanded')).toBe('false');
+  expect(container.querySelector('.dashboard-metric-grid').textContent).toContain('未扣款利润');
+  await act(async () => container.querySelector('.workspace-flow-heading .button').click());
+  const url = new URL(container.querySelector('output').textContent, 'http://localhost');
+  expect(url.pathname).toBe('/profit');
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({ ledger: 'old', store: 'all', view: 'detail' });
+});
+
+it('reopens a stale ready month when verified costs are missing and stays cautious on errors and month switches', async () => {
+  const selected = { id: 'old', period: '2026-11', status: 'ready', costSummary: { missingCount: 0 } };
+  mocks.scope = { ready: true, context: { selected } };
+  const pending = { ...selected, status: 'cost_pending', costSummary: { expectedCount: 3, missingCount: 1 },
+    currentResult: { state: 'pending', label: '待补成本', profit: null } };
+  mocks.month = { source: selected, refresh: 0, ledger: pending };
+  await render([pending]);
+  expect(container.querySelector('.workspace-flow-heading').textContent).toContain('1 条 SKU 待补成本');
+  mocks.month = { source: selected, refresh: 0, error: '摘要不可用' };
+  await render([selected]);
+  expect(container.querySelector('.workspace-flow-step.active').textContent).toContain('核对成本');
+  const next = { id: 'next', period: '2026-12', status: 'draft' };
+  mocks.scope = { ready: true, context: { selected: next } };
+  mocks.month = { source: selected, refresh: 0, ledger: { ...selected, currentResult: { state: 'current', profit: 42 } } };
+  await render([next, selected]);
+  expect(container.querySelector('.workspace-flow-step.active').textContent).toContain('核对成本');
+  mocks.month = { source: next, refresh: 0, ledger: { ...next, costSummary: { expectedCount: 0, missingCount: 0 },
+    currentResult: { state: 'current', profit: 0 } } };
+  await render([next, selected]);
+  expect(container.querySelector('.workspace-flow-step.active').textContent).toContain('核对成本');
+});
+
 it('collapses each ready month and reopens steps when costs become pending', async () => {
   const show = async (id, missingCount) => {
     const selected = { id, period: id, status: missingCount ? 'cost_pending' : 'ready', costSummary: { missingCount } };

@@ -216,16 +216,15 @@ export default function MonthlyLedger() {
             const progress = ledgerProgress(ledger);
             const current = ledger.currentResult ?? currentLedgerResult(ledger);
             return (
-              <Panel className="ledger-card" key={ledger.id}>
+              <Panel className="ledger-card" key={ledger.id} aria-current={scope.context?.selected?.id === ledger.id ? 'true' : undefined}>
                 <div className="ledger-card-head">
-                  <span className="month-tile">{Number(ledger.period.slice(5))}月</span>
                   <div><h2>{formatLedgerPeriod(ledger.period)}</h2><Badge tone={ledgerStateTones[ledger.status] ?? "neutral"}>{ledgerStateLabels[ledger.status] ?? ledger.status}</Badge></div>
                   <span className="ledger-card-head-actions"><button aria-label={`删除 ${formatLedgerPeriod(ledger.period)} 账本`} title="删除账本" onClick={() => setDeleteTarget(ledger)}><Trash2 size={18} /></button></span>
                 </div>
                 <div className="ledger-metrics">
                   <span>销售金额 <strong className="mono">{money(ledger.summary?.revenueExact ?? ledger.summary?.revenue ?? 0)}</strong></span>
                   <span>总销量 <strong className="mono">{groupedAmount(ledger.summary?.quantityExact ?? ledger.summary?.quantity ?? 0)}</strong></span>
-                  <span>月度利润 <strong className="mono">{current.profit != null ? money(displayMoneyToCents(current.profitExact ?? current.profit)) : "待核算"}</strong></span>
+                  <span className="ledger-month-profit">月度利润 <strong data-result={current.profit == null ? undefined : current.profit < 0 ? 'loss' : 'profit'}>{current.profit != null ? money(displayMoneyToCents(current.profitExact ?? current.profit)) : "待核算"}</strong></span>
                   <small>{current.label}{current.state === 'deduction_pending' ? ' · 当前金额为未扣款基础' : ''}</small>
                   <ProgressBar value={progress} tone={progress === 100 ? "success" : "warning"} label={`成本确认进度 ${progress}%`} />
                 </div>

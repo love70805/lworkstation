@@ -26,7 +26,7 @@ describe("profit filter context", () => {
     }
     expect(filterProfitRowsByScope(rows,{...filter,supplierSelection:null,supplierStoreSelection:[]})).toEqual([]);
     expect(filterProfitRowsByScope(rows,{...filter,supplierSelection:[],supplierStoreSelection:filter.supplierStoreSelection})).toEqual([]);
-    expect(filterProfitRowsByScope(rows,{...filter,supplierSelection:null,supplierStoreSelection:null})).toEqual(rows);
+    expect(filterProfitRows(rows,{...filter,supplierSelection:null,supplierStoreSelection:null})).toBe(rows);
     expect(filterProfitRowsByScope(rows,{...filter,storeFilter:'甲'})).toEqual([]);
   });
   it('fails closed when a saved store-specific scope or its URL reference is malformed or unavailable', () => {

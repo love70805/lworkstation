@@ -1680,7 +1680,7 @@ export async function getSelectionPrestorageAutomationSnapshot({ signal } = {}) 
 // Group once so a large import does not rebuild the reference index per product.
 export async function getSelectionPrestorageSnapshot({ store = "all", productIds = null, signal } = {}) {
   const [snapshot, context, statusDefinitions, storedProducts, storedSkus, storedOffers] = await Promise.all([
-    getSelectionReferenceSnapshot({ compact: !Dexie.currentTransaction, store, signal }), getActiveMemberContext(), getSelectionStatusDefinitions(),
+    getSelectionReferenceSnapshot({ compact: !Dexie.currentTransaction, currentAdoptionsOnly: true, store, signal }), getActiveMemberContext(), getSelectionStatusDefinitions(),
     db.products.toArray(), db.platformSkus.toArray(), db.supplierOffers.toArray(),
   ]);
   const visibleProducts = storedProducts.filter(product => selectionRecordVisible(product, context));
@@ -1930,7 +1930,7 @@ export async function getSelectionReferenceSnapshot(options = {}) {
   }
   const costConflicts = new Set(options.selectionSalesFacts?.packedParts?.flatMap(part => part.costConflicts) ?? selectionCostConflicts(allSales, context.workspaceId));
   const adoptedErpCosts = await selectionAdoptedErpCosts({heads, ledgerById, costConflicts, identities:ledgerIdentityRows,
-    platformSkus:platformSkus.filter(workspaceMatch), visibleProducts});
+    platformSkus:platformSkus.filter(workspaceMatch), visibleProducts, currentOnly:options.currentAdoptionsOnly});
   const archiveRows = archives.length ? projectProductArchiveRows({
     archives,
     platformSkus: platformSkus.filter(row => visibleProductIds.has(row.productId)), products: visibleProducts,
@@ -2066,7 +2066,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
     const selectionSalesFacts = { workspaceId: context.workspaceId, packedParts: parts, ledgerIdentityRows: parts.flatMap(unpackSelectionFactIdentities).sort((a, b) => Number(a.sourceOrder) - Number(b.sourceOrder)) };
     assertSourceRevision(revision, selectionReferenceRevision);
     signal?.throwIfAborted();
-    const snapshot = await getSelectionReferenceSnapshot({ selectionSalesFacts, projectedCatalogCosts, signal });
+    const snapshot = await getSelectionReferenceSnapshot({ selectionSalesFacts, projectedCatalogCosts, currentAdoptionsOnly: true, signal });
     assertSourceRevision(revision, selectionReferenceRevision);
     if (snapshot.workspaceId !== context.workspaceId) throw new Error("工作区已变化，请重新读取商品资料。");
     const rows = await runDerivedComputation("selection", { ...snapshot, store }, { signal });

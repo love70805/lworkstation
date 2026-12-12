@@ -88,6 +88,19 @@ it('puts each store’s signed deduction and net profit under its summary block 
  for (const id of [3, 4, 6, 7]) expect(fonts[id]).toContain('rgb="FFC00000"');
 });
 
+it('sorts deductions by numeric store name, keeping source order and exact product totals', () => {
+ const items = ['店10','店2'].map((store,i)=>({...products[i],store}));
+ const deductions = ['店10','店2','店10','店2'].map((store,i)=>({...deductionRows[0], store, businessId:'D'+i}));
+ const totalsExact = reportTotals(items,null,'0.7',deductions);
+ const report = {kind:'financial',period:'2026-08',revision:1,totalsExact};
+ const {bytes} = buildProfitReportWorkbook({report,products:items,deductionRows:deductions});
+ const book = XLSX.read(bytes,{type:'array'});
+ const rows = XLSX.utils.sheet_to_json(book.Sheets['扣款'],{header:1});
+ expect(rows.slice(1).map(row=>row[0])).toEqual(['D1','D3','D0','D2']);
+ expect([rows[1][5],rows[2][5]]).toEqual(['店2','店10']);
+ const total = XLSX.utils.sheet_to_json(book.Sheets['汇总表'],{header:1}).find(row=>row[0]==='商品总计');
+ expect([total[3],total[4],total[7],total[8],total[9]]).toEqual([4,40.018,0.039996,2.8,37.178004]);
+});
 it('handles colliding, reserved and long store names without losing any store',()=>{
  const rows=['汇总表','a/b','a:b','A:B','很长'.repeat(20)].map((store,i)=>({...products[0],store,platformSku:`S${i}`}));
  const workbook=buildProfitReportWorkbook({report:{kind:'pre_deduction',period:'2026-08',revision:1,totalsExact:reportTotals(rows,'0','0')},products:rows});

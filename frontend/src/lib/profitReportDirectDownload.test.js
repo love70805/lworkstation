@@ -63,5 +63,15 @@ it('decodes large, unpadded and whitespace base64 without a per-character elemen
   expect(base64ToBytes(encoded)).toEqual(bytes);
   expect(base64ToBytes(encoded.replace(/=/g,''))).toEqual(bytes);
   expect(base64ToBytes(encoded.replace(/.{100}/g,'$&\n'))).toEqual(bytes);
-  for(const invalid of ['a','YQ===','YQ==YQ==','a%ab','YQ='])expect(()=>base64ToBytes(invalid)).toThrow();
+  for(const invalid of ['a','YQ===','YQ==YQ==','a%ab','YQ=','YQ\v==','Y-Q=','Y_Q='])expect(()=>base64ToBytes(invalid)).toThrow();
+});
+
+it('encodes only the selected bytes and accepts archived ASCII whitespace and omitted padding', () => {
+  const source = new Uint8Array([0, 0xfb, 0xff, 0]);
+  expect(bytesToBase64(source.subarray(1,3))).toBe('+/8=');
+  for (const archived of ['+/8=', '+/8', ' \t+\n/\r8\f= ', ' + / 8 ']) {
+    expect(base64ToBytes(archived)).toEqual(source.slice(1,3));
+  }
+  expect(bytesToBase64(new Uint8Array())).toBe('');
+  expect(base64ToBytes('')).toEqual(new Uint8Array());
 });

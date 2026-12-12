@@ -99,7 +99,7 @@ it('rounds displayed deductions and monthly profit after calculating with the or
    reportState:{...mock.state,data:{...mock.state.data,dispatch:null}}});
  expect(summary.profitExact).toBe('28261.476696275916960967');
  await act(async()=>root.render(<MonthlyProfitSummary summary={summary} ledger={ledger}/>));
- expect([...container.querySelectorAll('.profit-summary-item strong')].map(node=>node.textContent)).toEqual(['未录入','¥2104.88','¥28261.48']);
+ expect([...container.querySelectorAll('.profit-summary-item strong')].map(node=>node.textContent)).toEqual(['未录入','¥2,104.88','¥28,261.48']);
 });
 it('reports a stale snapshot without downloading a file or claiming success',async()=>{
  await mount();mock.save.mockRejectedValue(new Error('报告预览已过期，请重新核对。'));await act(async()=>button('导出利润表').click());

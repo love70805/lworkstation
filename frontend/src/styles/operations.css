@@ -114,7 +114,7 @@
 
 @media (max-width: 1120px) {
   .diagnostic-card-grid.system-local-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ledger-card-grid, .diagnostic-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .diagnostic-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .diagnostic-extension-grid { grid-template-columns: 1fr; }
 }
 
@@ -122,7 +122,7 @@
   .diagnostic-card-grid.system-local-cards { grid-template-columns: 1fr; }
   .desktop-close-preference { flex-wrap: wrap; }
   .desktop-close-preference .select-input { width: 100%; }
-  .ledger-card-grid, .diagnostic-card-grid { grid-template-columns: 1fr; }
+  .diagnostic-card-grid { grid-template-columns: 1fr; }
   .danger-action { align-items: flex-start; flex-direction: column; }
   .danger-action .button { width: 100%; }
   .restore-summary { grid-template-columns: 1fr; }
@@ -146,11 +146,11 @@
 
 /* One system page: status once, backup actions once, secondary details on demand. */
 .system-page .diagnostic-meta { flex-wrap: wrap; height: auto; row-gap: 6px; }
-.system-page .system-local-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
-.system-page .system-local-cards .diagnostic-card { min-height: 150px; padding: 16px; }
+.system-page .system-local-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+.system-page .system-local-cards .diagnostic-card { min-height: 0; padding: var(--space-4); }
 .system-page .system-local-cards .diagnostic-card > svg { top: 18px; left: 16px; }
 .system-page .system-local-cards .diagnostic-card > div { min-height: 28px; }
-.system-page .system-local-cards .diagnostic-card > strong { margin-top: 10px; font-size: 20px; }
+.system-page .system-local-cards .diagnostic-card > strong { margin-top: 4px; font: 700 var(--text-xl)/var(--leading-xl) var(--font-sans); overflow-wrap: anywhere; }
 .system-page .system-local-cards .diagnostic-card > p { margin-bottom: 0; font-size: 12px; line-height: 1.6; }
 .workspace-backup-tools { scroll-margin-top: calc(var(--topbar-height) + 18px); margin-bottom: 24px; }
 .backup-panel { overflow: hidden; margin-bottom: 12px; }
@@ -183,7 +183,7 @@
 .system-page .diagnostic-log-details .terminal-log { border-top: 1px solid var(--border); }
 @media (max-width: 900px) {
   .system-page .system-local-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .system-page .system-local-cards .diagnostic-card:last-child { grid-column: 1 / -1; min-height: 130px; }
+  .system-page .system-local-cards .diagnostic-card:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 650px) {
   .system-page .system-local-cards { grid-template-columns: 1fr; }

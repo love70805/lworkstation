@@ -8,7 +8,7 @@
   background: var(--surface-bg);
   --sidebar-width: 200px;
   --sidebar-collapsed-width: 64px;
-  --topbar-height: 56px;
+  --topbar-height: 48px;
 }
 
 ::selection { color: var(--text); background: var(--selection-bg); }
@@ -549,18 +549,16 @@ textarea::placeholder {
 .page-container {
   width: 100%;
   margin: 0;
-  padding: 22px 28px 40px;
+  padding: var(--space-4) var(--space-5) var(--space-6);
 }
 
 .page-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
-  padding-bottom: var(--space-4);
-  margin-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-3);
 }
 
 .page-back-row {
@@ -734,7 +732,7 @@ textarea::placeholder {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
   overflow: clip;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -743,7 +741,7 @@ textarea::placeholder {
 .summary-metric {
   container-type: inline-size;
   min-width: 0;
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   background: var(--surface);
   overflow-wrap: anywhere;
 }
@@ -761,7 +759,7 @@ textarea::placeholder {
   display: block;
   margin-top: var(--space-1);
   font-size: var(--text-2xl);
-  font-weight: 650;
+  font-weight: 700;
   line-height: var(--leading-2xl);
 }
 .summary-metric > small {
@@ -860,12 +858,12 @@ textarea::placeholder {
 .data-table { font-variant-numeric: tabular-nums; }
 
 .data-table th {
-  height: 40px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border);
+  height: 38px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-strong);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
   text-align: left;
@@ -874,7 +872,7 @@ textarea::placeholder {
 }
 
 .data-table td {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--text);
   font-size: 13px;
@@ -890,9 +888,9 @@ textarea::placeholder {
   transition: background 120ms ease;
 }
 
-.data-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-soft) 45%, var(--surface)); }
+.data-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-soft) 60%, var(--surface)); }
 
-.data-table tbody tr:hover {
+.data-table tbody tr:is(:hover, :focus-within) {
   background: var(--surface-hover);
 }
 
@@ -1362,9 +1360,9 @@ textarea::placeholder {
 }
 
 @media (max-width: 1200px) {
-  .page-container { padding: 20px 20px 40px; }
-  .page-heading { align-items: flex-start; flex-direction: column; gap: 14px; margin-bottom: 20px; }
-  .page-actions { width: 100%; justify-content: flex-start; }
+  .page-container { padding: var(--space-4) var(--space-4) var(--space-6); }
+  .page-heading { gap: var(--space-2) var(--space-4); }
+  .page-actions { max-width: 100%; flex-wrap: wrap; }
 }
 
 @media (max-width: 1100px) {
@@ -1438,8 +1436,8 @@ textarea::placeholder {
   .topbar .icon-button { width: 40px; height: 40px; flex-basis: 40px; }
   .topbar-actions .button { min-height: 40px; padding: 8px 10px; }
   .main-canvas { margin-left: 0; padding-top: var(--topbar-height); }
-  .page-container { padding: 20px 16px 40px; }
-  .page-heading { align-items: flex-start; flex-direction: column; margin-bottom: 20px; }
+  .page-container { padding: var(--space-3) var(--space-4) var(--space-6); }
+  .page-heading { align-items: flex-start; flex-direction: column; }
   .page-actions { width: 100%; }
   .page-actions .button { flex: 1; }
   .diagnostic-card-grid { grid-template-columns: 1fr; }

@@ -56,6 +56,8 @@ it('opens the selected home month and carries the shop only into the matching pr
   await act(async () => overview().click());
   expect(mocks.navigate).toHaveBeenLastCalledWith('/workspace?ledger=09');
   const cards = host.querySelectorAll('.ledger-card');
+  expect(cards[1].getAttribute('aria-current')).toBe('true');
+  expect(cards[0].hasAttribute('aria-current')).toBe(false);
   await act(async () => cards[1].querySelector('.ledger-card-footer button').click());
   expect(mocks.navigate).toHaveBeenLastCalledWith('/profit?ledger=09&store=02&missing=0');
   await act(async () => cards[0].querySelector('.ledger-card-footer button').click());

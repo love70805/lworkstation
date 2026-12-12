@@ -31,9 +31,24 @@ export function selectionCostHeads(ledgers, batches, retainRows = false) {
   return { heads, add };
 }
 
+// A positive sale also creates a ledger price scope, even if its price later
+// proves ambiguous. An older month can never supply that scope's adopted cost.
+// Determine the lower bound before looking at ERP eligibility or overrides.
+function latestOwnedSalePeriods(identities, owners) {
+  const periods = new Map();
+  for (const sale of identities) {
+    if (!sale.hasLedgerSale || !String(sale.platformSku ?? '').trim()) continue;
+    const sku = canonicalPlatformSku(sale.platformSku);
+    if (sale.period <= (periods.get(sku) ?? '')) continue;
+    const owner = owners.get(sku);
+    if (owner && storeIdentity(owner.store) === storeIdentity(sale.store)) periods.set(sku, sale.period);
+  }
+  return periods;
+}
+
 // Resolve per owned ledger, SKU and store. Only expose a scalar for a proven
 // sale with a matching parent, and never relabel a manual correction as ERP.
-export async function selectionAdoptedErpCosts({heads, ledgerById, costConflicts, identities, platformSkus, visibleProducts}) {
+export async function selectionAdoptedErpCosts({heads, ledgerById, costConflicts, identities, platformSkus, visibleProducts, currentOnly = false}) {
   if (!heads.size || !platformSkus.length || !identities.length) return [];
   const products = new Map(visibleProducts.map(product => [product.id, product]));
   const owners = new Map();
@@ -46,6 +61,7 @@ export async function selectionAdoptedErpCosts({heads, ledgerById, costConflicts
       owners.set(key, null);
     } else owners.set(key, product);
   }
+  const latest = currentOnly ? latestOwnedSalePeriods(identities, owners) : null;
   const salesByLedger = Map.groupBy(identities, row => row.ledgerId);
   const results = [];
   for (const [ledgerId, sales] of salesByLedger) {
@@ -54,7 +70,9 @@ export async function selectionAdoptedErpCosts({heads, ledgerById, costConflicts
     const matches = new Map();
     for (const sale of sales) {
       if (!sale.hasLedgerSale || !String(sale.platformSku ?? '').trim() || !String(sale.platformSkc ?? '').trim()) continue;
-      const sku = canonicalPlatformSku(sale.platformSku), store = storeIdentity(sale.store);
+      const sku = canonicalPlatformSku(sale.platformSku);
+      if (latest && ledger.period < latest.get(sku)) continue;
+      const store = storeIdentity(sale.store);
       const key = JSON.stringify([ledgerId, sku]);
       const head = heads.get(key);
       const owner = owners.get(sku);
