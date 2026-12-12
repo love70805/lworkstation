@@ -1,7 +1,7 @@
 import MetricAmount from '../components/MetricAmount';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { CalendarDays, CheckCircle2, CircleDollarSign, PackageCheck, PanelTopClose, PanelTopOpen, Plus, ShoppingCart, Warehouse } from "lucide-react";
+import { CalendarDays, CheckCircle2, CircleDollarSign, PackageCheck, Plus, ShoppingCart, Warehouse } from "lucide-react";
 import AppShell from "../components/AppShell";
 import { CostMatchingContent } from "./CostMatching";
 import MonthlyReportManager from "./MonthlyReportManager";
@@ -53,7 +53,7 @@ const ledgerStatusLabels = {
   locked: "可继续盘点",
 };
 
-export function ProfitWorkspaceContent({ suppliedSnapshot, compactSummary = false, onReadiness, reportState, onEditSupplement, onCostDetails, detailsRequest, reviewReasons } = {}) {
+export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportState, onEditSupplement, onCostDetails, detailsRequest, reviewReasons } = {}) {
   const [manualTarget, setManualTarget] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [revealSequence, setRevealSequence] = useState(0);
@@ -359,7 +359,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, compactSummary = fals
         {nextStep.action ? <Button disabled={Boolean(calculation.loading || calculation.error)} onClick={() => navigate(nextStep.key === 'cost' ? allMissingCostsHref : buildProfitHref({ ledgerId: snapshot.ledger.id, view: 'detail' }))}>{nextStep.action}</Button> : null}
       </section> : null}
       {!suppliedSnapshot && missing ? <CostAttention missing={missing} /> : null}
-      <div className={compactSummary && monthlySummary?.status === 'ready' ? 'profit-overview is-compact' : 'profit-overview'}>
+      <div className="profit-overview">
       {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} hasProcurement={Boolean(procurementProfits?.size)} onEdit={onEditSupplement}
         onShowRates={() => setShopRatesLedger(snapshot.ledger.id)} /> : null}
       <Modal open={shopRatesLedger === snapshot.ledger.id} size="large" title={snapshot.ledger.period+' · 店铺利润率'} onClose={() => setShopRatesLedger(null)}>
@@ -429,7 +429,6 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
   const [costTarget, setCostTarget] = useState(null);
   const [reviewReasons, setReviewReasons] = useState(null);
   const [detailsRequest, setDetailsRequest] = useState(null);
-  const [compactSummary, setCompactSummary] = useState(false);
   const [retry, setRetry] = useState(0);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -458,10 +457,6 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
       {snapshot?.ledger && <label>店铺 <select className="select-input" aria-label="查看店铺" value={store} onChange={event => changeScope({storeFilter:event.target.value})}>
         <option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}
       </select></label>}
-      {readiness?.ledgerId === ledger.id && <Button icon={compactSummary ? PanelTopOpen : PanelTopClose}
-        aria-expanded={!compactSummary} onClick={() => setCompactSummary(value => !value)}>
-        {compactSummary ? '展开汇总' : '精简汇总'}
-      </Button>}
       <Button icon={CalendarDays} onClick={() => navigate('/ledger')}>月度账本</Button>
     </div>} />;
   if (snapshot === undefined) return <>{header}{selectedLedger ? <OpeningProfitTask ledger={selectedLedger} /> : <Panel role="status">正在读取月度账本…<progress aria-label="读取账本" /></Panel>}</>;
@@ -482,7 +477,7 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
       procurement={reportState?.ledgerId === snapshot.ledger.id && reportState.workspaceId === snapshot.ledger.workspaceId ? reportState.data?.procurement : null}
       lastProcurement={lastProcurement?.ledgerId === snapshot.ledger.id && lastProcurement.workspaceId === snapshot.ledger.workspaceId ? lastProcurement : null}
       reviewTarget={costTarget} onReviewReasons={setReviewReasons} onReviewClose={() => setCostTarget(null)} />
-    <ProfitWorkspaceContent suppliedSnapshot={snapshot} compactSummary={compactSummary} onReadiness={setReadiness} reportState={reportState}
+    <ProfitWorkspaceContent suppliedSnapshot={snapshot} onReadiness={setReadiness} reportState={reportState}
       reviewReasons={reviewReasons?.ledgerId === snapshot.ledger.id && reviewReasons.workspaceId === snapshot.ledger.workspaceId ? reviewReasons.byStoreSku : null}
       onEditSupplement={setSupplementEditor} onCostDetails={setCostTarget} detailsRequest={detailsRequest} key={'profit/'+snapshot.ledger.id} />
   </>;

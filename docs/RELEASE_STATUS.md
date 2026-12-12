@@ -2,9 +2,13 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.6.2 稳定版
+
+利润核算页完整显示整月合计和商品小计，明细可独立展开、收起。首页和月度账本的利润卡片去掉大面积蓝底，金额与图标按盈亏着色。[使用指南](USER_GUIDE.md) · [2.6.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.2)
+
 ## 2.6.1 稳定版
 
-商品资料优先显示具体规格。同一 SKU 的属性仅顺序不同时，可展开核对原文。商品名称有分歧时可查看 ERP 来源再选择。常用面板突出关键金额，表头与数字对齐，支持深色外观。从账本进入商品资料时减少重复读取。[使用指南](USER_GUIDE.md) · [2.6.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.1)
+商品资料优先显示具体规格。同一 SKU 的属性仅顺序不同时，可展开核对原文。商品名称有分歧时可查看 ERP 来源再选择。常用面板突出关键金额，表头与数字对齐，支持深色外观。从账本进入商品资料时减少重复读取。[2.6.1 使用指南](https://github.com/love70805/lworkstation/blob/4b6dd5dda4036fb2fc9e2f3724bcc6d71ae96c99/docs/USER_GUIDE.md) · [2.6.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.1)
 
 ## 2.6.0 稳定版
 

@@ -1,5 +1,4 @@
 /* Workspace portal */
-.dashboard-metric-card[data-tone="info"] > strong { color: var(--primary); }
 button.dashboard-metric-card {
   display: flex;
   flex-direction: column;

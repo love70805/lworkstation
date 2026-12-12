@@ -707,6 +707,8 @@ textarea::placeholder {
   margin-bottom: var(--space-3);
 }
 .summary-metric {
+  --metric-accent: var(--primary);
+  --metric-tint: var(--primary-soft);
   container-type: inline-size;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -730,11 +732,22 @@ textarea::placeholder {
   padding: 5px;
   flex: none;
   border-radius: var(--radius-md);
-  color: var(--primary);
-  background: var(--primary-soft);
+  color: var(--metric-accent);
+  background: var(--metric-tint);
 }
-.summary-metric-label > svg[data-tone="warning"] { color: var(--warning); background: var(--warning-bg); }
-.summary-metric-label > svg[data-tone="info"] { color: var(--success); background: var(--success-bg); }
+.summary-metric[data-tone="warning"] {
+  --metric-accent: var(--warning);
+  --metric-tint: var(--warning-bg);
+}
+.summary-metric[data-tone="success"]:has(> [data-money="amount"]) {
+  --metric-accent: var(--success);
+  --metric-tint: var(--success-bg);
+}
+.summary-metric:has(> [data-money="negative"]) {
+  --metric-accent: var(--danger);
+  --metric-tint: var(--danger-bg);
+}
+.summary-metric > strong[data-money] { color: var(--metric-accent); }
 .summary-metric > strong {
   display: block;
   margin-top: var(--space-1);
@@ -750,21 +763,6 @@ textarea::placeholder {
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
-/* Keep the amount legible without depending on colour for its sign. */
-.summary-metric:is([data-tone="success"], .ledger-annual-profit):has([data-money="amount"]) {
-  --text: white;
-  --text-muted: #f0f6ff;
-  --primary: white;
-  --primary-soft: rgb(255 255 255 / 17%);
-  background-color: #2058cc;
-  background-image: linear-gradient(117deg, transparent 65%, rgb(255 255 255 / 5%) 65% 73%, transparent 73% 79%, rgb(255 255 255 / 5%) 79% 87%, transparent 87%), linear-gradient(115deg, #2064da, #1c51c5);
-  border-color: transparent;
-  color: white;
-  box-shadow: var(--brand-shadow);
-}
-.summary-metric:has([data-money="negative"]) { background: var(--danger-bg); border-color: var(--danger-border); }
-.summary-metric > strong[data-money="negative"] { color: var(--danger); }
-.summary-metric:has([data-money="negative"]) .summary-metric-label > svg:first-child { background: var(--surface); color: var(--danger); }
 @media (max-width: 1100px) {
   .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -8,7 +8,6 @@
 .ledger-filter-bar .search-input { flex: 1 1 210px; max-width: 360px; }
 .ledger-pending-filter, .ledger-view > button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ledger-pending-filter { min-height: var(--control-height); font-size: var(--text-sm); cursor: pointer; }
-.ledger-annual-profit > strong { font-variant-numeric: tabular-nums; color: var(--primary); }
 .ledger-comparison { overflow: clip; }
 .ledger-comparison-table { white-space: nowrap; }
 .ledger-comparison-table .numeric { text-align: right; }
