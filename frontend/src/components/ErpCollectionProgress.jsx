@@ -1,6 +1,6 @@
 import { Button, Panel } from './UI';
 import { AlertCircle, CheckCircle2, Info, LoaderCircle } from 'lucide-react';
-import { canReviewErpCostRound, catalogTaskScope, erpCollectionPresentation, erpCostCollectionTiming, hasFinishedCostAttemptWithIssues } from '../domain/erpCollectionStatus';
+import { canReviewErpCostRound, catalogTaskScope, erpCollectionPresentation, erpCostCollectionTiming, hasFinishedCostAttemptWithIssues, isSettledCatalogQuery } from '../domain/erpCollectionStatus';
 import { erpCostEditingGuard } from '../domain/erpCostEditingGuard';
 import CollectionProgressBar from './CollectionProgressBar';
 
@@ -64,7 +64,32 @@ function CostIssueList({ title, issues }) {
     {issues.map((issue, index) => <p key={index}>{issue.platformSku ? `平台 SKU：${issue.platformSku} · ` : ''}{issue.platformSkc ? `SKC：${issue.platformSkc} · ` : ''}{issue.warehouseSku ? `仓库 SKU：${issue.warehouseSku} · ` : ''}{issue.message}</p>)}
   </details>;
 }
-export default function ErpCollectionProgress({ task, historical = false, originalScope, inboxes = [], editingGuard, reviewReady, onRefresh, onControl, busy = false, locked = false, error = '', statusError = '', showCatalog = false, catalogOnly = false, costScopeEmpty = false, retryScopeEmpty = costScopeEmpty, retryScope, onRecollect, recollectReady }) {
+function CatalogMatchCounts({ catalog, retry }) {
+  const { matched, unmatched, unconfirmed } = catalog.matches;
+  return <div className="erp-collection-counts" role="status">
+    <span>已检查 <strong>{catalog.checked} / {catalog.total}</strong> SKC</span>
+    <span>完整匹配 <strong>{matched}</strong> SKC</span>
+    {unmatched.size > 0 && <span>未完整匹配 <strong>{unmatched.size}</strong> SKC</span>}
+    {unconfirmed > 0 && <span>回执待确认 <strong>{unconfirmed}</strong> SKC</span>}
+    {retry}
+  </div>;
+}
+
+function CatalogIssues({ matches, batches, issues }) {
+  const missing = matches ? [...matches.unmatched.values()] : [];
+  const ids = missing.length > 0 && <p>未完整匹配的 SKC：{missing.join('、')}</p>;
+  return <>
+    {missing.length <= 4 && ids}
+    <details>
+      <summary>{matches ? `查询详情 · ${issues.length} 个批次待核对` : `商品资料待核对，涉及 ${scopeSkcs(issues).length} 个 SKC`}</summary>
+      {missing.length > 4 && ids}
+      {matches && <p>完整匹配表示该款所有平台 SKU 均已找到。仍缺名称、图片等资料的商品会留在预存区。</p>}
+      {issues.map(batch => <p key={batch.batchId}>{matches ? `第 ${batches.indexOf(batch) + 1} 批` : scopeLabel(batch)} · {batch.catalogError || '资料尚未齐全或回执未确认，可继续补充资料。'}</p>)}
+    </details>
+  </>;
+}
+
+export default function ErpCollectionProgress({ task, catalogRetry, historical = false, originalScope, inboxes = [], editingGuard, reviewReady, onRefresh, onControl, busy = false, locked = false, error = '', statusError = '', showCatalog = false, catalogOnly = false, costScopeEmpty = false, retryScopeEmpty = costScopeEmpty, retryScope, onRecollect, recollectReady }) {
   const refreshButton = onRefresh && <Button variant="ghost" onClick={onRefresh}>刷新采集状态</Button>;
   if (!task) return error ? <p className="cost-registration-status" role="status">采集任务状态暂不可用：{error} {refreshButton}</p> : null;
   const batches = task.batches ?? [];
@@ -81,7 +106,15 @@ export default function ErpCollectionProgress({ task, historical = false, origin
   const readFailures = failures.filter(batch => batch.status === 'failed');
   const issues = collectionCostIssues(batches, outcomes, expectedSkus);
   const catalog = catalogTaskScope(task);
+  const matches = catalogOnly && catalog.matches;
   const catalogIssues = batches.filter(batch => batch.catalogStatus === 'failed');
+  if (matches && isSettledCatalogQuery(task) && !statusError && !historical) {
+    return <section className="erp-collection-progress catalog-receipt" aria-label="商品档案获取结果" id="erp-collection-progress" tabIndex={-1}>
+      <CatalogMatchCounts catalog={catalog} retry={catalogRetry} />
+      <CatalogIssues matches={matches} batches={batches} issues={catalogIssues} />
+      {error && <p role="alert">{error}</p>}
+    </section>;
+  }
   const count = list => scopeSkcs(list).length;
   const total = originalScope?.total || count(batches);
   const deliveredCount = originalScope && batches.length && delivered.length === batches.length ? total : count(delivered);
@@ -120,7 +153,7 @@ export default function ErpCollectionProgress({ task, historical = false, origin
   const progressValue = showStage ? stage?.completed : catalogOnly ? catalog.checked : deliveredCount;
   const Icon = view.running ? LoaderCircle : view.tone === 'warning' ? AlertCircle : view.tone === 'success' ? CheckCircle2 : Info;
   return <Panel className="erp-collection-progress" id={historical ? undefined : 'erp-collection-progress'} tabIndex={-1}>
-    <div className="panel-header"><div><h2>{historical ? '本次成本采集结果' : catalogOnly ? '商品档案获取进度' : 'ERP 采集任务'}</h2><p>{task.ledgerPeriod} · {historical ? '原任务范围' : '范围'} {historical && !total ? '未记录' : total+' 个 SKC'}{(catalogOnly ? catalog.skuCount : skuCount) > 0 ? ` / ${catalogOnly ? catalog.skuCount : skuCount} 个 SKU` : ''}</p></div>
+    <div className="panel-header"><div><h2>{historical ? '本次成本采集结果' : catalogOnly ? '商品档案获取进度' : 'ERP 采集任务'}</h2><p>{task.catalogOnly ? '预存区' : task.ledgerPeriod} · {historical ? '原任务范围' : '范围'} {historical && !total ? '未记录' : total+' 个 SKC'}{(catalogOnly ? catalog.skuCount : skuCount) > 0 ? ` / ${catalogOnly ? catalog.skuCount : skuCount} 个 SKU` : ''}</p></div>
       {!historical && <div className="page-actions">
         {!awaitingLocal && (view.running || view.state === 'queued' || task.status === 'ready' && ['waiting_login','sync_error'].includes(view.state)) ? <Button disabled={busy || Boolean(statusError) || task.status === 'pausing'} onClick={() => onControl('pause')}>暂停采集</Button> : null}
         {view.canStop && (!view.catalogOnly || view.running) ? <Button disabled={busy || Boolean(statusError)} onClick={() => onControl('stop')}>停止采集</Button> : null}
@@ -133,7 +166,8 @@ export default function ErpCollectionProgress({ task, historical = false, origin
       <div><strong>{view.title}</strong><p>{finishedWithIssues && view.canRetry && !retryScopeEmpty && retryScope
         ? `本轮可重试 ${retryScope.platformSkcs.length} 个 SKC / ${retryScope.expectedSkus.length} 个 SKU。` : view.description}</p></div>
     </div>
-    {catalogOnly ? <div className="erp-collection-counts" role="status"><span>已检查 <strong>{catalog.checked} / {total}</strong> SKC</span><span>档案已取回 <strong>{catalog.complete}</strong> SKC</span>{catalog.remaining > 0 && <span>待补资料 <strong>{catalog.remaining}</strong> SKC</span>}</div>
+    {matches ? <CatalogMatchCounts catalog={catalog} />
+      : catalogOnly ? <div className="erp-collection-counts" role="status"><span>已检查 <strong>{catalog.checked} / {total}</strong> SKC</span><span>档案已取回 <strong>{catalog.complete}</strong> SKC</span>{catalog.remaining > 0 && <span>待补资料 <strong>{catalog.remaining}</strong> SKC</span>}</div>
       : <div className="erp-collection-counts" role="status"><span>已采集 <strong>{historical && batches.length && collected.length === batches.length ? total || '—' : count(collected)} / {historical ? total || '—' : total}</strong> SKC</span><span>已送达 <strong>{historical && !total ? '—' : deliveredCount} / {historical ? total || '—' : total}</strong> SKC</span><span>已采用 <strong>{adopted.size}</strong> SKU{manual.size ? ` · 已保留人工价 ${manual.size} 项` : ''}</span></div>}
     {!catalogOnly && (localFailure ? <p role="status">本机核算未完成：{localFailure.message || '成本采用处理失败，请查看成本核对中的重试处理入口。'}。已送达证据保留，请以成本采用明细为准。</p>
       : localPending ? <p role="status">正在本机核验并采用成本；采购证据送达不代表核算完成，请以成本采用明细为准。</p> : null)}
@@ -155,7 +189,7 @@ export default function ErpCollectionProgress({ task, historical = false, origin
     {!catalogOnly && readFailures.length ? <details><summary>读取未完成，涉及 {count(readFailures)} 个 SKC</summary>{readFailures.map(batch => <p key={batch.batchId}>{scopeLabel(batch)} · {batch.error?.message ?? batch.error ?? 'ERP 请求未完成，请重试对应范围。'}</p>)}</details> : null}
     {!catalogOnly && <><CostIssueList title="成本证据待补齐" issues={issues.evidence} />{(reviewReady ?? (!statusError && canReviewErpCostRound(task, outcomes))) && <CostIssueList title="采购价格异常待核对" issues={issues.anomalies} />}
       {issues.unlocated.length > 0 && <p role="status">{issues.unlocated.length} 份回执尚无完整的逐项核验结果。</p>}</>}
-    {showCatalog && catalogIssues.length ? <details><summary>商品资料待核对，涉及 {count(catalogIssues)} 个 SKC</summary>{catalogIssues.map(batch => <p key={batch.batchId}>{scopeLabel(batch)} · {batch.catalogError || '资料尚未齐全或回执未确认，可继续补充资料。'}</p>)}</details> : null}
+    {showCatalog && catalogIssues.length ? <CatalogIssues matches={matches} batches={batches} issues={catalogIssues} /> : null}
     {error || statusError ? <p role="alert">{error || statusError} {statusError && refreshButton}</p> : null}
   </Panel>;
 }

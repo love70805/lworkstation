@@ -51,6 +51,37 @@ it('requests the filtered drafts without restarting a stopped ledger run and sup
   expect(host.textContent).not.toContain('商品档案获取进度');
   expect(button('补取 ERP 档案 · 2 款').disabled).toBe(false);
 });
+it('counts matching SKCs individually and retries only unmatched drafts in the active filter', async () => {
+  const prestorageGroups = ['A','b','C'].map(platformSkc=>({platformSkc,productId:'P-'+platformSkc}));
+  mocks.tasks=[{...task(),ledgerId:null,catalogOnly:true,runMode:'catalog',status:'partial',
+    batches:[{batchId:'1',platformSkcs:['A','B','C','D'],status:'catalog',catalogStatus:'failed',catalogUnmatchedSkcs:['B','D']},
+      {batchId:'2',platformSkcs:['E'],status:'catalog',catalogStatus:'failed'}]}];
+  mocks.direct.mockResolvedValue({request:{id:'R2',platformSkcs:['B'],confirmedSkus:[{platformSku:'SKU-B'}]},skipped:0});
+  runtime.startErpCollection.mockResolvedValue({ok:true,status:'starting',taskId:'NEXT'});
+  await render({prestorageGroups});
+  const text=host.querySelector('.erp-collection-counts').textContent;
+  expect(text).toContain('完整匹配 2 SKC');
+  expect(text).toContain('未完整匹配 2 SKC');
+  expect(text).toContain('回执待确认 1 SKC');
+  expect(host.textContent).toContain('未完整匹配的 SKC：B、D');
+  expect(host.textContent).not.toContain('待补资料 5 SKC');
+  await act(async()=>button('仅重试未完整匹配的 1 款').click());
+  expect(mocks.direct).toHaveBeenCalledWith({workspaceId:'W',groups:[prestorageGroups[1]]});
+  expect(mocks.control).not.toHaveBeenCalled();
+});
+
+it('does not treat missing optional fields as a missing mapping',async()=>{
+  mocks.tasks=[{...task(),ledgerId:null,catalogOnly:true,runMode:'catalog',status:'partial',
+    batches:[{batchId:'1',platformSkcs:['A'],status:'catalog',catalogStatus:'failed',catalogUnmatchedSkcs:[],catalogError:'图片缺项 1'}]}];
+  await render({prestorageGroups:[{platformSkc:'A'}]});
+  expect(button('获取商品档案').getAttribute('aria-expanded')).toBe('false');
+  await openTools();
+  expect(host.querySelector('.erp-collection-counts').textContent).toContain('完整匹配 1 SKC');
+  expect(host.textContent).toContain('图片缺项 1');
+  expect(host.textContent).not.toContain('仅重试未完整匹配');
+  expect(button('继续获取商品档案')).toBeTruthy();
+});
+
 it('does not start another collection without a verified scope or while a runner is active', async () => {
   const props = {prestorageGroups:[{productId:'P'}]};
   mocks.tasks=[{...task(),status:'running',runnerId:'RUNNER',runMode:'catalog'}];

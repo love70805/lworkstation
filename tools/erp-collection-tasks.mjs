@@ -340,7 +340,8 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
           for (const batch of task.batches) {
             if (batch.catalogStatus === 'completed') continue;
             batch.attemptId = crypto.randomUUID();
-            delete batch.catalogStatus; delete batch.catalogError; delete batch.catalogUpdatedAt; delete batch.catalogDeliveryId;
+            delete batch.catalogStatus; delete batch.catalogError; delete batch.catalogUpdatedAt;
+            delete batch.catalogDeliveryId; delete batch.catalogUnmatchedSkcs;
           }
         }
         if (mode === 'cost') splitPendingBatches(task);
@@ -424,8 +425,11 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
       if (!payload.attemptId || payload.attemptId !== batch.attemptId) fail('ERP_TASK_STALE_ATTEMPT', '旧尝试不能更新当前资料批次。');
       if (!task.catalogOnly && (!batch.deliveryId || !['delivered','incomplete'].includes(batch.status))) fail('ERP_TASK_COST_FIRST', '成本批次送达后才能补充资料。');
       if (payload.state === 'catalog_running' && task.status === 'paused') fail('ERP_TASK_NOT_RUNNING', '任务已暂停。');
-      batch.catalogStatus = payload.state.slice('catalog_'.length); batch.catalogUpdatedAt = timestamp(now);
-      batch.catalogError = payload.state === 'catalog_failed' ? String(payload.error ?? '资料采集失败').slice(0,2000) : null;
+      const incomplete = task.catalogOnly && payload.state === 'catalog_completed' && batch.catalogUnmatchedSkcs?.length;
+      batch.catalogStatus = incomplete ? 'failed' : payload.state.slice('catalog_'.length);
+      batch.catalogUpdatedAt = timestamp(now);
+      batch.catalogError = incomplete ? '部分 SKU 未收到归属一致的档案。'
+        : payload.state === 'catalog_failed' ? String(payload.error ?? '资料采集失败').slice(0,2000) : null;
       task.phase = 'catalog'; task.updatedAt = timestamp(now);
       return { status: 200, body: {task: refresh(task), batch} };
     }
@@ -495,6 +499,22 @@ export function directCatalogDelivery(records, request, payload) {
     fail('ERP_TASK_SCOPE_CHANGED','回传范围与预存区档案不一致。');
   }
   return batch;
+}
+
+// Count only SKU–SKC pairs in the validated receipt. Optional-field gaps
+// are separate from an absent mapping, even when both fail the same batch.
+export function recordDirectCatalogDelivery(batch, request, envelope) {
+  const pending = new Map();
+  for (const row of request.expectedSkus) {
+    const key = canonical(row.platformSkc);
+    if (!pending.has(key)) pending.set(key, new Set());
+    pending.get(key).add(canonical(row.platformSku));
+  }
+  for (const row of envelope.catalog.rows) {
+    pending.get(canonical(row.platformSkc))?.delete(canonical(row.platformSku));
+  }
+  batch.catalogUnmatchedSkcs = batch.platformSkcs.filter(skc => pending.get(canonical(skc))?.size !== 0);
+  batch.catalogDeliveryId = envelope.deliveryId;
 }
 
 export function validateCollectionDelivery(records, payload) {

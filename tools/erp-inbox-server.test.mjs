@@ -1407,6 +1407,7 @@ try {
     assert.equal((await post('catalog-results',delivery)).deliveryId,receipt.deliveryId);
     const result = await post(batch,{state:'catalog_completed',runnerId,attemptId});
     assert.equal(result.batch.catalogDeliveryId,receipt.deliveryId);
+    assert.deepEqual(result.batch.catalogUnmatchedSkcs,[]);
     const {task:done} = await post(base+'control',{action:'release',runnerId});
     assert.equal(done.status,'completed');
     assert.equal(done.summary.delivered,0);

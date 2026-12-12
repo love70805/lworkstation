@@ -3,7 +3,7 @@ import { Archive, ChevronDown, CloudDownload } from 'lucide-react';
 import { Button, Panel } from './UI';
 import { useErpCollectionTasks } from '../hooks/useErpCollectionTasks';
 import { controlErpCollectionTask } from '../lib/erpInboxTransport';
-import { catalogTaskScope, erpCollectionPresentation } from '../domain/erpCollectionStatus';
+import { catalogTaskScope, erpCollectionPresentation, isSettledCatalogQuery, unmatchedCatalogDrafts } from '../domain/erpCollectionStatus';
 import ErpCollectionProgress from './ErpCollectionProgress';
 import ErpCollectionLauncher from './ErpCollectionLauncher';
 import { prepareProductArchiveCollection, requestPrestorageCatalog } from '../data/repositories/erpCatalogRepository';
@@ -18,7 +18,7 @@ function describeTask(task) {
   const shop = stores.length > 1 ? `${stores.length} 家店铺` : stores.length ? `店铺 ${stores[0]}` : '';
   const label = [task.catalogOnly ? '预存区' : task.ledgerPeriod, shop, `${scope.total} 款商品`, scope.skuCount ? `${scope.skuCount} 个 SKU` : '', state].filter(Boolean).join(' · ');
   const priority = complete ? 3 : active ? 0 : attempted ? 1 : 2;
-  return { task, active, attempted, complete, label, priority, size: scope.skuCount || scope.total };
+  return { task, scope, active, attempted, complete, label, priority, size: scope.skuCount || scope.total };
 }
 
 export default function ProductCollectionTools({ workspaceId, prestorageGroups, requestedTask, onSelectTask, focusCollection = false }) {
@@ -44,7 +44,10 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
   const startedHere = Boolean(notice?.taskId && notice.taskId === selection);
   const awaitingTask = startedHere && !task && !collection.error && !collection.tasks.some(item => item.taskId === selection);
   const error = failure?.taskId === task?.taskId ? failure?.message : '';
-  const needsAttention = Boolean(current?.attempted && !current.complete || error);
+  const retryGroups = unmatchedCatalogDrafts(current?.scope, prestorageGroups);
+  const settled = isSettledCatalogQuery(task);
+  const needsAttention = Boolean(error || (current?.attempted && !current.complete &&
+    (!settled || selection || retryGroups.length || current.scope.matches.unconfirmed)));
   const open = managing ?? (needsAttention || focusCollection && !current?.complete);
   useEffect(() => {
     const wasPending = lastTask.current?.taskId === task?.taskId && lastTask.current?.complete === false;
@@ -60,20 +63,21 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
     panel?.focus({ preventScroll: true });
   }, [focusCollection, collection.loading, selection, startedHere]);
   const runtime = window.shopeersDesktopRuntime;
-  async function startPrestorage() {
-    if (busy || inFlight.current || awaitingTask || current?.active || otherRunning || !runtime?.startErpCollection || !prestorageGroups?.length) return;
+  const cannotStart = busy || awaitingTask || collection.loading || !!collection.error || current?.active || !!otherRunning;
+  async function startPrestorage(groups) {
+    if (cannotStart || inFlight.current || !runtime?.startErpCollection || !groups?.length) return;
     inFlight.current = true;
     setBusy(true);
     setLaunching(true);
     setNotice(null);
     setFailure(null);
     try {
-      const { request, skipped } = await requestPrestorageCatalog({ workspaceId, groups: prestorageGroups });
+      const { request, skipped } = await requestPrestorageCatalog({ workspaceId, groups });
       const result = await runtime.startErpCollection({ workspaceId, ledgerId: null, requestId: request.id, mode: 'catalog' });
       if (!result?.ok || !result.taskId) throw new Error(result?.error || '预存区档案获取尚未启动，请重试。');
       setManaging(null);
       (onSelectTask ?? setSelected)(result.taskId);
-      setNotice({ taskId: result.taskId, message: `本次核对 ${request.platformSkcs.length} 款 · ${request.confirmedSkus.length} 个 SKU`
+      setNotice({ taskId: result.taskId, skipped, message: `本次核对 ${request.platformSkcs.length} 款 · ${request.confirmedSkus.length} 个 SKU`
         + (skipped ? `，已跳过 ${skipped} 款无法确认归属的商品` : '') });
     } catch (cause) {
       setNotice({ error: true, message: cause.message });
@@ -109,13 +113,13 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
   return <><div className="product-archive-actions">
     {prestorageGroups && runtime?.startErpCollection && <Button icon={CloudDownload} loading={launching || awaitingTask}
       title="按当前筛选从 ERP 补取名称、图片、属性和供应商链接，保留人工填写的资料和核算成本"
-      disabled={!prestorageGroups.length || busy || awaitingTask || collection.loading || !!collection.error || current?.active || !!otherRunning}
-      onClick={startPrestorage}>补取 ERP 档案 · {prestorageGroups.length} 款</Button>}
+      disabled={!prestorageGroups.length || cannotStart}
+      onClick={() => startPrestorage(prestorageGroups)}>补取 ERP 档案 · {prestorageGroups.length} 款</Button>}
     <Button id="product-archive-entry" className="product-archive-toggle" icon={Archive} aria-expanded={open}
     aria-controls={open ? 'product-archive-collection' : undefined} onClick={() => setManaging(!open)}>
     获取商品档案<ChevronDown size={14} aria-hidden="true" />
   </Button></div>
-  {prestorageGroups && notice && (notice.error || startedHere && (task || awaitingTask))
+  {prestorageGroups && notice && (notice.error || startedHere && (task || awaitingTask) && (!settled || !!notice.skipped))
     && <div className="product-archive-notice" role={notice.error ? 'alert' : 'status'}>
       {current?.complete && <strong>ERP 档案查询完成 · </strong>}{notice.message}
       {current?.complete && '。资料齐全的商品将进入商品库，仍有缺项的留在预存区。'}
@@ -135,7 +139,11 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
       {scopes.map(({ task: item, label }) => <option key={item.taskId} value={item.taskId}>{label}</option>)}</select></label>}
     {!task && <p role="status">{awaitingTask ? '已启动，正在读取商品档案进度…' : collection.loading ? '正在读取可复用的商品范围…' : selection ? '原采集任务已停止或范围已失效，请选择其他获取范围。' : prestorageGroups?.length && runtime?.startErpCollection ? '可直接按当前筛选补取 ERP 档案。' : '暂无可复用的 SKU 对应关系。完成成本采集后即可一键获取。'}</p>}
     {task && otherRunning && <p role="status">{otherRunning.ledgerPeriod} 的采集正在进行，结束后可启动当前范围。</p>}
-    {current?.attempted && !current.complete && <ErpCollectionProgress task={task} showCatalog catalogOnly onControl={control} busy={busy} error={error || collection.error} statusError={collection.error} />}
+    {current?.attempted && !current.complete && <ErpCollectionProgress task={task} showCatalog catalogOnly onControl={control}
+      catalogRetry={runtime?.startErpCollection && retryGroups.length > 0 && <Button icon={CloudDownload}
+        title="仅查询当前筛选中，上次未匹配到全部 SKU 的预存商品" disabled={cannotStart}
+        onClick={() => startPrestorage(retryGroups)}>仅重试未完整匹配的 {retryGroups.length} 款</Button>}
+      busy={busy} error={error || collection.error} statusError={collection.error} />}
     {!runtime?.startErpCollection ? <p role="status">后台获取在 Windows 桌面版中使用。</p> : null}
     {(error || collection.error) && (!current?.attempted || current.complete) ? <p role="alert">{error || collection.error}</p> : null}
   </Panel>}</>;

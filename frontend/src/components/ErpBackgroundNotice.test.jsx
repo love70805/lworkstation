@@ -9,6 +9,22 @@ import { publishErpCollectionActivity, publishErpCollectionReceiptError, readErp
 
 const task = { taskId: 'T', workspaceId: 'NOTICE-W', ledgerId: 'LEDGER-A', ledgerPeriod: '2026-09', status: 'cost_complete', phase: 'catalog', batches: [{ platformSkcs: ['A'], status: 'delivered', deliveryId: 'D', catalogStatus: 'running' }] };
 
+it('keeps the direct archive marker so the product page has one progress panel', () => {
+  const workspaceId='DIRECT-ARCHIVE';
+  publishErpCollectionActivity({workspaceId,tasks:[{...task,workspaceId,ledgerId:null,catalogOnly:true,runMode:'catalog',
+    status:'partial',batches:[{platformSkcs:['A'],status:'catalog',catalogStatus:'failed'}]}]});
+  const {tasks}=readErpCollectionActivity(workspaceId);
+  expect(tasks[0].catalogOnly).toBe(true);
+  const render = (path, items, error) => renderToStaticMarkup(<MemoryRouter initialEntries={[path]}>
+    <ErpBackgroundNoticeContent tasks={items} error={error}/></MemoryRouter>);
+  expect(render('/products?collection=1', tasks)).toBe('');
+  expect(render('/trends', tasks)).toBe('');
+  expect(render('/trends', tasks, '无法确认状态')).toContain('后台采集状态暂无法确认');
+  const running = [{...tasks[0], status:'running', runnerId:'1', batches:[{...tasks[0].batches[0],catalogStatus:'running'}]}];
+  expect(render('/trends', running)).toContain('预存区 · 商品资料已检查');
+  expect(render('/products', running)).toBe('');
+});
+
 it('reveals and focuses the progress panel even when the user is already on the cost page', async () => {
   const container=document.createElement('div'),panel=document.createElement('section');
   panel.id='erp-collection-progress';panel.tabIndex=-1;panel.scrollIntoView=vi.fn();document.body.append(container,panel);

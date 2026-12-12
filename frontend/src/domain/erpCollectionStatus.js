@@ -18,6 +18,30 @@ export function originalCostScope(task, request) {
     stores:[...new Set(rows.map(row => row.store).filter(Boolean))] };
 }
 
+// An incomplete batch can contain fully matched products. Older failed
+// batches without a per-product receipt have an unknown mapping status.
+function catalogMatches(batches, checked) {
+  const matched = new Set(), unmatched = new Map();
+  for (const batch of batches) {
+    if (batch.catalogStatus !== 'completed' &&
+      !(batch.catalogStatus === 'failed' && Array.isArray(batch.catalogUnmatchedSkcs))) continue;
+    const missing = new Set((batch.catalogUnmatchedSkcs ?? []).map(scopeKey));
+    for (const skc of batch.platformSkcs ?? []) {
+      const key = scopeKey(skc);
+      if (!key) continue;
+      if (missing.has(key)) unmatched.set(key, skc);
+      else matched.add(key);
+    }
+  }
+  for (const key of unmatched.keys()) matched.delete(key);
+  return { matched: matched.size, unmatched, unconfirmed: Math.max(0, checked - matched.size - unmatched.size) };
+}
+
+export function unmatchedCatalogDrafts(scope, groups) {
+  return scope?.matches?.unmatched.size
+    ? (groups ?? []).filter(group => scope.matches.unmatched.has(scopeKey(group.platformSkc))) : [];
+}
+
 export function catalogTaskScope(task) {
   const states = new Map();
   for (const batch of task?.batches ?? []) for (const value of batch.platformSkcs ?? []) {
@@ -33,7 +57,8 @@ export function catalogTaskScope(task) {
     if ([...statuses].every(status => ['completed', 'failed'].includes(status))) checked++;
     if (statuses.size === 1 && statuses.has('completed')) complete++;
   }
-  return { total: states.size, skuCount: skus.size, checked, complete, remaining: states.size - complete };
+  return { total: states.size, skuCount: skus.size, checked, complete, remaining: states.size - complete,
+    ...(task?.catalogOnly && { matches: catalogMatches(task.batches ?? [], checked) }) };
 }
 
 export const ERP_COST_ROUND_ENDED = '本轮成本采集已结束';
@@ -75,6 +100,14 @@ export function erpCostCollectionTiming(task) {
   const duration = end - Date.parse(task?.createdAt);
   return { completed, endedAt: completed && Number.isFinite(end) ? new Date(end).toISOString() : null,
     elapsedMinutes: Number.isFinite(duration) ? Math.max(0, Math.floor(duration / 60000)) : null };
+}
+
+// A finished direct query remains accessible under 商品资料. It must not
+// become a permanent progress banner on every page after a targeted retry.
+export function isSettledCatalogQuery(task) {
+  return Boolean(task?.catalogOnly && !task.runnerId && !task.recoveryRequired &&
+    task.status === 'partial' && task.batches?.length &&
+    task.batches.every(batch => ['completed', 'failed'].includes(batch.catalogStatus)));
 }
 
 export function isActiveErpCollection(task) {
