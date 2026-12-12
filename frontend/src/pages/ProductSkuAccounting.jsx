@@ -46,15 +46,26 @@ export function useProductSkuAccounting(workspaceId, historicalRows, params) {
   return { bySku, loading:!data && state.status !== 'error', error:state.error, retry:state.retry };
 }
 
-export function CurrentSkuPrice({ prices = empty, loading }) {
+export function CurrentSkuPrice({ prices = empty, loading, onConfirm, ownerStore }) {
   if (!prices.length) return <small>{loading ? '正在读取售价…' : '暂无台账售价'}</small>;
   return prices.map(price => <div className="catalog-accounting-value" key={price.ledgerId + ':' + price.store}>
-    <strong title={price.value ?? undefined}>{price.status === 'ready' && price.value != null ? displayAmount(new Exact(price.value)) : price.status === 'choose' ? '多价待核' : '暂无有效售价'}</strong>
+    <strong title={price.value ?? undefined}>{price.status === 'ready' && price.value != null
+      ? (price.confirmed ? '档案价 ' : '') + (price.settlementQuotes ? money(price.value) : displayAmount(new Exact(price.value)))
+      : price.status === 'choose' ? '多价待核' : '暂无有效售价'}</strong>
+    {price.settlementQuotes && price.status === 'ready' && !price.confirmed && <small>代采结算价</small>}
+    {price.settlementQuotes?.length > 1 && (price.status === 'choose' || onConfirm) && price.settlementQuotes.map(quote => <div key={quote.priceExact} className="catalog-settlement">
+      <span title={quote.priceExact}><b>{money(quote.priceExact)}</b><small>¥{quote.amountExact} ÷ {quote.quantityExact} 件</small></span>
+      {!loading && onConfirm && storeIdentity(price.store) === storeIdentity(ownerStore)
+        && <button type="button" className="inline-link" aria-label={'采用结算单价 ' + money(quote.priceExact) + ' 为档案售价'}
+          title={quote.priceExact} disabled={price.confirmed && new Exact(price.value).eq(quote.priceExact)}
+          onClick={() => onConfirm(quote.priceExact)}>{price.confirmed && new Exact(price.value).eq(quote.priceExact) ? '已采用' : '采用此价'}</button>}
+    </div>)}
     <details className="sale-price-source"><summary>{price.store} 店 · {price.date || price.period}</summary>
+      {price.settlementQuotes?.map(item => <small key={item.priceExact}>代采货款 ¥{item.amountExact} ÷ {item.quantityExact} 件{item.sourceRow != null && ' · 第 ' + item.sourceRow + ' 行'}</small>)}
       {price.candidates.map(candidate => <small key={candidate.priceExact}>¥{candidate.priceExact} · 月净销 {candidate.quantityExact ?? '待核'} 件</small>)}
       {price.sources.map((source,index) => <small key={index}>{source.sourceSheet || '台账'}{source.sourceRow != null && ' 第 ' + source.sourceRow + ' 行'}{source.sourceCount > 1 && ' 等 ' + source.sourceCount + ' 行'} · 批次 {source.batchId}</small>)}
     </details>
-    {price.status === 'choose' && <small>{price.candidates.map(candidate => '¥' + candidate.priceExact).join(' / ')}</small>}
+    {price.status === 'choose' && !price.settlementQuotes && <small>{price.candidates.map(candidate => '¥' + candidate.priceExact).join(' / ')}</small>}
   </div>);
 }
 export function AccountingCosts({ costs, reference, loading, profitLink, linkState, skuLabel }) {
@@ -74,7 +85,7 @@ export function AccountingCosts({ costs, reference, loading, profitLink, linkSta
   </div>;
 }
 export function SkuUnitProfit({ prices = empty, costs = empty, reference }) {
-  if (!prices.length || prices.every(price => price.status !== 'ready')) return <small>待台账售价</small>;
+  if (!prices.length || prices.every(price => price.status !== 'ready')) return <small>{prices.some(price => price.settlementQuotes?.length) ? '待确认结算价' : '待台账售价'}</small>;
   const rows = prices.filter(price => price.status === 'ready').flatMap(price => {
     const source = costs.find(cost => price.ledgerId === cost.ledgerId && storeIdentity(price.store) === cost.store);
     const adopted = reference?.referenceKind === 'adopted_erp' ? reference.historical : null;
@@ -86,4 +97,13 @@ export function SkuUnitProfit({ prices = empty, costs = empty, reference }) {
   });
   return rows.length ? rows : <small>待同店成本与费率</small>;
 }
-export const accountingForVariant = (accounting, variant) => accounting.bySku.get(variant.platformSku?.trim() ? canonicalPlatformSku(variant.platformSku) : '') ?? { prices:empty, costs:empty };
+export function accountingForVariant(accounting, variant, ownerStore, manual) {
+  const item = accounting.bySku.get(variant.platformSku?.trim() ? canonicalPlatformSku(variant.platformSku) : '');
+  if (!item) return { prices:empty, costs:empty };
+  if (!manual || variant.salePrice == null || String(variant.salePrice).trim() === '') return item;
+  const prices = item.prices.map(price => {
+    if (!price.settlementQuotes?.length || storeIdentity(price.store) !== storeIdentity(ownerStore)) return price;
+    return { ...price, confirmed:true, status:'ready', value:variant.salePrice };
+  });
+  return { ...item, prices };
+}

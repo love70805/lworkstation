@@ -517,7 +517,9 @@ it('shows the complete imported span when all months are selected', async () => 
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
   await change(byLabel('趋势周期'), 'monthly');
   await showAll();
-  expect(mocks.months).toHaveBeenCalledWith({ workspaceId: 'W', store: 'all', ledgerIds:['P'] });
+  expect(mocks.months).toHaveBeenCalledWith({ workspaceId: 'W', store: 'all', ledgerIds:['P'] }, expect.any(Function));
+  const isCurrent = mocks.months.mock.calls.at(-1)[1];
+  expect(isCurrent()).toBe(true);
   expect(container.querySelectorAll('.sales-month-group')).toHaveLength(2);
   expect(container.querySelectorAll('.sales-month-group:not([data-missing])')).toHaveLength(2);
   expect(monthBar('2026-08').querySelectorAll('.sales-grouped-segment')).toHaveLength(2);

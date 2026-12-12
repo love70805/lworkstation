@@ -65,23 +65,30 @@ export function readProfitMovement({ workspaceId, ledgers, target, mode, custom,
       const date = monthly ? null : stamp;
       const scope = { workspaceId, ledgerId: ledger.id };
       const compute = () => collect(ledger, stamp, scope, date);
-      if (!monthly || !reusable) return compute();
+      if (!reusable) return compute();
       return cachedDerived({
-        formula:'movement-month@1', scope:[workspaceId, ledger.id, period, today],
-        revision, compute, persist:false, sharedInput:'summary',
+        formula:'movement-side@2', scope:[workspaceId, ledger.id, stamp, today],
+        revision, compute, persist:false, sharedInput:'comparison',
       });
     }
 
     async function collect(ledger, stamp, scope, date) {
       const { period } = ledger;
-      const { chartMonth } = await loadMonth(ledger);
-      assertPeriod(chartMonth.period, ledger);
-      if (!chartMonth.monthlySegments.length) return { ...scope, value:stamp, period, date, unavailable:period + ' 暂无销售明细' };
+      // Read the three projections together while their sales shards are hot.
+      // An empty ledger is still a gap, even if it has no cost snapshot yet.
       if (!profits.has(ledger.id)) profits.set(ledger.id, readSalesProfitAnalysis({ ...scope, daily: !monthly }));
-      const [analysis, detail] = await Promise.all([
+      const [salesResult, profitResult, detailResult] = await Promise.allSettled([
+        loadMonth(ledger),
         profits.get(ledger.id),
         readLedgerPeriodSalesDetails({ ...scope, date }),
       ]);
+      if (salesResult.status === 'rejected') throw salesResult.reason;
+      const { chartMonth } = salesResult.value;
+      assertPeriod(chartMonth.period, ledger);
+      if (!chartMonth.monthlySegments.length) return { ...scope, value:stamp, period, date, unavailable:period + ' 暂无销售明细' };
+      if (profitResult.status === 'rejected') throw profitResult.reason;
+      if (detailResult.status === 'rejected') throw detailResult.reason;
+      const analysis = profitResult.value, detail = detailResult.value;
       for (const source of [analysis, detail]) assertPeriod(source.period, ledger);
       // The history chart can reuse both months' sales without pricing them again.
       if (reusable) await productMonth(scope, period, revision, true, analysis);

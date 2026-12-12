@@ -86,7 +86,12 @@ it('keeps home to day metrics and opens the selected day in analysis with the sa
   }));
   expect(container.querySelector('.sales-day-details')).toBeNull();
   await act(async () => container.querySelector('[value="margin"]').click());
-  expect(onExplore.mock.lastCall[0].preferredMetric).toBe('margin');
+  expect(onExplore).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[aria-label="每日商品利润率"]')).not.toBeNull();
+  expect(container.querySelector('.sales-margin-table')).toBeNull();
+  expect(container.querySelector('.sales-pin-value').textContent).toContain('商品利润率');
+  await act(async () => find('查看明细').click());
+  expect(onExplore.mock.lastCall[0]).toMatchObject({ preferredMetric:'margin', pinnedDate:'2026-08-01', includedStores:['甲'] });
 });
 
 it('search changes reset pagination without destroying the input element', async () => {

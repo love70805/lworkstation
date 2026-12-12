@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.6.4",
+  "version": "2.6.5",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/trend-attribution-2-6-4",
+  "integrationBranch": "codex/trend-charts-2-6-5",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.6.3",
-      "commit": "2f38875bb819f91529dff19cc1431f15a0fc0b3f"
+      "module": "main-after-release-2.6.4",
+      "commit": "3d4f0dbd89db3f441058ade07c90d07b575bd8a4"
     }
   ]
 }

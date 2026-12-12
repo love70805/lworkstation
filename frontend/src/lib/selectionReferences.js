@@ -91,8 +91,11 @@ function coverSalesBySku({ erpCatalogRows, erpCosts, salesRows, importBatches, l
 }
 
 function adoptedErpReference(costs, product, identity, salePrice, erpCatalog) {
+  // Store/period provenance for the adopted cost remains valid even when
+  // two prices on a verified procurement bill need explicit confirmation.
+  const confirmedPeriod = salePrice.status === 'ready' || salePrice.settlementQuotes?.length > 0;
   if (!product?.platformSkc || !identity.platformSkc || identity.platformSkcConflict || erpCatalog?.relationshipConflict
-    || salePrice.status !== 'ready' || !storeIdentity(product.store) || storeIdentity(product.store) !== storeIdentity(salePrice.store)) return null;
+    || !confirmedPeriod || !storeIdentity(product.store) || storeIdentity(product.store) !== storeIdentity(salePrice.store)) return null;
   const skc = canonicalPlatformSkc(product.platformSkc);
   if (canonicalPlatformSkc(identity.platformSkc) !== skc) return null;
   const matches = costs?.filter(cost => cost.ledgerId === salePrice.ledgerId && cost.period === salePrice.period
@@ -179,7 +182,8 @@ export function buildSelectionReferenceRows({
       .toSorted((a, b) => String(b.period ?? "").localeCompare(String(a.period ?? "")) || timestamp(b) - timestamp(a));
     const supplierOffer = latest(offerBySku.get(canonicalSku));
     const identity = projectReferenceIdentity(skuRecord, identityBySku.get(canonicalSku));
-    const ledgerSalePrice = selectionLedgerPrice(ledgerPrices, canonicalSku, { store:store !== "all" ? store : product?.store });
+    const expectedSkc = identity.platformSkcConflict || erpCatalog?.relationshipConflict ? null : product?.platformSkc || identity.platformSkc || null;
+    const ledgerSalePrice = selectionLedgerPrice(ledgerPrices, canonicalSku, { store:store !== "all" ? store : product?.store, expectedSkc });
     const referenceCost = selectSelectionReferenceCost({
       erpHistory: erpHistory.filter(row => row.catalogEligible !== false),
       manualConfirmedCost: manualCost ? {
@@ -235,7 +239,8 @@ export function buildSelectionReferenceRows({
       productId: product?.id ?? null,
       productName: catalogProductName(product?.name || product?.title) || erpName.value || "未建立商品档案",
       imageUrl: product?.attributes?.fieldEdits?.imageUrl ? product.imageUrl ?? "" : product?.imageUrl || product?.image || (product?.attributes?.fieldEdits?.variants?.[canonicalSku]?.imageUrl ? skuRecord?.imageUrl ?? "" : skuRecord?.imageUrl || erpImage.value),
-      ledgerSalePrice, currentPrices: currentSkuPrices(ledgerPrices, canonicalSku, product?.store),
+      ledgerSalePrice, currentPrices: currentSkuPrices(ledgerPrices, canonicalSku, product?.store, expectedSkc),
+      ...(ledgerSalePrice.basis === 'procurement' && !manualSalePrice && ledgerSalePrice.status === 'ready' && { settlementPrice:true }),
       erpPurchaseState: referenceCost ? "available" : erpCatalog?.relationshipConflict ? "mapping_conflict" : (() => {
         const coverage = identity.platformSkc ? selectCurrentErpCatalogCoverage(coverageBySkc.get(canonicalPlatformSkc(identity.platformSkc))) : null;
         const evidence = coverage?.groups?.purchaseEvidence;
@@ -283,6 +288,8 @@ export function buildSelectionReferenceRows({
       recentProfit,
       averageSalePrice, historicalAverageSalePrice,
       catalogSalePrice: Number.isFinite(catalogSalePrice) ? catalogSalePrice : null,
+      catalogPriceSource: !Number.isFinite(catalogSalePrice) ? null : manualSalePrice || ledgerSalePrice.status !== "ready"
+        ? "catalog" : ledgerSalePrice.basis === "procurement" ? "procurement" : "ledger",
       referenceUnitProfit: referenceProfit?.profit ?? null,
       referenceProfitRate: referenceProfit?.profitRate ?? null,
       referenceCalculationMode: referenceProfit?.calculationMode ?? null,

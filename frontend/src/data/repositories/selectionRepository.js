@@ -2082,7 +2082,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
         if (factsRevision) assertSourceRevision(factsRevision, salesFactsRevision);
         return facts;
       };
-      return observable && factsRevision ? cachedDerived({ scope: [context.workspaceId, ledger.id, ledger.period], formula: "selection-ledger-facts@7-cost-identity", revision: factsRevision, revisionReader: salesFactsRevision, boundedMemory: true, compute: computeFacts }) : computeFacts();
+      return observable && factsRevision ? cachedDerived({ scope: [context.workspaceId, ledger.id, ledger.period], formula: "selection-ledger-facts@8-settlement-hints", revision: factsRevision, revisionReader: salesFactsRevision, boundedMemory: true, compute: computeFacts }) : computeFacts();
     }
     // Cost rows are projected in bounded chunks while the sales worker builds
     // monthly facts. Keep sales reads sequential across ledgers.
@@ -2107,7 +2107,7 @@ async function readCompactSelectionSnapshot({ platformSkc = "", platformSkus = [
   const key = observable && revision && JSON.stringify([scope, revision]);
   const displayed = key && lastSelectionRead?.key === key ? lastSelectionRead.snapshot.deref() : null;
   const result = displayed || (observable ? await cachedDerived({
-    scope, formula: "selection-reference@11-attribute-order", revision, revisionReader:selectionReferenceRevision, compute,
+    scope, formula: "selection-reference@12-prestorage-coverage", revision, revisionReader:selectionReferenceRevision, compute,
   }) : await compute());
   assertSourceRevision(revision, selectionReferenceRevision);
   if (key && !displayed && typeof WeakRef !== 'undefined') {

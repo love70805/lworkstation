@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { canonicalPlatformSku } from './identifiers';
-import { salesStoreKey } from './salesChartModel';
+import { matchesTrendProduct, salesStoreKey } from './salesChartModel';
 import { parseSalesAddedDate } from './salesAnalytics';
 import { storeSkuKey } from './manualCostOverride';
 import { matchesSalesSource } from './procurementIdentity';
@@ -21,7 +21,7 @@ function average(row) {
 
 // Decode the date and store dictionaries before walking each chunk. Read product and amount
 // fields only for matching rows, while still counting unlocated sales in the selected stores.
-function* packedPeriodRows(chunks, { period, date, store, saleSource }, coverage) {
+function* packedPeriodRows(chunks, { period, date, store, saleSource, platformSkc }, coverage) {
   const selected = store === 'all' ? null : canonicalStore(store);
   for (const { count, columns } of chunks) {
     const cells = Object.fromEntries(columns.map(([field, values, codes]) => [field, { values, codes }]));
@@ -43,6 +43,7 @@ function* packedPeriodRows(chunks, { period, date, store, saleSource }, coverage
     const amount = accessor('amountExact'), legacyAmount = accessor('amount');
     const quantity = accessor('quantityExact'), legacyQuantity = accessor('quantity');
     for (let i = 0; i < count; i++) {
+      if (!matchesTrendProduct(platformSkc, skc(i))) continue;
       if (saleSource && !(sourceMatches(i) ?? legacyMatches)) continue;
       if (deduction(i) || excluded(i) || (selected !== null && (storeKeyAt(i) ?? '') !== selected)) continue;
       const store = storeAt(i), day = dateAt(i);
@@ -63,8 +64,9 @@ function inPeriod(coverage, day, selectedDay, store) {
   return !selectedDay || day === selectedDay;
 }
 
-function* rawPeriodRows(rows, { period, date, store, saleSource }, coverage) {
+function* rawPeriodRows(rows, { period, date, store, saleSource, platformSkc }, coverage) {
   for (const row of rows) {
+    if (!matchesTrendProduct(platformSkc, row.platformSkc)) continue;
     if (!matchesSalesSource(row, saleSource) || store !== 'all' && canonicalStore(row.store) !== canonicalStore(store)) continue;
     if (row.isDeduction || excludedMovement.test(row.movementType ?? '')) continue;
     const parsed = parseSalesAddedDate(row.sourceAddedDate, { period });
@@ -73,12 +75,12 @@ function* rawPeriodRows(rows, { period, date, store, saleSource }, coverage) {
 }
 
 // Monthly detail includes unlocated dates; daily detail cannot assign them to a day.
-export function aggregatePeriodSalesDetails(rows, { period, date = null, store = 'all', saleSource, detailChunks }) {
+export function aggregatePeriodSalesDetails(rows, { period, date = null, store = 'all', saleSource, detailChunks, platformSkc }) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period ?? '')) throw new Error('分析月份无效。');
   if (date !== null && parseSalesAddedDate(date, { period }).dateStatus !== 'valid') throw new Error('请选择账本月份内的有效日期。');
   const totalsExact = empty(), stores = new Map(), groups = new Map(), skus = new Map();
   const coverage = { sourceCount: 0, unlocatedCount: 0, byStore: new Map() };
-  const scope = { period, date, store, saleSource };
+  const scope = { period, date, store, saleSource, platformSkc };
   const selected = detailChunks ? packedPeriodRows(detailChunks, scope, coverage) : rawPeriodRows(rows, scope, coverage);
   for (const row of selected) {
     const store = row.store || '店铺待查', storeKey = salesStoreKey(store);
@@ -89,6 +91,11 @@ export function aggregatePeriodSalesDetails(rows, { period, date = null, store =
     if (!groups.has(key)) groups.set(key, { ...empty(), key, store, platformSkc, platformSkus: new Set() });
     const group = groups.get(key);
     if (sku) group.platformSkus.add(sku);
+    if (date) {
+      group.pricingParts ??= new Map();
+      if (!group.pricingParts.has(sku)) group.pricingParts.set(sku, { sku, ...empty() });
+      add(group.pricingParts.get(sku), row);
+    }
     const skuKey = sku ? storeSkuKey(store, sku) : JSON.stringify([storeKey, null, platformSkc]);
     if (!skus.has(skuKey)) skus.set(skuKey, { ...empty(), key: skuKey, store, platformSku: sku, parents: new Set() });
     const skuRow = skus.get(skuKey);
@@ -102,6 +109,7 @@ export function aggregatePeriodSalesDetails(rows, { period, date = null, store =
     stores: [...stores.values()].sort((a, b) => a.key.localeCompare(b.key)),
     rows: [...groups.values()].map(row => ({
       ...row, platformSkus: [...row.platformSkus].sort(),
+      ...(row.pricingParts ? { pricingParts: [...row.pricingParts.values()] } : {}),
       averagePriceExact: average(row),
     })).sort((a, b) => a.key.localeCompare(b.key)),
     skuRows: [...skus.values()].map(({ parents, ...row }) => ({ ...row, platformSkc: [...parents].sort().join('、'), averagePriceExact: average(row) })),

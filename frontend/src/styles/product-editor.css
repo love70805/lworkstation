@@ -338,6 +338,17 @@
 .sale-price-source { margin-top: 4px; font-size: 12px; color: var(--text-muted); max-width: 240px; overflow-wrap: anywhere; }
 .sale-price-source summary { cursor: pointer; }
 .sale-price-source small { display: block; }
+.catalog-settlement {
+  display:flex; justify-content:flex-end; align-items:center; gap:10px;
+  padding-block:5px; font-variant-numeric:tabular-nums;
+}
+.catalog-settlement + .catalog-settlement { border-top:1px solid var(--border); }
+.catalog-settlement > span { display:grid; min-width:68px; max-width:134px; overflow-wrap:anywhere; }
+.catalog-settlement b { font-weight:600; }
+.catalog-settlement .inline-link {
+  flex:none; font-size:12px; background:var(--primary-soft); border-radius:5px; padding:5px 7px; min-height:28px;
+}
+.catalog-settlement .inline-link:disabled { color:var(--success); background:var(--surface-soft); cursor:default; }
 .excluded-variant { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
 .excluded-variant span { min-width: 0; overflow-wrap: anywhere; }
 .excluded-variant small { display: block; color: var(--text-muted); }

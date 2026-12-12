@@ -4,6 +4,7 @@ import { db, DEFAULT_WORKSPACE_ID, createOrGetMonthlyLedger, setActiveMemberCont
 import { createSalesSourceCoverage } from '../domain/selectionSalesLabels';
 import { readLedgerSalesAnalytics, readLedgerPeriodSalesDetails, readWorkspaceSalesMonths } from './repositories/salesAnalyticsRepository';
 import { readSalesProfitAnalysis } from './repositories/salesProfitAnalysisRepository';
+import { marginChartMonths } from '../domain/salesChartModel';
 import { withChartProfit, withDetailProfit } from '../domain/salesProfitAnalysis';
 import { previewMonthlySupplement, adoptMonthlySupplement } from './repositories/profitReportRepository';
 import { readTrendDeductions } from './repositories/trendDeductions';
@@ -62,6 +63,46 @@ it('uses the same partial imports, legacy sales and supplements in the chart, dr
   await db.salesRows.add({...row('甲',null,999),ledgerId:ledger.id,workspaceId:'foreign'});
   const [isolated] = await readWorkspaceSalesMonths({workspaceId,ledgerIds:[ledger.id]});
   expect(isolated.monthTotalsExact.revenueExact).toBe('170');
+});
+
+it('prices the same archive parent in chart, date summary and SKU drilldown, without whole-store supplements', async () => {
+  const date = '2026-10-10', product = {...scope, platformSkc:'K甲'};
+  await importShop('甲',date,100,'partial');
+  await importShop('乙',date,25,'full_month');
+  await updateLedgerWarehouseRate(ledger.id,1);
+  const change = unitCost => saveManualCostOverride({ ledgerId:ledger.id, store:'甲', platformSku:'P甲',unitCost,reason:'合成核对' });
+  const supplement = {...scope,period,kind:'dispatch',mode:'manual',adoptedQuantityExact:'8',rows:[]};
+  await adoptMonthlySupplement(supplement,await previewMonthlySupplement(supplement));
+  async function compare(expected,other) {
+    const summary = await readSalesProfitAnalysis({...product,daily:true},other);
+    const complete = await readSalesProfitAnalysis(product);
+    const { chartMonth } = await readLedgerSalesAnalytics(product);
+    const [monthly] = await readWorkspaceSalesMonths({...product,ledgerIds:[ledger.id]});
+    const detail = await readLedgerPeriodSalesDetails({...product,date});
+    const selected = withDetailProfit(detail,summary,date);
+    expect(selected).toEqual(withDetailProfit(detail,complete,date));
+    expect(summary.dispatch).toBeFalsy();
+    expect(selected.stores.map(row=>row.store)).toEqual(['甲']);
+    expect(selected.rows).toHaveLength(1);
+    for (const chart of [chartMonth,monthly]) {
+      const [rated] = marginChartMonths([withChartProfit(chart,summary)],true);
+      expect(rated.monthTotalsExact).toMatchObject({revenueExact:'100',profitExact:expected,marginExact:expected});
+      expect(rated.daily[9]).toMatchObject({profitExact:expected,marginExact:expected});
+      expect(rated.daily[8].marginExact).toBe(null);
+    }
+    for (const item of [selected.rows[0], selected.stores[0], selected.totalsExact]) {
+      expect(item).toMatchObject({ revenueExact:'100', profitExact:expected });
+    }
+    return summary;
+  }
+  const missing = await compare(null);
+  await change(4);
+  const first = await compare('95', missing);
+  await change(108);
+  const loss = await compare('-9', first);
+  await updateLedgerWarehouseRate(ledger.id,2);
+  await compare('-10', loss);
+  expect((await readLedgerSalesAnalytics(scope)).chartMonth.monthTotalsExact.revenueExact).toBe('125');
 });
 
 it('refreshes the day, history and detail together after an explicit full-month confirmation', async()=>{

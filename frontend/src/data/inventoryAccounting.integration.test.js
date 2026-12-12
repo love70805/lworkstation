@@ -109,6 +109,22 @@ it('invalidates only the owners of edited, moved and removed monthly sales', asy
   } finally { db.salesRows.hook('reading').unsubscribe(track); }
 });
 
+it('shares the full month from a daily chart only for the same shop, supplements and pricing revision', async () => {
+  const scope = {workspaceId:'W', ledgerId:'L'};
+  const daily = await readSalesProfitAnalysis({...scope,daily:true});
+  const monthly = options => readSalesProfitAnalysis({...scope, daily:false, ...options});
+  const current = await monthly();
+  expect(current.month).toBe(daily.month);
+  expect(current.days).toEqual({});
+  expect((await monthly({store:'甲'})).month).not.toBe(daily.month);
+  expect((await monthly({includeDispatch:false})).month).not.toBe(daily.month);
+  await saveManualCostOverride({ledgerId:'L',store:'甲',platformSku:'SKU',unitCost:3,reason:'test'});
+  const revised = await monthly();
+  expect(revised.month).not.toBe(daily.month);
+  expect(revised.month.total.profitExact).toBe('32.6');
+  expect((await readSalesProfitAnalysis({...scope,daily:true})).month).toEqual(revised.month);
+});
+
 it.each([true, false])('reuses unchanged trend profit and rechecks prices, fees and the active workspace (daily=%s)', async daily => {
   const options={workspaceId:'W',ledgerId:'L',daily};
   const initial=await readSalesProfitAnalysis(options);

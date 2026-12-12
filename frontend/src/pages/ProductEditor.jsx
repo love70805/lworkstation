@@ -23,7 +23,7 @@ import { erpSupplierLinks } from "../domain/erpCatalogPresentation";
 import { mergeErpCatalogSuppliers } from "../domain/erpProductCatalog";
 import { buildSelectionReferenceRows } from "../lib/selectionReferences";
 import { normalizeSelectionStatusDefinitions, resolveProductStatus, selectionStatusById } from "../domain/selectionStatuses";
-import { canonicalPlatformSku } from "../domain/identifiers";
+import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifiers";
 import { readContinuousCatalogQueue, continuousCatalogPath, checkContinuousCatalogIdentity } from "../domain/continuousCatalogQueue";
 
 function createVariant() {
@@ -768,7 +768,9 @@ function ProductEditor() {
       {isPrestorageFlow && !viewOnly && !readingReferences ? <Panel className="prestorage-editor-status" role="status">
         <strong>{prestorageReadiness.ready ? <><CheckCircle2 size={17} />资料已齐全，保存后自动进入商品库</> : <><AlertCircle size={17} />资料仍在预存区，可分次补齐并保存</>}</strong>
         {prestorageReadiness.ready ? null : <>
-          <p>待补齐：{prestorageReadiness.labels.join("、")}</p>
+          {!draft.variants.some(item => item.platformSku) && draft.excludedVariants?.length
+            ? <p>全部规格已排除。请在下方「已排除规格」核对来源，按需恢复。</p>
+            : <p>待补齐：{prestorageReadiness.labels.join("、")}</p>}
           <details>
             <summary>查看各 SKU 缺项</summary>
             <ul>{prestorageReadiness.missing.map(item => <li key={item.key}>
@@ -821,7 +823,9 @@ function ProductEditor() {
                 const platformSku = String(variant.platformSku ?? "").trim();
                 const reference = draftReferences[index] ?? {};
                 const referenceRow = reference.historical;
-                const { prices, costs } = accountingForVariant(accounting,variant);
+                const manualPrice = draft.fieldEdits?.variants?.[variantKey(platformSku)]?.salePrice
+                  || (variant.salePriceSource?.kind !== 'ledger' && variant.salePrice != null && variant.salePrice !== '');
+                const { prices, costs } = accountingForVariant(accounting,variant,draft.store,manualPrice);
                 const skuIssue = issueText(`variant_${index}_platform_sku_duplicate`) || (platformSku && saveFieldErrors[canonicalPlatformSku(platformSku)]);
                 const skuIdentity = identityBySku.get(variantKey(platformSku));
                 const attributeConflicts = attributeConflictsBySku.get(variantKey(platformSku)) ?? [];
@@ -842,7 +846,10 @@ function ProductEditor() {
                   <td><AccountingCosts costs={costs} reference={reference} loading={readingReferences || accounting.loading}
                     linkState={profitLinkState} profitLink={cost => productProfitHref({ledgerId:cost.ledgerId, skc:draft.platformSkc, sku:platformSku, stores:[cost.store], mode:cost.mode})}
                     skuLabel={platformSku} /></td>
-                  <td><CurrentSkuPrice prices={prices} loading={readingReferences || referenceRead.status === 'loading'} /></td>
+                  <td><CurrentSkuPrice prices={prices} ownerStore={draft.store} loading={readingReferences || referenceRead.status === 'loading'}
+                    onConfirm={isPrestorageFlow && !viewOnly && !saving && !advancing && !skuIssue && !skuIdentity?.platformSkcConflict
+                      && !skuIdentity?.erpCatalogRelationshipConflict && skuIdentity?.platformSkc?.trim()
+                      && draft.platformSkc?.trim() && canonicalPlatformSkc(skuIdentity.platformSkc) === canonicalPlatformSkc(draft.platformSkc) ? value => updateVariant(index, "salePrice", value) : null} /></td>
                   <td><SkuUnitProfit {...{ prices,costs,reference }} /></td>
                   <td>{readingReferences ? null : <details className="sku-details"><summary>{viewOnly ? "规格详情" : "查看 / 编辑"}</summary><div className="sku-detail-fields">{[["warehouseSku", "ERP 仓库 SKU"], ["sourceSku", "1688 来源 SKU"], ["imageUrl", "SKU 图片链接"]].map(([field, label]) => <label className="form-field" key={field}><span>{label}</span><input aria-label={`第 ${index + 1} 个 ${label}`} className="text-input" value={variant[field] ?? ""} onChange={event => updateVariant(index, field, event.target.value)} /></label>)}{variant.purchaseSpecification ? <p>采购规格：{variant.purchaseSpecification}</p> : null}{referenceRow?.referenceEvidence?.unitConversion ? <p>平台 SKU 与仓库单位换算：{referenceRow.referenceEvidence.unitConversion.warehouseUnits} 个仓库单位对应 {referenceRow.referenceEvidence.unitConversion.platformUnits} 个平台单品</p> : null}<div className="sku-quote-fields">{[["purchaseUnitPrice", "采购价", "0.01", "0"], ["purchasePackCount", "采购份数", "1", "0"], ["unitsPerPack", "每份单品数", "1", "1"]].map(([field, label, step, min]) => <label className="form-field" key={field}><span>{label}</span><input aria-label={`第 ${index + 1} 个${label}`} className="table-input mono" type="number" min={min} step={step} value={variant[field] ?? ""} onChange={event => updateVariant(index, field, event.target.value)} />{showFieldIssue(`variant-${index}-${field}-error`, `variant_${index}_${field === "purchasePackCount" ? "purchase_pack_count_invalid" : "units_per_pack_invalid"}`)}</label>)}</div><small>报价只在主动修改时更新；采购规格与平台属性分别保留。</small></div></details>}</td>
                   {!viewOnly && <td><div className="catalog-row-actions">

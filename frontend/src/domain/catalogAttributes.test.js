@@ -32,6 +32,19 @@ describe("catalog attribute comparison", () => {
     expect(row.attributeEvidence.map(item => item.value).sort()).toEqual([ledger, erp].sort());
     expect(row.attributeEvidence.flatMap(item => item.sources.map(source => source.kind)).sort()).toEqual(["erp", "ledger"]);
   });
+  it.each([
+    ["米色--A","A-米色-"], ["紫色-1PC-默认", "1PC-紫色"], ["橙色小杯-2件-默认","橙色小杯-2件"],
+    ["红色-均码-10pcs-B","B-红色-均码-10pcs"],
+  ])("accepts only harmless empty slots, default packs or known axes in %s", (a,b) => {
+    expect(catalogAttributeKey(a)).toBe(catalogAttributeKey(b));
+  });
+  it.each([
+    ["2--5","2-5"], ["粉色--S","粉色-S"], ["白色--A","白色-B"], ["白色-1PC-默认","白色-2PC"],
+    ["红色-均码-10pcs-B","A-红色-均码-10pcs"], ["白色-1PC-默认","白色-1PC-均码"],
+    ["颜色:白色;款式:默认;规格:1件","颜色:白色;规格:1件"], ["白色-1PC-默认款","白色-1PC"],
+  ])("preserves distinct sizes, labels, ranges and styles in %s", (a,b) => {
+    expect(catalogAttributeKey(a)).not.toBe(catalogAttributeKey(b));
+  });
   it("accepts explicit dimensions while preserving values and rejecting duplicate dimensions", () => {
     expect(catalogAttributeKey("粉色-M")).toBe(catalogAttributeKey("M-粉色"));
     expect(catalogAttributeKey("Black-XL")).toBe(catalogAttributeKey("XL-Black"));

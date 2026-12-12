@@ -4,38 +4,42 @@ import { priceReportGroups } from './profitReports';
 import { profitCostWithinPeriod } from './profitPageProjection';
 import { storeSkuKey } from './manualCostOverride';
 import { salesProductKey } from './salesPeriodDetails';
-import { salesStoreKey } from './salesChartModel';
+import { matchesTrendProduct, salesStoreKey } from './salesChartModel';
 import { parseSalesAddedDate } from './salesAnalytics';
 import { canonicalPlatformSkc, canonicalPlatformSku } from './identifiers';
 import { isProcurement, matchesSalesSource, PROCUREMENT } from './procurementIdentity';
 
 const zero = () => new CostFraction(0n);
 const bucket = () => ({ revenue: new Exact(0), quantity: new Exact(0), warehouse: new Exact(0), purchase: zero(), profit: zero(), missing: false, priced: false });
-const periodBucket = () => ({ total: bucket(), stores: new Map(), products: new Map() });
+const periodBucket = (products = true) => ({ total: bucket(), stores: new Map(), products: products ? new Map() : null });
 function get(map, key, create) {
   if (!map.has(key)) map.set(key, create());
   return map.get(key);
 }
 function addLine(period, line, splitStores) {
-  const skc = String(line.platformSkc ?? '').normalize('NFKC').trim();
-  const productKey = salesProductKey(line.store, skc, line.canonicalPlatformSku);
   const storeKey = salesStoreKey(line.store);
   const shop = get(period.stores, storeKey, bucket);
-  const targets = [period.total, shop, get(period.products, productKey, bucket)];
+  const targets = [period.total, shop];
+  if (period.products) {
+    const skc = String(line.platformSkc ?? '').normalize('NFKC').trim();
+    targets.push(get(period.products, salesProductKey(line.store, skc, line.canonicalPlatformSku), bucket));
+  }
   if (splitStores.has(storeKey)) {
     shop.sources ??= new Map();
     targets.push(get(shop.sources, isProcurement(line) ? 'procurement' : 'main', bucket));
   }
-  for (const target of targets) {
-    target.revenue = target.revenue.plus(line.revenueExact);
-    target.quantity = target.quantity.plus(line.quantityExact);
-    target.warehouse = target.warehouse.plus(line.warehouseCostExact);
-    if (line.profitExact == null) target.missing = true;
-    else {
-      target.priced = true;
-      target.purchase = target.purchase.plus(line.purchaseCostFraction ?? line.purchaseCostExact);
-      target.profit = target.profit.plus(line.profitFraction ?? line.profitExact);
-    }
+  for (const target of targets) addAmounts(target, line);
+}
+
+function addAmounts(target, line) {
+  target.revenue = target.revenue.plus(line.revenueExact);
+  target.quantity = target.quantity.plus(line.quantityExact);
+  target.warehouse = target.warehouse.plus(line.warehouseCostExact);
+  if (line.profitFraction == null && line.profitExact == null) target.missing = true;
+  else {
+    target.priced = true;
+    target.purchase = target.purchase.plus(line.purchaseCostFraction ?? line.purchaseCostExact);
+    target.profit = target.profit.plus(line.profitFraction ?? line.profitExact);
   }
 }
 function finish(bucket) {
@@ -48,36 +52,40 @@ function finish(bucket) {
   };
 }
 const mapValues = (map, fn) => Object.fromEntries([...map].map(([key, value]) => [key, fn(value)]));
-const finishPeriod = period => ({ total: finish(period.total), stores: mapValues(period.stores, finish), products: mapValues(period.products, finish) });
+const finishPeriod = period => ({ total: finish(period.total), stores: mapValues(period.stores, finish), ...(period.products ? { products: mapValues(period.products, finish) } : {}) });
 
-function priceSku(revenue, quantity, unitCost, rate) {
+function priceSku(revenue, quantity, unitCost, rate, forSum = false) {
   const warehouse = new Exact(quantity).times(rate);
   const purchase = unitCost == null ? null : CostFraction.from(unitCost).times(quantity);
   const profit = purchase && CostFraction.from(revenue).minus(warehouse).minus(purchase);
+  // A chart only needs the sums. Keep the original fractions through aggregation.
+  if (forSum) return { warehouseCostExact: warehouse, purchaseCostFraction: purchase, profitFraction: profit };
   return { warehouseCostExact: warehouse.toFixed(), purchaseCostExact: purchase?.decimal() ?? null, purchaseCostFraction: purchase?.pair(),
     profitExact: profit?.decimal() ?? null, profitFraction: profit?.pair() };
 }
 
 // Establish identity and price against the whole ledger, even when a day or store is selected.
 // Monthly dispatch and deductions have no sale-line identity. The monthly profit report owns them.
-export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals, groups, rows, store = 'all', saleSource }) {
+export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals, groups, rows, store = 'all', saleSource, platformSkc, compactDays = false }) {
   const lines = priceReportGroups({ ledger, salesRows: identities, erpCosts: costs, approvals, allowMissing: true }, groups, profitCostWithinPeriod);
   const inScope = name => store === 'all' || salesStoreKey(name) === salesStoreKey(store);
   const month = periodBucket(), days = new Map(), prices = new Map(), costSources = new Map();
   const warehouseRate = ledger.warehouseRate ?? '0.7';
   const splitStores = new Set(lines.filter(isProcurement).map(line => salesStoreKey(line.store)));
   for (const line of lines) {
-    if (!inScope(line.store) || !matchesSalesSource(line, saleSource)) continue;
+    if (!matchesTrendProduct(platformSkc, line.platformSkc) || !inScope(line.store) || !matchesSalesSource(line, saleSource)) continue;
     addLine(month, line, splitStores);
     const key = storeSkuKey(line.store, line.platformSku);
     prices.set(key, line.unitCostFraction ?? line.unitCostExact);
     costSources.set(key, line.costSource);
   }
   if (rows) {
-    const byDaySku = new Map();
+    const byDaySku = new Map(), dates = new Map();
+    const dayBucket = () => periodBucket(!compactDays);
     for (const sale of rows) {
-      if (!inScope(sale.store) || !matchesSalesSource(sale, saleSource) || sale.isDeduction || /盘亏|扣款|罚款|违约/.test(sale.movementType ?? '')) continue;
-      const { sourceAddedDate: date, dateStatus } = parseSalesAddedDate(sale.sourceAddedDate, { period: ledger.period });
+      if (!matchesTrendProduct(platformSkc, sale.platformSkc) || !inScope(sale.store) || !matchesSalesSource(sale, saleSource) || sale.isDeduction || /盘亏|扣款|罚款|违约/.test(sale.movementType ?? '')) continue;
+      const { sourceAddedDate: date, dateStatus } = get(dates, sale.sourceAddedDate,
+        () => parseSalesAddedDate(sale.sourceAddedDate, { period: ledger.period }));
       if (dateStatus !== 'valid') continue;
       const sku = sale.platformSku ?? sale.sku;
       const identity = storeSkuKey(sale.store, sku);
@@ -91,9 +99,9 @@ export function buildSalesProfitAnalysis({ ledger, identities, costs, approvals,
       group.quantity = group.quantity.plus(sale.quantityExact ?? sale.quantity);
     }
     for (const { date, store, sku, skc, revenue, quantity, unitCost, sourceKind } of byDaySku.values()) {
-      addLine(get(days, date, periodBucket), {
+      addLine(get(days, date, dayBucket), {
         store, platformSkc: skc, canonicalPlatformSku: sku, sourceKind, revenueExact: revenue, quantityExact: quantity,
-        ...priceSku(revenue, quantity, unitCost, warehouseRate),
+        ...priceSku(revenue, quantity, unitCost, warehouseRate, true),
       }, splitStores);
     }
   }
@@ -120,6 +128,18 @@ export function withChartProfit(month, analysis) {
     }),
   }, analysis.dispatch);
 }
+// Only a selected date needs a product breakdown. The same SKU can occur
+// under different parents, so use that parent's own quantities and revenue.
+function selectedProductAmounts(row, analysis) {
+  if (!row.pricingParts?.length || !analysis.unitCosts) return null;
+  const total = bucket();
+  for (const part of row.pricingParts) {
+    const cost = analysis.unitCosts[storeSkuKey(row.store, part.sku)];
+    addAmounts(total, { ...part, ...priceSku(part.revenueExact, part.quantityExact, cost, analysis.warehouseRate ?? '0.7', true) });
+  }
+  return finish(total);
+}
+
 export function withDetailProfit(detail, analysis, date) {
   if (!detail || !analysis?.month) return detail;
   if (detail.status === 'unknown') return detailWithDispatch(detail, analysis.dispatch, date);
@@ -137,7 +157,8 @@ export function withDetailProfit(detail, analysis, date) {
       if (priced === row || !skuRows?.length || !analysis.unitCosts) return priced;
       return { ...priced, skuRows, breakdown: skuProfitBreakdown(skuRows) };
     }),
-    rows: detail.rows.map(row => withAmounts(row, period?.products[row.key])),
+    rows: detail.rows.map(row => withAmounts(row, date && period && !period.products
+      ? selectedProductAmounts(row, analysis) : period?.products?.[row.key])),
   }, analysis.dispatch, date);
 }
 
@@ -189,7 +210,7 @@ export function profitableSkcs(rows, unitCosts = {}) {
   for (const row of rows) {
     if (!row.platformSkc?.trim()) continue;
     const key = canonicalPlatformSkc(row.platformSkc);
-    const group = get(groups, key, () => ({ key, skc: row.platformSkc, purchase: zero(), profit: zero(), dispatch: zero(), dispatchQuantity: new Exact(0), stores: new Set(), complete: true, min: null, max: null }));
+    const group = get(groups, key, () => ({ key, skc: row.platformSkc, purchase: zero(), profit: zero(), dispatch: zero(), dispatchQuantity: new Exact(0), stores: new Set(), skus: new Set(), complete: true, min: null, max: null }));
     group.stores.add(row.store);
     group.dispatch = group.dispatch.plus(row.dispatchAmountExact ?? 0);
     group.dispatchQuantity = group.dispatchQuantity.plus(row.dispatchQuantityExact ?? 0);
@@ -199,6 +220,7 @@ export function profitableSkcs(rows, unitCosts = {}) {
     // Existing chart snapshots retain the exact profit fraction even when purchase is a recurring decimal.
     group.purchase = group.purchase.plus(CostFraction.from(row.revenueExact).minus(row.warehouseCostExact).minus(row.salesProfitFraction ?? profit));
     for (const sku of row.platformSkus ?? []) {
+      group.skus.add(sku);
       const unit = unitCosts[storeSkuKey(row.store, sku)];
       if (unit == null) continue;
       const value = new Exact(CostFraction.from(unit).decimal());
@@ -211,7 +233,7 @@ export function profitableSkcs(rows, unitCosts = {}) {
       const diff = b.profit.n * a.profit.d - a.profit.n * b.profit.d;
       return diff > 0n ? 1 : diff < 0n ? -1 : a.key.localeCompare(b.key);
     })
-    .map(({ key, skc, profit, dispatch, dispatchQuantity, stores, purchase, min, max }) => ({
-      key, skc, stores: [...stores].sort(), dispatch: dispatch.decimal(), dispatchQuantity: dispatchQuantity.toFixed(), salesProfit: profit.minus(dispatch).decimal(), profit: profit.decimal(), purchase: purchase.decimal(), minUnit: min?.toFixed(), maxUnit: max?.toFixed(),
+    .map(({ key, skc, profit, dispatch, dispatchQuantity, stores, skus, purchase, min, max }) => ({
+      key, skc, platformSkus:[...skus], stores: [...stores].sort(), dispatch: dispatch.decimal(), dispatchQuantity: dispatchQuantity.toFixed(), salesProfit: profit.minus(dispatch).decimal(), profit: profit.decimal(), purchase: purchase.decimal(), minUnit: min?.toFixed(), maxUnit: max?.toFixed(),
     }));
 }

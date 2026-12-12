@@ -60,3 +60,33 @@ it("leaves same-instant missing and valid prices pending, including date-only le
 it("does not choose a volume winner when a month's price-less rows could change candidate units", () => {
   expect(resolve([sale(), sale({ sourceRow: 3, unitPriceRaw: "12", quantityExact: "2" }), sale({ sourceRow: 4, rawAddedAt: "2026-08-30 12:00:00", unitPriceRaw: "", quantityExact: "100" })])).toMatchObject({ status: "choose", value: null });
 });
+describe('procurement offers keep the registered sale price separate', () => {
+  const sourceKind = 'store_procurement';
+  const bill = (patch={})=>sale({ sourceKind, amountExact:'6.333', quantityExact:'3', unitPriceRaw:'', ...patch });
+  const quote = rows=>resolve(rows, {}, {importBatches:[{id:"B", workspaceId:"W", ledgerId:"L", status:"completed", store:"甲店", sourceKind}]});
+  it('uses a unique price only at the latest valid procurement time', () => {
+    const earlier = bill({rawAddedAt:'2026-08-30 11:00:00',amountExact:'20',sourceRow:5});
+    const latest = bill({sourceRow:7});
+    for (const rows of [[earlier,latest],[latest,earlier],[latest,latest]]) {
+      expect(quote(rows)).toMatchObject({status:'ready',basis:'procurement',value:2.111,settlementQuotes:[{priceExact:'2.111',amountExact:'6.333',quantityExact:'3'}]});
+    }
+    expect(quote([bill({unitPriceRaw:'0'})])).toMatchObject({status:'ready',value:0});
+    const tie=quote([bill(),bill({sourceRow:3,quantityExact:'2',amountExact:'8'})]);
+    expect(tie).toMatchObject({status:'choose',value:null,reason:'ambiguous_settlement'});
+    expect(tie.settlementQuotes.map(item=>item.priceExact)).toEqual(['2.111','4']);
+    expect(quote([bill(),bill({sourceRow:3,quantityExact:'2',amountExact:'4.222'})])).toMatchObject({status:'ready',value:2.111});
+    expect(quote([bill(),bill({rawAddedAt:'2026-08-31',sourceRow:3,amountExact:'12'})])).toMatchObject({status:'choose',value:null});
+    expect(quote([bill({rawAddedAt:'2026-08-31 12:55:00'}),bill({sourceRow:3,amountExact:'12'})])).toMatchObject({status:'ready',value:2.111});
+    expect(quote([bill(),bill({sourceRow:3,unitPriceRaw:'5'})])).toMatchObject({status:'choose',value:null});
+  });
+  it('rejects other sources, ambiguous duplicates, returns, contradictory and invalid data', () => {
+    expect(resolve([bill()]).settlementQuotes).toBeUndefined();
+    for (const patch of [{sourceKind:null},{quantityExact:'0'},{quantityExact:'-3'},{quantityExact:'1.5'},{unitPriceRaw:'n/a'},
+      {unitPrice:'2'},{amountExact:'0'},{amountExact:'oops'},{amountExact:'-5'},{movementType:'退货'},{isDeduction:true},
+      {store:'其他店'},{workspaceId:'其他工作区'},{rawAddedAt:'未知日期'}]) {
+      expect(quote([bill(patch)]).settlementQuotes).toBeUndefined();
+    }
+    expect(quote([bill(),bill({amountExact:'99'})]).settlementQuotes).toBeUndefined();
+    expect(quote([bill(),bill({platformSku:'OTHER'})]).settlementQuotes).toBeUndefined();
+  });
+});

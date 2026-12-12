@@ -50,6 +50,10 @@ function initialView(snapshot, selected, ledgers, product) {
   };
 }
 
+function chartContext({ autoDay, target, keys }) {
+  return JSON.stringify([autoDay ? target.slice(0,7) : target, Boolean(autoDay), keys && [...keys].sort()]);
+}
+
 function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, navigate, product }) {
   const scope = JSON.stringify([workspaceId, selected.id, store]);
   const [snapshot] = useState(() => {
@@ -61,6 +65,9 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
   const [guide, setGuide] = useState(false);
   const chartRef = useRef(null);
   const chartKey = entry + ':charts';
+  // Only a plain sidebar visit can resume the last chart preference. A
+  // handoff from Home, a product or an explicit period has its own scope.
+  const resumeContext = useRef(!snapshot.view && !product && !snapshot.movement ? chartContext(options) : null);
   const patch = changes => setOptions(old => {
     const values = typeof changes === 'function' ? changes(old) : changes;
     return values ? { ...old, ...values } : old;
@@ -76,7 +83,9 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
       const date = options.target.length > 7 ? options.target : null;
       const month = options.target.slice(0,7);
       const id = ledgers.find(item => item.period === month)?.id;
-      saveTrendCheckpoint(chartKey, scope, { preferredMetric:'amount', includedStores:options.keys,
+      const resume = !showDetails && resumeContext.current === chartContext(options)
+        && (readTrendCheckpoint(chartKey,scope) ?? readTrendCheckpoint('home-trend:' + scope,scope));
+      saveTrendCheckpoint(chartKey, scope, resume || { preferredMetric:snapshot.preferredMetric ?? 'amount', includedStores:options.keys,
         monthFilter:month, view:date ? 'daily' : 'monthly', pinnedDate:date,
         selection:showDetails && id ? { ledgerId:id, period:month, date, storeKeys:options.keys ?? undefined,
           directStore:options.keys?.length === 1 ? options.keys[0] : null } : null });
@@ -87,8 +96,11 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
       const month = chart?.selection?.period ?? chart?.monthFilter;
       const target = chart?.selection?.date || chart?.pinnedDate || (ledgers.some(l => l.period === month) ? month : options.target);
       const keys = chart?.listStore || chart?.selection?.directStore;
-      patch({ view, target, autoDay: chart?.view === 'daily' && target.length === 7,
-        keys:keys ? [keys] : chart?.includedStores ?? null, mode:'previous', page:0, factor:null });
+      const next = { target, autoDay:chart?.view === 'daily' && target.length === 7,
+        keys:keys ? [keys] : chart?.includedStores ?? null };
+      resumeContext.current = chartContext(next);
+      patch({ view, ...next, mode:'previous', page:0, factor:null, filter:'all', direction:'all',
+        query:view === 'products' ? chart?.platformSkc ?? '' : '', fromProduct:null });
     } else patch({ view, page:0, factor:null, filter:'all', direction:'all', sort:'impact', query:'', fromProduct:null });
   }
   function openProduct(product, scope) {

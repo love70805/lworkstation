@@ -7,8 +7,6 @@
   container: analysis / inline-size;
   font-variant-numeric: tabular-nums;
 }
-.trend-analysis-page .sales-analytics-heading > h1 { display:none; }
-.trend-analysis-page .sales-analytics-heading { justify-content:flex-end; }
 .trend-analysis-page :where([class^="mv-"] button:not(.button,.icon-button), .mv-action) {
   border: 0; padding: 0; background: transparent; color: inherit;
 }

@@ -4,7 +4,7 @@ const identityFields = ['platformSku', 'platformSkc', 'attribute', 'store', 'sup
 const coverFields = ['id', 'batchId', 'platformSkc', 'platformSku', 'store', 'sourceSheet', 'sourceRow', 'quantityExact', 'selectionFactId'];
 const labelFields = ['store', 'platformSkc', 'platformSku', 'sourceAddedDate', 'isDeduction', 'quantityExact', 'sourceCount'];
 const sourceFields = ['batchId', 'sourceSheet', 'sourceRow', 'sourceAddedAt', 'sourceTimePrecision', 'sourceCount'];
-const scopeFields = ['latest', 'uncertain', 'latestDate', 'uncertainTime', 'latestMissingPrice', 'dayMissingPrice', 'uncertainQuantity'];
+const scopeFields = ['latest', 'uncertain', 'latestDate', 'uncertainTime', 'latestMissingPrice', 'dayMissingPrice', 'uncertainQuantity', 'settlements', 'daySettlements'];
 const packRows = (rows, fields) => rows.map(row => fields.map(field => row[field]));
 const unpackRows = (rows, fields, inherited = {}) => rows.map(values => ({ ...inherited, ...Object.fromEntries(fields.flatMap((field, index) => values[index] === undefined ? [] : [[field, values[index]]])) }));
 

@@ -17,10 +17,10 @@
 | 导入、选择月份和店铺 | `/workspace`、`/ledger`、`/import-preview`，`frontend/src/pages/ImportPreview.jsx` | 月份识别、SKU/SKC 对应、店铺范围、重复导入与覆盖范围。 |
 | 正式成本与月度利润 | `/profit` 统一展示明细和成本核对，旧 `/cost-matching` 链接转入该页。`frontend/src/data/repositories/profitRepository.js` | 从台账和 ERP 任务追到回执、本机采用及利润。按模式检查单件成本取值、人工更正撤销、零值、异常处置和缺失值。 |
 | 当月报告导出 | `frontend/src/data/repositories/profitReportRepository.js`、`frontend/src/pages/MonthlyReportManager.jsx` | `ReportHistoryDialog.jsx` 打开时按账本与当前模式读取报告头。每次导出独立保存 Excel 和来源快照。验证导出途中来源变动、快照写入失败、未录代发、旧账本、重复导出和原件重下。 |
-| 商品资料与选品 | `/products`、`?view=reference` 预存区、`?view=pending` 历史采集资料。`frontend/src/data/repositories/selectionRepository.js` | 导入为新 SKU 建最小草稿，保留台账自带且一致的属性。预存区按当前筛选的商品 ID 核验平台 SKC 与 SKU，独立任务只取档案。原成本批次仍可复用对应关系。保留人工资料。参考采购价留在选品域。`selectionCatalogUtils.js` 仅放无副作用的归一化工具。 |
+| 商品资料与选品 | `/products`、`?view=reference` 预存区、`?view=pending` 历史采集资料。`frontend/src/data/repositories/selectionRepository.js` | 导入为新 SKU 建最小草稿，保留台账自带且一致的属性。预存区按当前筛选的商品 ID 核验平台 SKC 与 SKU，独立任务只取档案。原成本批次仍可复用对应关系。保留人工资料。`selectionLedgerPrices.js` 仅为来源、店铺和父款明确且无原售价的正向代采推导档案结算价，最近同一时点多价待确认。结算价和参考采购价留在选品域。`selectionCatalogUtils.js` 仅放无副作用的归一化工具。 |
 | 本机数据与桌面 | `frontend/src/data/repositories/workspaceRepository.js` 管备份、恢复和诊断。`desktop/` 管远程页面隔离、收件传输和更新 | 复核工作区、来源、请求与证据。桌面传输后由工作台审核和采用正式成本。 |
-| 首页趋势与成本观察 | `/workspace`、`SalesAnalytics.jsx`、`WorkspaceCostObservation.jsx` | 首页显示总览月的日趋势。图表选店不改变顶部总览和商品成本观察。清空店铺时保留图表高度。 |
-| 趋势分析 | `/trends`、`TrendAnalysis.jsx`、`pages/trends/`、`profitMovementRepository.js`、`profitComparison.js`、`profitDrivers.js`、`productMovement.js`、`SalesMonthChart.jsx` | 从首页传递日期、指标和店铺，从档案追踪 SKC。校验两期金额和数量、同店同款 SKU 的因素合计、整款净销量及筛选后返回。未覆盖日期、缺失店铺与已知零值分开。月度扣款不分摊到商品或每天。 |
+| 首页趋势与成本观察 | `/workspace`、`SalesAnalytics.jsx`、`WorkspaceCostObservation.jsx` | 首页显示总览月的日趋势，商品利润率按所选店铺合计商品利润和销售原额计算。图表选店不改变顶部总览和商品成本观察。清空店铺时保留图表高度。 |
+| 趋势分析 | `/trends`、`TrendAnalysis.jsx`、`pages/trends/`、`profitMovementRepository.js`、`profitComparison.js`、`profitDrivers.js`、`productMovement.js`、`SalesMonthChart.jsx`、`salesChartModel.js`、`trendCatalog.js` | 从首页传递日期、指标和店铺，从档案追踪 SKC。校验两期金额和数量、同店同款 SKU 的因素合计、整款净销量及筛选后返回。未覆盖日期、缺失店铺与已知零值分开。月度扣款不分摊到商品或每天。图表按档案检索整款，跨页复用受工作区和数据版本约束的日期与月份汇总，选定日期后按需读明细，改价和更改费率后复核刷新。 |
 
 `frontend/src/data/db/clientDatabase.js` 统一定义 Dexie 表和追加式迁移。`frontend/src/data/database.js` 保留旧导入接口，业务实现归对应 repository。页面样式放在 `frontend/src/styles/` 的模块文件，保留 `frontend/src/styles.css` 的导入顺序。跨模块字段先更新对应领域契约和测试，再接入页面、桌面或 ERP。
 

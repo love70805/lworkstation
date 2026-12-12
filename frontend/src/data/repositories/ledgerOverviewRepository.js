@@ -137,7 +137,7 @@ export async function withCurrentLedgerResults(ledgers) {
     // One small entry for the requested list. The bounded cache cannot hold
     // every month's intermediate sales groups, evidence and product lines.
     const items = await cachedDerived({
-      formula:overviewFormula, scope:[workspaceId, ids], revision, navigation:ids.length > 1,
+      formula:overviewFormula, scope:[workspaceId, ids], revision, navigation:true,
       compute:() => calculateList(ids, workspaceId, revision),
     });
     assertSourceRevision(revision);
