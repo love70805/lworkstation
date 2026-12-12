@@ -108,6 +108,10 @@ async function assertConfirmedRequest(request, context, localSnapshot = null) {
     confirmed.add(pair(identity));
   }
   const requestedProducts = new Set(request.sourceProductIds);
+  if (request.idempotencyKey?.startsWith('prestorage:')) {
+    const owned = new Set(request.sourceProductIds.flatMap(id => Array.from(local.productPairs.get(id) ?? [])));
+    if ([...confirmed].some(identity => !owned.has(identity))) throw new Error('预存区商品与 SKU 的对应关系已变化，请重新补取。');
+  }
   if (request.sourceProductIds.some(id => !local.productIds.has(id))) throw new Error("ERP 资料请求的商品来源已失效或无权访问。");
   const targets = new Set(request.platformSkcs.map(skc));
   const sourceProducts = local.products.filter(product => requestedProducts.has(product.id));
@@ -150,8 +154,58 @@ export async function registerCostCatalogCompanion(source) {
   return registerErpBridgeRequest({ request, expectedSkus: request.confirmedSkus });
 }
 
+// A draft can outlive several superseded ledger imports. Establish the
+// requested pairs again from the visible products, never from old price rows.
+export async function requestPrestorageCatalog({ workspaceId, groups }) {
+  const context = await getActiveMemberContext();
+  if (!workspaceId || context.workspaceId !== workspaceId) throw new Error('工作区已切换，请重新检查预存区。');
+  const local = await confirmedIdentities(context);
+  const visible = new Map(local.products.map(product => [product.id,product]));
+  const sources = new Set(), targets = new Map(), confirmed = new Map();
+  let skipped = 0;
+  for (const group of groups) {
+    const product = visible.get(group.productId);
+    const valid = product?.platformSkc && group.platformSkc && skc(product) === skc(group);
+    const variants = group.variants ?? [];
+    const before = confirmed.size;
+    if (valid) for (const row of variants) {
+      const platformSku = row.platformSku || row.canonicalPlatformSku;
+      if (!platformSku || !row.platformSkc || row.platformSkcConflict || skc(row) !== skc(product)
+        || row.productId && row.productId !== product.id) continue;
+      const identity = {platformSku, platformSkc:product.platformSkc};
+      if (local.parents.get(canonicalPlatformSku(platformSku))?.size !== 1
+        || !local.productPairs.get(product.id)?.has(pair(identity))) continue;
+      confirmed.set(pair(identity),identity);
+    }
+    if (confirmed.size === before) { skipped++; continue; }
+    sources.add(product.id);
+    targets.set(skc(product),product.platformSkc);
+  }
+  if (!targets.size) throw new Error('当前筛选没有可确认归属的 SKU，请先核对预存商品的 SKC 和 SKU。');
+  const ledgerPeriod = local.ledgers.filter(item => item.workspaceId === workspaceId).map(item=>item.period).sort().at(-1);
+  if (!ledgerPeriod) throw new Error('请先在月度账本建立月份，再获取预存区档案。');
+  const id = makeId('ERP-CATALOG-REQ');
+  const request = buildErpCatalogRequest({id,workspaceId,ledgerId:null,ledgerPeriod,sourceRequestId:null,
+    sourceProductIds:[...sources],platformSkcs:[...targets.values()],confirmedSkus:[...confirmed.values()],
+    idempotencyKey:'prestorage:' + id});
+  await saveErpCatalogRequest(request);
+  const registration = await registerErpBridgeRequest({ request, expectedSkus: request.confirmedSkus });
+  if (!registration?.accepted) throw new Error('预存区档案请求尚未登记，请重试。');
+  return { request, skipped };
+}
+
 export async function prepareProductArchiveCollection(task) {
   const context = await getActiveMemberContext();
+  if (task?.catalogOnly) {
+    const stored = await db.settings.get(requestKey(context.workspaceId, task.requestId));
+    if (!stored?.request || stored.status === 'superseded' || task.workspaceId !== context.workspaceId || task.ledgerId !== null
+      || stored.request.sourceRequestId || stored.request.ledgerId !== null) throw new Error('预存区范围已变化，请按当前筛选重新补取。');
+    const request = validateErpCatalogRequest(stored.request);
+    await assertConfirmedRequest(request,context);
+    const registration = await registerErpBridgeRequest({ request, expectedSkus: request.confirmedSkus });
+    if (!registration?.accepted || registration.status === 'superseded') throw new Error('档案登记已失效，请按当前筛选重新补取。');
+    return;
+  }
   const source = await db.erpCostRequests.get(task?.requestId);
   if (!source || source.workspaceId !== context.workspaceId || task.workspaceId !== context.workspaceId || source.ledgerId !== task.ledgerId
     || ['cancelled', 'voided'].includes(source.status)) throw new Error('商品范围已变化，请重新选择有效的采集记录。');

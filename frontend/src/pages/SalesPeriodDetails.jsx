@@ -5,20 +5,17 @@ import { Button } from '../components/UI';
 import { salesStoreColor, salesStoreKey } from '../domain/salesChartModel';
 import { revealListStart } from '../lib/pageListScroll';
 import { combinedProfit, skuProfitBreakdown } from '../domain/salesProfitAnalysis';
-import { amountText, groupedAmount, sumCostAmounts } from '../domain/profitAmounts';
+import { amountText, groupedAmount, sumCostAmounts, trendMoney as money } from '../domain/profitAmounts';
 import ProfitableSkcs from './ProfitableSkcs';
 import ShopProfitTable from '../components/ShopProfitTable';
 import { profitRateValue, salesMarginText, salesProductProfit, shopProfitRate, shopTotalLabel } from '../domain/shopProfitBreakdown';
 
 const Exact = Decimal.clone({ precision: 80 });
-const PAGE_SIZE = 5;
 const EMPTY_STATE = { query: '', page: 0, scrollLeft: 0, lossOnly: false };
 export const showSalesValue = value => value == null ? '待查' : amountText(value);
 export const groupedSalesValue = value => value == null ? '待查' : groupedAmount(value);
-const pair = totals => `销售原额 ${totals?.revenueExact == null ? '待查' : `¥${new Exact(totals.revenueExact).toFixed()}`} · 销量 ${totals?.quantityExact == null ? '待查' : `${new Exact(totals.quantityExact).toFixed()} 件`}`;
 const tieKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 const loss = row => row.profitExact != null && new Exact(row.profitExact).lt(0);
-const money = amount => amount == null ? '待核' : '¥' + showSalesValue(amount);
 const shopName = store => /店(?:铺)?$/.test(store) ? store : store+'店';
 function periodName(value) {
   const [year,month,day] = value.split('-');
@@ -32,9 +29,8 @@ function averagePriceText(value) {
 }
 export function DispatchSummary({ totals, undated, multiple = false, grouped = false, recordedMonths, totalMonths }) {
   const sales = totals?.dispatchAmountExact == null ? totals?.profitExact : totals.salesProfitExact;
-  const amount = v => grouped && v != null ? '¥' + groupedSalesValue(v) : money(v);
   const quantity = totals?.dispatchQuantityExact ?? 0;
-  return <div className="sales-dispatch-summary"><span>销售商品利润 <b>{amount(sales)}</b></span><span>代发仓储节省 <b>{amount(totals?.dispatchAmountExact ?? 0)}</b> · {grouped ? groupedSalesValue(quantity) : quantity} 件{totalMonths > 1 && ' · 已录 '+recordedMonths+'/'+totalMonths+' 个月'}</span>{Number(undated) > 0 && <small>{multiple ? '期间' : '本月'} {undated} 件缺登记日期，仅计入月度合计。</small>}</div>;
+  return <div className="sales-dispatch-summary"><span>销售商品利润 <b>{money(sales)}</b></span><span>代发仓储节省 <b>{money(totals?.dispatchAmountExact ?? 0)}</b> · {grouped ? groupedSalesValue(quantity) : quantity} 件{totalMonths > 1 && ' · 已录 '+recordedMonths+'/'+totalMonths+' 个月'}</span>{Number(undated) > 0 && <small>{multiple ? '期间' : '本月'} {undated} 件缺登记日期，仅计入月度合计。</small>}</div>;
 }
 const productViews = { skc: '全部商品（按 SKC）', sku: '全部 SKU', earning: '盈利 SKU', loss: '亏损 SKU', pending: '成本待核 SKU' };
 function valueTotal(rows, metric) {
@@ -79,7 +75,7 @@ function pieComposition(rows, metric, total) {
   return { metricName: lossPie ? '亏损额' : profit && losses.length ? '盈利额' : metricName, slices, losses };
 }
 
-function StoreComposition({ rows, total, status, metric, chosenStore, skuView, activateStore, highlightRow, highlighted, children }) {
+function StoreComposition({ rows, total, status, metric, chosenStore, skuView, activateStore, highlightRow, highlighted }) {
   const products = Boolean(chosenStore), profit = metric === 'profitExact';
   const { metricName, slices, losses } = useMemo(() => pieComposition(rows, metric, total), [rows, metric, total]);
   const [showRanking, setShowRanking] = useState(false);
@@ -118,6 +114,14 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
     </svg> : <p className="sales-pie-fallback" role="status">{status === 'unknown' ? '数据待查，暂无可用占比。' : profit
       ? (total != null && new Exact(total).isZero() && rows.every(row => row.profitExact != null && new Exact(row.profitExact).isZero()) ? '商品利润为 0，暂无金额占比。' : '暂无可核实的利润占比。')
       : '含负值、合计非正或构成不完整，不绘制扇形占比。'}</p>}
+    {!products && slices.length > 0 && <ul className="sales-share-legend" aria-label={metricName + '店铺占比'}>
+      {slices.map(({row,percent}) => <li key={row.key}>
+        <button type="button" onClick={()=>choose(row)} aria-label={'查看' + shopName(row.store) + '，占' + metricName + ' ' + percent + '%'}>
+          <i className="sales-row-swatch" style={{background:salesStoreColor(row.store)}} />
+          <span title={row.store}>{row.store}</span><b>{percent}%</b>
+        </button>
+      </li>)}
+    </ul>}
     {(products || storePreview || lossTotal != null) && <div className="sales-composition-notes">
       {storePreview && <div className="sales-store-preview">
         <div role="status"><strong>{shopName(storePreview.store)}</strong><br />
@@ -137,7 +141,6 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
         title={label(row)} onClick={()=>choose(row)}><span>{label(row)}</span><strong>{percent}%</strong>
         <i aria-hidden="true"><i style={{width:percent+'%'}} /></i></button></li>)}
     </ol>}
-    {children}
   </aside>;
 }
 
@@ -152,7 +155,7 @@ function StoreTrendRates({row, profit}) {
   return <ShopProfitTable initiallyExpanded profitLabel="商品利润" groups={[{store,hasProcurement:true,sections,total}]}/>;
 }
 
-export default function SalesPeriodDetails({ selection, data, error, metric, marginView, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
+export default function SalesPeriodDetails({ comparison, metricPicker, selection, data, error, metric, marginView, chosenStore, onChooseStore, productView, state, onStateChange, onBack, onTrend, periods, onPeriodChange, unitCosts, catalog, onOpenProduct, onOpenProfit }) {
   const { date, period } = selection;
   const label = date || period;
   const headingRef = useRef(null), sectionRef = useRef(null);
@@ -165,7 +168,16 @@ export default function SalesPeriodDetails({ selection, data, error, metric, mar
   const loading = !data && !error;
   const periodTotalLabel = chosenStore ? '店铺合计' : (date ? '当日' : '当月') + (data?.hasStoreSelection ? '所选店铺合计' : '全部店铺合计');
   const totals = data?.status === 'unknown' ? null : chosenStore ? selectedTotals ?? (data?.status === 'known_zero' ? data.totalsExact : null) : data?.totalsExact;
-  useLayoutEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [chosenStore]);
+  const firstReveal = useRef(true);
+  useLayoutEffect(() => {
+    if (loading || !firstReveal.current) return;
+    firstReveal.current = false;
+    headingRef.current?.focus({ preventScroll: true });
+    const section = sectionRef.current;
+    if (section && (section.getBoundingClientRect().top > 120 || section.getBoundingClientRect().top < 45)) {
+      section.scrollIntoView?.({block:'start'});
+    }
+  }, [loading]);
 
   function switchPeriod(next) {
     if (!next) return;
@@ -184,6 +196,7 @@ export default function SalesPeriodDetails({ selection, data, error, metric, mar
         {onTrend ? <button type="button" className="sales-trend-shortcut" onClick={onTrend} aria-label="直接返回趋势">趋势</button> : null}
       </nav>
       <div className="sales-period-navigation">
+        <div className="sales-range-fields is-detail">{metricPicker}</div>
         <select aria-label={date ? '选择日期' : '选择月份'} value={label} onChange={event => switchPeriod(periods.find(item => (item.date || item.period) === event.target.value))}>
           {periods.map(item => <option key={item.date || item.period} value={item.date || item.period}>{item.date || item.period}{item.ledgerId.startsWith('missing:') && ' · 未导入'}</option>)}
         </select>
@@ -191,10 +204,11 @@ export default function SalesPeriodDetails({ selection, data, error, metric, mar
     </div>
     <div className="sales-details-heading"><div>
       <h3 id={headingId} ref={headingRef} tabIndex={-1} aria-live="polite">{periodName(label)} · {selection.saleSource === 'procurement' ? '代采 · ' : selection.saleSource === 'main' ? '主店 · ' : ''}{chosenStore ? shopName(selectedTotals?.store ?? chosenStore)+'商品明细' : '店铺明细'}</h3>
-      {data ? <p className={chosenStore ? 'sales-selected-store-totals' : undefined}>{periodTotalLabel} · {metric === 'profitExact' ? `${data.hasDispatch ? '利润贡献' : '商品利润'} ${money(totals?.profitExact)} · ` : ''}{pair(totals)}
-        {hasShopSales && !splitShop && ' · 商品利润率 '+shopProfitRate(salesProfit,selectedTotals.revenueExact)}</p> : null}
+      {data && <p className={chosenStore ? 'sales-selected-store-totals' : undefined}>{periodTotalLabel} · {metric === 'profitExact' && <>{data.hasDispatch ? '利润贡献' : '商品利润'} <b>{money(totals?.profitExact)}</b> · </>}
+        销售原额 <b>{totals?.revenueExact == null ? '待查' : money(totals.revenueExact)}</b> · 销量 <b>{totals?.quantityExact == null ? '待查' : showSalesValue(totals.quantityExact) + ' 件'}</b>
+        {hasShopSales && !splitShop && <> · 商品利润率 <b>{shopProfitRate(salesProfit,selectedTotals.revenueExact)}</b></>}</p>}
       {data?.hasDispatch && <DispatchSummary totals={totals ?? (chosenStore ? data.dispatchStores?.find(row => salesStoreKey(row.store) === chosenStore) : data.totalsExact)} undated={chosenStore ? data.undatedDispatchByStore?.[chosenStore] : data.undatedDispatchQuantity} />}
-    </div></div>
+    </div>{data && comparison}</div>
     {splitShop && <StoreTrendRates row={selectedTotals} profit={salesProfit}/>}
     {loading ? <div className="sales-details-loading" aria-busy="true"><p role="status">正在读取 {label} {chosenStore ? '商品' : '店铺'}明细...</p></div>
       : error ? <p role="alert">{error}</p>
@@ -209,7 +223,7 @@ function BreakdownAmount({ row, mode, activateStore }) {
   const amount = earning ? summary?.earningExact : summary?.lossExact;
   return count ? <button className={'sales-amount-link' + (earning ? '' : ' sales-loss')} type="button"
     aria-label={shopName(row.store) + '，查看' + productViews[mode] + '，' + count + ' 个'}
-    aria-description={money(amount)}
+    aria-description={money(amount)} title={amount ?? undefined}
     onClick={event => { event.stopPropagation(); activateStore(row, mode); }}>
     <span>{money(amount)}</span><small>{count} 个 SKU</small>
   </button> : amount == null ? '待核' : money(amount);
@@ -260,10 +274,11 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
     const rows = lossOnly ? sortedRows.filter(loss) : sortedRows;
     return search ? rows.filter(row => [row.platformSkc || 'SKC 待补充', row.platformSku, row.store, ...(row.platformSkus ?? [])].some(value => value && String(value).normalize('NFKC').toLocaleLowerCase().includes(search))) : rows;
   }, [sortedRows, query, lossOnly]);
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)), current = Math.min(page, pages - 1);
+  const pageSize = chosenStore ? 5 : 8;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize)), current = Math.min(page, pages - 1);
   const countUnit = skuView ? '个 SKU' : chosenStore ? '款商品' : '家店铺';
   const isFiltered = Boolean(query.trim() || lossOnly);
-  const pageRows = data.status === 'unknown' ? [] : filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const pageRows = data.status === 'unknown' ? [] : filtered.slice(current * pageSize, (current + 1) * pageSize);
   useLayoutEffect(() => { if (page !== current) onStateChange({ page: current }); }, [page, current, onStateChange]);
   useLayoutEffect(() => { if (tableRef.current) tableRef.current.scrollLeft = scrollLeft; }, [scrollLeft]);
   useLayoutEffect(() => {
@@ -280,9 +295,9 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
     const index = filteredIndex >= 0 ? filteredIndex : sortedRows.findIndex(row => row.key === key);
     if (index < 0) return;
     setHighlighted(key);
-    const targetPage = Math.floor(index / PAGE_SIZE);
+    const targetPage = Math.floor(index / pageSize);
     if (filteredIndex >= 0 && targetPage === current) {
-      if (chosenStore) focusProductRow(tableRef.current?.querySelectorAll('.sales-product-entry')[index % PAGE_SIZE]);
+      if (chosenStore) focusProductRow(tableRef.current?.querySelectorAll('.sales-product-entry')[index % pageSize]);
       return;
     }
     if (chosenStore) pendingProductFocus.current = key;
@@ -308,9 +323,7 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
     {data.unlocatedCount ? <p role="status">{data.date ? '仅含已定位到当天的记录；另有' : '本月包含'} {data.unlocatedCount} 条未定位到日期的记录。</p> : null}
     <div className={'sales-period-layout' + (chosenStore ? ' is-products' : '')}>
       <StoreComposition key={JSON.stringify([chosenStore,skuView,metric])} rows={data.status === 'unknown' ? [] : storeRows} total={skuView ? valueTotal(storeRows, metric) : (chosenStore ? selectedTotals : data.totalsExact)?.[metric]} status={data.status}
-        {...{ metric, chosenStore, skuView, activateStore, highlightRow, highlighted }}>
-        {data.status === 'data' && data.hasProfitAnalysis && !skuView && <ProfitableSkcs hasDispatch={data.hasDispatch} rows={chosenStore ? storeRows : data.rows} {...{ unitCosts, catalog, onOpenProduct, onOpenProfit, state, onStateChange }} />}
-      </StoreComposition>
+        {...{ metric, chosenStore, skuView, activateStore, highlightRow, highlighted }} />
       <div className="sales-period-products">
         <div className="sales-list-heading">
           <h3>{chosenStore ? shopName(selectedTotals?.store ?? chosenStore) + ' · ' + (skuView ? productViews[productView] : '商品明细') : (data.hasStoreSelection ? '当期所选店铺' : '当期全部店铺')}</h3>
@@ -354,16 +367,16 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
                   </button>
                   : <button className="sales-store-entry" type="button" data-store-key={salesStoreKey(row.store)} aria-pressed={highlighted === row.key}>
                     <i className="sales-row-swatch" style={{ background: salesStoreColor(row.store) }} />{row.store} ›
-                  </button>}{comparison && <small>{showSalesValue(row.quantityExact)} 件 · ¥{showSalesValue(row.revenueExact)}</small>}</td>
+                  </button>}{comparison && <small>{groupedSalesValue(row.quantityExact)} 件 · {money(row.revenueExact)}</small>}</td>
                 {comparison ? <>
                   <td><BreakdownAmount row={row} mode="earning" activateStore={activateStore} /></td>
                   <td><BreakdownAmount row={row} mode="loss" activateStore={activateStore} /></td>
-                  <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}
+                  <td title={row.profitExact ?? undefined} className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}
                     {row.breakdown?.pending > 0 && <small><button className="sales-amount-link" type="button" aria-label={shopName(row.store) + '，查看待核 SKU'} onClick={event => { event.stopPropagation(); activateStore(row, 'pending'); }}>{row.breakdown.pending} 个待核</button></small>}</td>
                 </> : data.hasProfitAnalysis ? <>
                   <td>{quantityFirst ? showSalesValue(row.quantityExact)+' 件' : money(row.revenueExact)}<small>{quantityFirst ? money(row.revenueExact) : showSalesValue(row.quantityExact)+' 件'}{chosenStore && <span title={row.averagePriceExact ?? '待查'}> · {row.averagePriceExact == null ? '待查' : '¥' + averagePriceText(row.averagePriceExact)}</span>}</small></td>
                   <td>{money(row.purchaseCostExact)}<small>{money(row.warehouseCostExact)}</small></td>
-                  <td className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}</td>
+                  <td title={row.profitExact ?? undefined} className={'sales-profit-cell' + (loss(row) ? ' sales-loss' : '')}>{money(row.profitExact)}{row.dispatchQuantityExact && <small>代发 {money(row.dispatchAmountExact)}</small>}</td>
                 </> : <>
                   <td>{quantityFirst ? showSalesValue(row.quantityExact) : money(row.revenueExact)}</td><td>{quantityFirst ? money(row.revenueExact) : showSalesValue(row.quantityExact)}</td>
                   {chosenStore && <td title={row.averagePriceExact ?? '待查'}>{averagePriceText(row.averagePriceExact)}</td>}
@@ -373,9 +386,10 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
             </table>
           </div>
           {!filtered.length && data.status !== 'known_zero' ? <p>{skuView && !storeRows.length && selectedTotals ? '该店本期没有' + productViews[productView] + '。' : chosenStore && !storeRows.length ? '该店在此期间无商品记录，不能据此认定销售为零。' : lossOnly ? '当前范围没有匹配的已核亏损项。' : query ? '没有匹配的结果，可清空搜索。' : '当前范围无销售明细。'}</p> : null}
-          {pages > 1 && <div className="sales-pagination"><Button disabled={!current} onClick={() => onStateChange({ page: current - 1 })}>上一页</Button><span>第 {current + 1}/{pages} 页 · 每页 {PAGE_SIZE} 项</span><Button disabled={current + 1 >= pages} onClick={() => onStateChange({ page: current + 1 })}>下一页</Button></div>}
+          {pages > 1 && <div className="sales-pagination"><Button disabled={!current} onClick={() => onStateChange({ page: current - 1 })}>上一页</Button><span>第 {current + 1}/{pages} 页 · 每页 {pageSize} 项</span><Button disabled={current + 1 >= pages} onClick={() => onStateChange({ page: current + 1 })}>下一页</Button></div>}
         </>}
       </div>
     </div>
+    {data.status === 'data' && data.hasProfitAnalysis && !skuView && <ProfitableSkcs hasDispatch={data.hasDispatch} rows={chosenStore ? storeRows : data.rows} {...{ unitCosts, catalog, onOpenProduct, onOpenProfit, state, onStateChange }} />}
   </>;
 }

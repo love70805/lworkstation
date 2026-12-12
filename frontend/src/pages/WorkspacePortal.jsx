@@ -19,7 +19,7 @@ import {
   TriangleAlert,
   Warehouse,
 } from "lucide-react";
-import { productProfitHref } from "../lib/trendNavigation";
+import { saveTrendCheckpoint } from "../lib/trendNavigation";
 import AppShell from "../components/AppShell";
 import { Button, Panel, PageHeader } from "../components/UI";
 import { db, getActiveMemberContext, getWorkspaceOperationalSummary } from "../data/database";
@@ -243,11 +243,10 @@ export default function WorkspacePortal({ onInitialTrend }) {
         <div className="workspace-primary">
           <section className="workspace-daily-trend" aria-label="销售与利润趋势">
             {ledgerScope.ready && ledgerScope.context?.selected ? <SalesAnalytics key={`${ledgerScope.context.workspaceId}:${ledgerScope.context.selected.id}:${ledgerScope.context.store}`} workspaceId={ledgerScope.context.workspaceId} ledgerId={ledgerScope.context.selected.id} store={ledgerScope.context.store} stores={ledgerScope.context.stores}
-              ledgers={ledgerScope.context.ledgers} onInitialTrend={onInitialTrend} historyEntry={historyEntry} checkpointRef={trendCheckpoint} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}
-              onOpenProduct={(id, scope) => {
-                const params = new URLSearchParams({ product:id, ledger:scope.ledgerId, mode:scope.mode });
-                for (const name of scope.stores) params.append('store',name);
-                navigate('/products/edit?' + params,{state:{trendOrigin}});
+              ledgers={ledgerScope.context.ledgers} onInitialTrend={onInitialTrend} historyEntry={historyEntry} checkpointRef={trendCheckpoint} onExplore={snapshot => {
+                const entry = historyEntry + ':trends';
+                saveTrendCheckpoint(entry, JSON.stringify([ledgerScope.context.workspaceId, workflowLedger.id, ledgerScope.context.store]), snapshot);
+                navigate('/trends?' + homeQuery, {state:{trendEntry:entry}});
               }} /> : <Panel>
               <div className="panel-header"><div className="panel-title"><BarChart3 size={19} /><h2>销售与利润趋势</h2></div></div>
               <div className="dashboard-chart-empty">

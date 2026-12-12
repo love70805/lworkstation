@@ -2,9 +2,13 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.6.3 稳定版
+
+首页点选日期可比较前一日和上月同日，在独立的「趋势分析」继续查看店铺和商品。预存区可按筛选补取 ERP 档案。利润页直接登记代发、代采和扣款，导出记录可在独立窗口中下载和恢复。月度账本少量卡片保持适合阅读的宽度。[使用指南](USER_GUIDE.md) · [2.6.3 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.3)
+
 ## 2.6.2 稳定版
 
-利润核算页完整显示整月合计和商品小计，明细可独立展开、收起。首页和月度账本的利润卡片去掉大面积蓝底，金额与图标按盈亏着色。[使用指南](USER_GUIDE.md) · [2.6.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.2)
+利润核算页完整显示整月合计和商品小计，明细可独立展开、收起。首页和月度账本的利润卡片去掉大面积蓝底，金额与图标按盈亏着色。[2.6.2 使用指南](https://github.com/love70805/lworkstation/blob/58d582a5c0b495c551d4a56c290d255c268fa50f/docs/USER_GUIDE.md) · [2.6.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.2)
 
 ## 2.6.1 稳定版
 

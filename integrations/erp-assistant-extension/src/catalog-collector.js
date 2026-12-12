@@ -155,9 +155,10 @@
             const mark = (group, reason, missing = 1) => { coverage[group].state = 'partial'; coverage[group].reasons.push(reason); coverage[group].missingCount += missing; };
             const results = new Map((initial.results || []).map(result => [key(result.warehouseSku), { ...result }]));
             const evidence = new Map((initial.warehouseEvidence?.warehouses || []).map(entry => [key(entry.warehouseSku), entry]));
-            const catalogDirectory = initial.directoryComplete === true
+            const direct = run.task?.catalogOnly === true;
+            const catalogDirectory = initial.directoryComplete === true && !direct
                 ? { results: [], complete: true, reasons: [], pageCount: 0, recordCount: results.size }
-                : await directory(scope, run);
+                : await directory(scope, run, { refreshSkcs: direct ? scope : [] });
             coverage.directory.pageCount = catalogDirectory.pageCount;
             coverage.directory.recordCount = catalogDirectory.recordCount;
             if (!catalogDirectory.complete) for (const reason of catalogDirectory.reasons) mark('directory', reason);
@@ -171,11 +172,11 @@
                         name: product.name || previous?.name || '', imageUrl: product.imageUrl || previous?.imageUrl || '', purchaseCatalog: previous?.purchaseCatalog || product.purchaseCatalog, supplierName: previous?.supplierName || product.supplierName, supplier1688Links: previous?.supplier1688Links?.length ? previous.supplier1688Links : product.supplier1688Links || [] });
             }
             let completedTargets = 0;
-            await targets([...results.values()], 5, async (result, lane) => {
+            const readProducts = products => targets(products, 5, async (result, lane) => {
                 const report = () => onProgress('资料与采购证据', completedTargets, results.size, { lane, active: true, target: result.warehouseSku, unit: '个仓库 SKU' });
                 report();
                 try {
-                    const state = result.catalogMappingsComplete === true ? { mappings: result.mappings, catalogMappings: result.catalogMappings, complete: true, recordCount: result.catalogMappings.length, reasons: [] } : await mappings(result.warehouseSku, run);
+                    const state = result.catalogMappingsComplete === true ? { mappings: result.mappings, catalogMappings: result.catalogMappings, complete: true, recordCount: result.catalogMappings.length, reasons: [] } : await mappings(result.warehouseSku, run, direct);
                     if (state.complete || result.catalogMappingsComplete !== true) {
                         result.mappings = state.mappings;
                         result.catalogMappings = state.catalogMappings;
@@ -214,6 +215,22 @@
                     completedTargets += 1;
                 } finally { onProgress('资料与采购证据', completedTargets, results.size, { lane, active: false, unit: '个仓库 SKU' }); }
             }, run);
+            await readProducts([...results.values()]);
+            // An ERP directory may index only the variant code. Check unresolved
+            // pairs once more, with the same request budget and identity checks.
+            if (direct && !run.controller.signal.aborted) {
+                const verified = policy.filterCatalogByPlatformScope([...results.values()], run.expectedSkus, scope, platformTargets);
+                const missing = policy.missingPlatformTargets(verified.results, run.expectedSkus, scope, platformTargets).map(row => row.platformSku);
+                if (missing.length) {
+                    const fallback = await directory(missing, run, { targetType: 'sku', refreshSkcs: missing });
+                    coverage.directory.pageCount += fallback.pageCount;
+                    coverage.directory.recordCount += fallback.recordCount;
+                    for (const reason of fallback.reasons) mark('directory', reason);
+                    const additions = fallback.results.filter(product => !results.has(key(product.warehouseSku)));
+                    for (const product of additions) results.set(key(product.warehouseSku), product);
+                    if (additions.length) await readProducts(additions);
+                }
+            }
             const scoped = policy.filterCatalogByPlatformScope([...results.values()], run.expectedSkus, scope, platformTargets);
             for (const target of policy.missingPlatformTargets(scoped.results, run.expectedSkus, scope, platformTargets)) mark('mappings', target.platformSkc + '/' + target.platformSku + ':mapping_missing');
             onProgress('资料与采购证据', completedTargets, results.size, { unit: '个仓库 SKU' });
@@ -243,7 +260,10 @@
                             for (const field of ['mappings', 'catalogMappings']) result[field] = (result[field] || []).map(mapping => ({ ...mapping,
                                 productName: row.productName || mapping.productName, imageUrl: row.imageUrl || mapping.imageUrl,
                                 attribute: mapping.attribute || row.attribute }));
-                            result.supplier1688Links = policy.normalizeSupplier1688Links([...(row.supplier1688Links || []), ...(result.supplier1688Links || [])]);
+                            // The product workbook identifies a warehouse, not a specific
+                            // purchase or seller. Keep this provenance through delivery.
+                            result.archive1688Links = policy.normalizeSupplier1688Links(row.supplier1688Links || []);
+                            result.supplier1688Links = policy.normalizeSupplier1688Links([...result.archive1688Links, ...(result.supplier1688Links || [])]);
                             result.purchaseCatalog = { ...result.purchaseCatalog,
                                 ...(row.color ? { productColor: row.color } : {}),
                                 ...(row.attribute ? { specificationAndModel: row.attribute } : {}) };

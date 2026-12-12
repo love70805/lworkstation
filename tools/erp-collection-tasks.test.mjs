@@ -5,7 +5,90 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { handleCollectionTaskRequest, collectionScopeHash, recoverCollectionTasks, recordCollectionDelivery } from './erp-collection-tasks.mjs';
+import { handleCollectionTaskRequest, collectionScopeHash, recoverCollectionTasks, recordCollectionDelivery, directCatalogDelivery, recordDirectCatalogDelivery, validateCollectionDelivery } from './erp-collection-tasks.mjs';
+
+{
+  const batch = {platformSkcs:['A','B','C']};
+  const expectedSkus = [['A','A1'],['A','A2'],['B','B1'],['B','B2'],['C','C1'],['D','D1']]
+    .map(([platformSkc,platformSku])=>({platformSkc,platformSku}));
+  const rows = [expectedSkus[0],expectedSkus[0],{platformSkc:'a',platformSku:'Ａ2'},expectedSkus[2]];
+  recordDirectCatalogDelivery(batch,{expectedSkus},{deliveryId:'RECEIVED',catalog:{rows}});
+  assert.equal(batch.catalogDeliveryId,'RECEIVED');
+  assert.deepEqual(batch.catalogUnmatchedSkcs,['B','C']);
+  recordDirectCatalogDelivery(batch,{expectedSkus},{deliveryId:'EMPTY',catalog:{rows:[]}});
+  assert.deepEqual(batch.catalogUnmatchedSkcs,['A','B','C']);
+}
+
+{
+  const platformSkcs = Array.from({length:56}, (_,i) => 'A-' + i);
+  const expectedSkus = platformSkcs.flatMap((platformSkc,i) => Array.from({length:i<4?3:2}, (_,j)=>({platformSkc, platformSku:platformSkc + '-' + j})));
+  const request = { kind:'request', requestKind:'catalog', status:'registered', requestId:'DIRECT', workspaceId:'W',
+    ledgerId:null, ledgerPeriod:'2026-11', sourceProductIds:platformSkcs.map(id=>'P-'+id), platformSkcs, expectedSkus };
+  const records = [request];
+  const call = (suffix, payload) => handleCollectionTaskRequest(records, {method:'POST',
+    url:new URL('http://localhost/erp/v1/collection-tasks'+suffix),payload:{workspaceId:'W', ...payload},instanceId:'ONE'}).body;
+  const options = {requestId:'DIRECT', executionProtocol:2, executionTarget:'desktop', catalogMode:'on_demand', catalogOnly:true};
+  assert.throws(()=>call('',{...options, costFlow:'task'}));
+  assert.throws(()=>call('',{...options, catalogOnly:false}));
+  const {task} = call('',options);
+  const base = '/' + task.taskId;
+  const control = (action, data={}) => call(base+'/control',{action,...data});
+  const claim = runnerId => {
+    control('request_resume',{mode:'catalog'});
+    control('claim',{executionRole:'desktop',runnerId,resumeRequestId:task.resumeRequestId});
+  };
+  assert.deepEqual(task.batches.map(b=>b.platformSkcs.length), [20,20,16]);
+  assert.throws(()=>control('request_resume',{mode:'cost'}));
+  assert.throws(()=>call(base+'/adoption',{state:'adopted'}));
+  claim('RUNNER-1');
+  const start = batch => {
+    const identity = {runnerId:task.runnerId, attemptId:batch.attemptId, taskId:task.taskId,batchId:batch.batchId};
+    const update = state => call(base+'/batches/'+encodeURIComponent(batch.batchId), {...identity,state});
+    const payload = {querySkcs:batch.platformSkcs,platformScopePolicy:'ledger_platform_pair',collectionTask:identity};
+    assert.throws(()=>update('running'));
+    update('catalog_running');
+    assert.throws(()=>update('catalog_completed'));
+    assert.throws(()=>validateCollectionDelivery(records,payload));
+    assert.throws(()=>directCatalogDelivery(records, request, {...payload,querySkcs:platformSkcs}));
+    assert.throws(()=>directCatalogDelivery(records, request, {...payload,collectionTask:{...identity,runnerId:'OLD'}}));
+    return {payload,update};
+  };
+  const [first,second,third] = task.batches;
+  const complete = batch => {
+    const {payload,update} = start(batch);
+    recordDirectCatalogDelivery(directCatalogDelivery(records,request,payload),request,{deliveryId:'D-'+batch.batchId,catalog:{rows:expectedSkus}});
+    update('catalog_completed');
+  };
+  complete(first);
+  const stale = start(second);
+  control('pause');
+  assert.throws(()=>directCatalogDelivery(records,request,stale.payload));
+  claim('RUNNER-2');
+  assert.throws(()=>stale.update('catalog_failed'));
+  const missing = start(second);
+  recordDirectCatalogDelivery(directCatalogDelivery(records, request, missing.payload), request,
+    {deliveryId:'PARTIAL', catalog:{rows:expectedSkus.filter(row=>row.platformSku !== 'A-21-1')}});
+  missing.update('catalog_completed');
+  assert.equal(second.catalogStatus,'failed');
+  assert.deepEqual(second.catalogUnmatchedSkcs,['A-21']);
+  complete(third);
+  control('release',{runnerId:'RUNNER-2'});
+  assert.equal(task.status,'partial');
+  assert.equal(task.summary.catalogCompleted,36);
+  const prior = [first.attemptId,third.attemptId];
+  claim('RUNNER-3');
+  assert.deepEqual([first.attemptId,third.attemptId],prior);
+  assert.equal(second.catalogUnmatchedSkcs,undefined);
+  complete(second);
+  assert.equal(recoverCollectionTasks(records, 'TWO'), true);
+  assert.equal(task.status,'completed');
+  assert.equal(task.summary.catalogCompleted,56);
+  assert.equal(task.summary.delivered,0);
+  assert.ok(task.batches.every(batch=>batch.status==='catalog' && !batch.deliveryId));
+  assert.equal(records.length,2);
+  control('request_resume',{mode:'catalog', refreshCatalog:true});
+  assert.ok(task.batches.every(batch=>!batch.catalogStatus && !batch.catalogDeliveryId && !batch.catalogUnmatchedSkcs));
+}
 
 {
   const task = { kind:'collection-task', taskId:'done', workspaceId:'W', status:'partial', expectedSkus:[{platformSkc:'A'}],

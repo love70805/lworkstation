@@ -44,20 +44,51 @@ it('uses current data for legacy finalized ledgers and permits source updates di
  expect(button('导出利润表').disabled).toBe(false);await act(async()=>button('更新代发').click());expect(onEdit).toHaveBeenCalledWith('dispatch');
  await act(async()=>button('导出利润表').click());expect(mock.save).toHaveBeenCalledWith({ledgerId:'L',kind:'financial'},expect.any(Object));
 });
-it.each(['weighted','historical_lowest'])('shows only the record count for an empty export history in %s',async accountingMode=>{
+async function openHistory() {
+ expect(container.querySelector('.monthly-report-manager > details')).toBeNull();
+ expect(container.querySelector('[role=dialog]')).toBeNull();
+ await act(async()=>button('导出记录').click());
+ const history=container.querySelector('[role=dialog]');
+ expect(history.querySelector('details')).toBeNull();
+ return history;
+}
+const filterButton=(history,name)=>[...history.querySelectorAll('button[aria-pressed]')].find(el=>el.textContent.startsWith(name));
+it.each(['weighted','historical_lowest'])('shows an empty history without a second disclosure in %s',async accountingMode=>{
  await mount({ledger:{...ledger,accountingMode}});
- const summary=[...container.querySelectorAll('summary')].find(node=>node.textContent==='导出记录');
- const history=summary.parentElement;
- await act(async()=>{history.open=true;history.dispatchEvent(new Event('toggle'));});
- expect(history.textContent.trim()).toBe('导出记录（0）');
+ const history=await openHistory();
+ expect(history.textContent).toContain('本月还没有导出记录');
+ expect(history.querySelector('.report-history-list')).toBeNull();
+ expect(history.textContent).not.toMatch(/weighted|historical_lowest/);
+});
+it('opens six recoverable exports immediately when none are current and restores focus on close',async()=>{
+ const rows=Array.from({length:6},(_,i)=>({...base,id:String(i),revision:i+1}));
+ await mount({reports:rows,deletedReportIds:rows.map(row=>row.id),canManageHistory:true});
+ button('导出记录').focus();
+ const history=await openHistory();
+ expect(filterButton(history,'已删除').getAttribute('aria-pressed')).toBe('true');
+ expect(history.querySelectorAll('.report-history-row')).toHaveLength(6);
+ expect(button('恢复')).toBeDefined();expect(button('下载原件')).toBeUndefined();
+ await act(async()=>filterButton(history,'已导出').click());
+ expect(history.textContent).toContain('没有可下载的记录');
+ await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})));
+ expect(document.querySelector('[role=dialog]')).toBeNull();
+ expect(document.activeElement).toBe(button('导出记录'));
+});
+it('keeps failed downloads inside the history dialog and allows retry',async()=>{
+ await mount({reports:[base]});mock.read.mockRejectedValueOnce(new Error('下载暂不可用'));
+ const history=await openHistory();
+ expect(button('删除')).toBeUndefined();
+ await act(async()=>button('下载原件').click());
+ expect(history.querySelector('[role=alert]').textContent).toContain('下载暂不可用');
+ await act(async()=>button('下载原件').click());
+ expect(mock.download).toHaveBeenCalledTimes(1);expect(history.querySelector('[role=alert]')).toBeNull();
 });
 it('downloads a verified archived original on demand while current exports remain available',async()=>{
  await mount({ledger:{...ledger,status:'finalized',currentBaseReportId:'B'},reports:[formal,base]});
  expect(button('导出利润表')).toBeDefined();expect(button('更新扣款')).toBeDefined();
  expect(mock.read).not.toHaveBeenCalled();
- const history=[...container.querySelectorAll('details')].find(item=>item.querySelector('summary')?.textContent==='导出记录');
- await act(async()=>{history.open=true;history.dispatchEvent(new Event('toggle'));});
- expect(history.querySelector('summary').textContent).toBe('导出记录（2）');
+ const history=await openHistory();
+ expect(filterButton(history,'已导出').textContent).toContain('2');
  await act(async()=>button('下载原件').click());
  expect(mock.read).toHaveBeenCalledWith('F');
  expect(mock.download).toHaveBeenCalledWith(formal,{useStoredFile:true});
@@ -66,16 +97,16 @@ it('downloads a verified archived original on demand while current exports remai
 it('separates deleted exports, preserves their full amounts, and scopes delete and restore actions',async()=>{
   const archived={...base,displayTotals:{profit:'12.3456789'}};
   await mount({ledger:{...ledger,accountingMode:'weighted'},reports:[formal,archived],deletedReportIds:['B'],canManageHistory:true});
-  const history=[...container.querySelectorAll('details')].find(item=>item.querySelector('summary')?.textContent==='导出记录');
-  await act(async()=>{history.open=true;history.dispatchEvent(new Event('toggle'));});
-  expect(history.querySelector('summary').textContent).toBe('导出记录（1）');
-  const deleted=history.querySelector('.report-history-deleted');
-  expect(deleted.open).toBe(false);
-  expect(deleted.textContent).toContain('¥12.35');
-  expect(deleted.querySelector('[title="归档利润 ¥12.3456789"]')).toBeTruthy();
+  const history=await openHistory();
+  expect(filterButton(history,'已导出').textContent).toContain('1');
+  expect(filterButton(history,'已删除').getAttribute('aria-pressed')).toBe('false');
+  expect(history.textContent).not.toContain('¥12.35');
   await act(async()=>button('删除').click());
   expect(mock.history).toHaveBeenCalledWith({workspaceId:'W',ledgerId:'L',mode:'weighted',reportId:'F',deleted:true});
-  await act(async()=>{deleted.open=true;deleted.dispatchEvent(new Event('toggle'));button('恢复').click();});
+  await act(async()=>filterButton(history,'已删除').click());
+  expect(history.textContent).toContain('¥12.35');
+  expect(history.querySelector('[title="归档利润 ¥12.3456789"]')).toBeTruthy();
+  await act(async()=>button('恢复').click());
   expect(mock.history).toHaveBeenCalledWith({workspaceId:'W',ledgerId:'L',mode:'weighted',reportId:'B',deleted:false});
 });
 it('does not close a source editor when a prior report exists',async()=>{
@@ -94,7 +125,7 @@ it('keeps the monthly summary source entry editable for the operating workflow',
 it('rounds displayed deductions and monthly profit after calculating with the original amounts',async()=>{
  const charge={...deduction,signedAmountExact:'2104.883303724083039033'};
  await mount({deduction:charge});
- expect(container.textContent).toContain('已登记 ¥2104.88');
+ expect(button('更新扣款').title).toContain('已登记 ¥2,104.88');
  const summary=monthlyProfitSummary({ledger,missingCostCount:0,productProfitExact:'30366.36',
    reportState:{...mock.state,data:{...mock.state.data,dispatch:null}}});
  expect(summary.profitExact).toBe('28261.476696275916960967');

@@ -121,10 +121,10 @@ it('scopes amounts and the weighted sales margin, profit availability and drilld
   await act(async()=>root.render(<SalesAnalytics {...props} workspaceId="scoped" ledgers={history} />));
   const values = () => [...container.querySelectorAll('.sales-metric-choices b')].map(node=>node.textContent);
   expect(byLabel('趋势月份').value).toBe('2026-08');
-  expect(values()).toEqual(['¥33','¥48','3 件','68.75%']);
+  expect(values()).toEqual(['¥33.00','¥48.00','3 件','68.75%']);
   expect(mocks.profit.mock.calls.map(([read])=>read.ledgerId)).toEqual(['L']);
   await change(byLabel('趋势月份'),'2026-07');
-  expect(values()).toEqual(['待核','¥20','2 件','待核']);
+  expect(values()).toEqual(['待核','¥20.00','2 件','待核']);
   await change(byLabel('趋势周期'),'monthly');
   expect(byLabel('趋势月份').value).toBe('2026-07');
   expect(container.querySelectorAll('.sales-month-group')).toHaveLength(1);
@@ -133,12 +133,12 @@ it('scopes amounts and the weighted sales margin, profit availability and drilld
   await click(button('返回趋势'));
   expect(byLabel('趋势月份').value).toBe('2026-07');
   await change(byLabel('趋势月份'),'all');
-  expect(values()).toEqual(['待核','¥68','5 件','待核']);
+  expect(values()).toEqual(['待核','¥68.00','5 件','待核']);
   expect(byLabel('趋势指标').querySelector('[aria-pressed=true]').value).toBe('amount');
   await change(byLabel('趋势周期'),'daily');
   expect(container.querySelectorAll('.sales-daily-bar')).toHaveLength(62);
   await change(byLabel('趋势月份'),'2026-08');
-  expect(values()).toEqual(['¥33','¥48','3 件','68.75%']);
+  expect(values()).toEqual(['¥33.00','¥48.00','3 件','68.75%']);
 });
 
 it('compares weighted store margins and drills to each product using sales profit before dispatch savings', async () => {
@@ -235,8 +235,22 @@ it('uses the visible shop cutoff, coverage and prior matching days for a single 
   await change(byLabel('趋势月份'),'2026-09');
   await change(byLabel('趋势周期'),'monthly');
   expect(container.querySelectorAll('.sales-month-group')).toHaveLength(1);
-  expect(container.textContent).toContain('统计截止 2026-09-04');
+  expect(container.querySelector('.sales-overview-totals').textContent).toContain('统计截止 2026-09-04');
   expect(container.textContent).toContain('较上月同期（1–4日） +15 元');
+});
+
+it('holds the plot height while switching to month history and releases it when ready', async () => {
+  let finish;
+  mocks.months.mockImplementationOnce(() => new Promise(resolve => { finish=resolve; }));
+  await withHistory();
+  const panel = container.querySelector('.sales-analytics');
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({ height:625 });
+  await change(byLabel('趋势周期'), 'monthly');
+  expect(panel.textContent).toContain('正在读取已导入月份');
+  expect(panel.style.minHeight).toBe('625px');
+  await act(async () => finish([{...buildSalesMonth({period:'2026-07',sourceRows:source('2026-07')}), ledgerId:'P'}]));
+  expect(panel.style.minHeight).toBe('');
+  expect(panel.querySelectorAll('.sales-month-group')).toHaveLength(2);
 });
 
 it('does not mix late historical summaries with a changed ledger list', async () => {
@@ -412,11 +426,11 @@ it('shares store selection across pie, table rows and SKU links', async () => {
   const sector = store => container.querySelector('.sales-store-pie [aria-label^="' + store + ' "]');
   const preview = () => container.querySelector('.sales-store-preview [role="status"]').textContent;
   await click(container.querySelector('[data-store-key="27"]').closest('tr').lastElementChild);
-  expect(preview()).toBe('27店¥20 · 占利润 25%');
+  expect(preview()).toBe('27店¥20.00 · 占利润 25%');
   expect(sector('27').getAttribute('aria-pressed')).toBe('true');
   expect(container.querySelector('tr[data-highlighted] .sales-store-entry').dataset.storeKey).toBe('27');
   await act(async () => Simulate.click(sector('20')));
-  expect(preview()).toBe('20店¥60 · 占利润 75%');
+  expect(preview()).toBe('20店¥60.00 · 占利润 75%');
   expect(sector('27').getAttribute('aria-pressed')).toBe('false');
   expect(container.querySelector('tr[data-highlighted] .sales-store-entry').dataset.storeKey).toBe('20');
   await click(button('查看商品明细'));
@@ -438,24 +452,24 @@ it('previews and opens a losing store from its row even when the pie shows only 
   const entry = container.querySelector('.sales-store-entry[data-store-key="20"]');
   await click(entry);
   expect(entry.getAttribute('aria-pressed')).toBe('true');
-  expect(container.querySelector('.sales-store-preview [role="status"]').textContent).toBe('20店¥-60');
+  expect(container.querySelector('.sales-store-preview [role="status"]').textContent).toBe('20店¥-60.00');
   expect(container.querySelector('.sales-store-pie [aria-pressed="true"]')).toBeNull();
   await click(entry);
   expect(container.querySelector('.sales-details-heading h3').textContent).toContain('20店商品明细');
 });
 
 it('reveals the selected store row when it is on another page or outside the search', async () => {
-  const rows = Array.from({ length: 7 }, (_, i) => ({
+  const rows = Array.from({ length: 9 }, (_, i) => ({
     store: '店' + i, platformSkc: 'S' + i, platformSku: 'sku' + i, sourceAddedDate: '2026-08-01',
     quantityExact: '1', amountExact: String(10 - i),
   }));
   mocks.detail.mockResolvedValue(aggregatePeriodSalesDetails(rows, { period: '2026-08', date: '2026-08-01' }));
   await openDay();
   const choose = store => act(async () => Simulate.click(container.querySelector('.sales-store-pie [aria-label^="' + store + ' "]')));
-  await choose('店6');
-  expect(container.querySelector('tr[data-highlighted] button').textContent).toContain('店6');
+  await choose('店8');
+  expect(container.querySelector('tr[data-highlighted] button').textContent).toContain('店8');
   expect(container.querySelector('.sales-pagination').textContent).toContain('第 2/2 页');
-  await change(container.querySelector('.sales-detail-search input'), '店6');
+  await change(container.querySelector('.sales-detail-search input'), '店8');
   await choose('店0');
   expect(container.querySelector('.sales-detail-search input').value).toBe('');
   expect(container.querySelector('tr[data-highlighted] button').textContent).toContain('店0');
@@ -488,7 +502,7 @@ it('enables profit for a fully costed store and keeps sales and quantity indepen
   expect(container.querySelector('.sales-daily-bar').getAttribute('aria-label')).toContain('销售原额 ¥100');
   await change(byLabel('趋势指标'), 'amount');
   expect(container.querySelector('.sales-summary-scope').textContent).toContain('所选店铺合计');
-  expect(byLabel('趋势指标').querySelector('[aria-pressed=true] b').textContent).toBe('¥20');
+  expect(byLabel('趋势指标').querySelector('[aria-pressed=true] b').textContent).toBe('¥20.00');
   expect(container.querySelector('.sales-daily-bar').getAttribute('aria-label')).toContain('商品利润 ¥20');
 });
 
@@ -1054,7 +1068,7 @@ it('follows two selected stores from a date to a losing SKU inside a profitable 
   expect(container.querySelector('tbody strong').textContent).toBe('RED');
   expect(container.querySelector('tbody tr .sales-profit-cell').textContent).toContain('¥-10');
   expect(container.querySelector('tbody tr .sales-margin-col').textContent).toBe('-50.00%');
-  expect(container.querySelector('.sales-period-products > .sales-list-scope').textContent).toBe('亏损 SKU 合计 · 销售原额 ¥20 · 采购成本 ¥30 · 仓储费 ¥0 · 商品利润 ¥-10');
+  expect(container.querySelector('.sales-period-products > .sales-list-scope').textContent).toBe('亏损 SKU 合计 · 销售原额 ¥20.00 · 采购成本 ¥30.00 · 仓储费 ¥0.00 · 商品利润 ¥-10.00');
   await change(byLabel('选择日期'), '2026-08-02');
   expect(container.textContent).toContain('该店本期没有亏损 SKU');
   await change(byLabel('选择日期'), '2026-08-01'); await click(button('返回店铺'));

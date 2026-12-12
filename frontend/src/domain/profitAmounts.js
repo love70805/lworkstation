@@ -28,6 +28,14 @@ export function groupAmountText(text) {
   return tail ? whole + '.' + tail : whole;
 }
 
+export function trendMoney(value) {
+  if (value == null) return '待核';
+  const amount = new Exact(value);
+  // Preserve meaningful sub-cent sales, including negative adjustments.
+  return '¥' + (!amount.isZero() && amount.abs().lt('0.01')
+    ? amountText(amount) : groupAmountText(displayMoneyToCents(amount)));
+}
+
 export function groupedCurrency(value) {
   const number = groupedAmount(value, 2);
   return number.startsWith('-') ? '-¥' + number.slice(1) : '¥' + number;

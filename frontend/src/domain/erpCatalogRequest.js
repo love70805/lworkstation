@@ -1,4 +1,4 @@
-import { normalizeErpCatalogFields, normalizeErpCatalogMappings, normalizeErpCatalogCoverage, normalizeErpCatalogUrl } from './erpCatalogFields.js';
+import { normalizeErpCatalogFields, normalizeErpCatalogMappings, normalizeErpCatalogCoverage, normalizeErpCatalogUrl, normalizeErpSupplierLinks } from './erpCatalogFields.js';
 import { canonicalPlatformSkc, canonicalPlatformSku, canonicalWarehouseSku, normalizePlatformSkc, normalizePlatformSku, normalizeWarehouseSku, normalizeWorkspaceId } from './identifiers.js';
 
 export function originalPurchaseTotal(value, checked) {
@@ -139,6 +139,10 @@ export function validateErpCatalogInboxEnvelope(value, { request = null, expecte
     const platformSku = normalizePlatformSku(source?.platformSku), platformSkc = normalizePlatformSkc(source?.platformSkc), warehouseSku = normalizeWarehouseSku(source?.warehouseSku);
     if (!scope.has(canonicalPlatformSkc(platformSkc))) throw new Error('ERP 资料包含目标 SKC 之外的身份。');
     const fields = normalizeErpCatalogFields(source);
+    if (input.platformScopePolicy === 'ledger_platform_pair' && source.archive1688Links?.length) {
+      const links = normalizeErpSupplierLinks(source.archive1688Links);
+      if (links.length) fields.archive1688Links = links.map(({type,url}) => ({type,url}));
+    }
     const sourceWarnings = unique(source?.sourceWarnings);
     const confirmed = trustedRequest?.confirmedSkus.find(item => canonicalPlatformSku(item.platformSku) === canonicalPlatformSku(platformSku));
     if (input.platformScopePolicy === 'ledger_platform_pair' && trustedRequest && (!confirmed || canonicalPlatformSkc(confirmed.platformSkc) !== canonicalPlatformSkc(platformSkc))) throw new Error('ERP 精确资料采集超出已确认的平台 SKU/SKC 范围。');

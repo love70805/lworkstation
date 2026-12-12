@@ -39,7 +39,7 @@
     let workspaceResetAt = 0;
     let workspaceStateRevision = 0;
     try { const marker = JSON.parse(window.localStorage.getItem(WORKSPACE_RESET_KEY) || 'null'); workspaceResetId = marker?.resetId || ''; workspaceResetAt = Date.parse(marker?.clearedAt || '') || 0; } catch { /* storage may be disabled */ }
-    const EXTENSION_VERSION = '8.0.63';
+    const EXTENSION_VERSION = '8.0.64';
     const resultPolicy = window.ShopeersErpResultPolicy;
     const requestContextPolicy = window.ShopeersErpRequestContext;
     if (!resultPolicy || !requestContextPolicy) {
@@ -1750,7 +1750,7 @@
             run.catalogPhase = true;
             run.readProgress = null;
             const bridge = window.ShopeersErpDeliveryBridge;
-            const query = run.task?.requestId ? { requestId: run.task.requestId + '-CATALOG' }
+            const query = run.task?.requestId ? { requestId: run.task.catalogOnly ? run.task.requestId : run.task.requestId + '-CATALOG' }
                 : { querySkcs: state.meta.querySkcs, queryCapturedAt: run.queryCapturedAt };
             const settled = await requestContextPolicy.settleRequestContext(bridge.catalogContext(query), 5000);
             const context = settled.context;
@@ -1758,6 +1758,10 @@
             if (run.controller.signal.aborted) return;
             run.expectedSkus = context.request.expectedSkus;
             run.catalogPhase = true;
+            if (run.task?.catalogOnly) {
+                run.requestId = context.request.requestId;
+                run.ledgerPeriod = context.request.ledgerPeriod;
+            }
             setLoading('正在后台获取商品档案', '自动匹配并写入商品资料；可暂停后继续');
             const catalog = await catalogCollector.collect(state.meta.querySkcs, run, state.catalogInitial);
             if (run.controller.signal.aborted) return;
@@ -1770,7 +1774,8 @@
             if (run.controller.signal.aborted) return;
             run.readProgress = null;
             setLoading('资料读取已结束，正在回传', '等待本机持久收件确认');
-            const response = await bridge.submitCatalog({ requestId: context.request.requestId, querySkcs: state.meta.querySkcs, platformScopePolicy: 'ledger_platform_pair', results: catalog.results, warehouseEvidence: catalog.warehouseEvidence, catalogCoverage: catalog.coverage, resultDeliveryId: makeResultDeliveryId(), createdAt: new Date().toISOString() });
+            const response = await bridge.submitCatalog({ requestId: context.request.requestId,
+                ...(run.task?.catalogOnly ? { collectionTask: { ...state.identity, runnerId:run.runnerId } } : {}), querySkcs: state.meta.querySkcs, platformScopePolicy: 'ledger_platform_pair', results: catalog.results, warehouseEvidence: catalog.warehouseEvidence, catalogCoverage: catalog.coverage, resultDeliveryId: makeResultDeliveryId(), createdAt: new Date().toISOString() });
             await refreshCatalogAction({ requestId: context.request.requestId });
             showToast(response?.status === 'success' ? '资料已送达本机收件服务' : response?.retained ? '资料已由扩展后台保留，等待持久收件确认' : '资料尚未确认送达，请重试补充资料');
             const coverageComplete = Object.values(catalog.coverage).every(group => group.state === 'complete' || group.state === 'partial' && group.reasons?.length > 0 && group.reasons.every(reason => reason === 'query_scope_subset'));
@@ -1885,7 +1890,7 @@
         clearReadCaches(); requestLimit = 8; throttleUntil = 0; requestRecoveryAt = 0; healthyRequests = 0;
         const bridge = window.ShopeersErpDeliveryBridge;
         let task = run.task;
-        if (task.status !== 'ready') task = (await taskOperation({ action: 'control', taskId: task.taskId, control: 'request_resume', filters: run.filters, mode: 'cost' })).task;
+        if (task.status !== 'ready') task = (await taskOperation({ action: 'control', taskId: task.taskId, control: 'request_resume', filters: run.filters, mode: task.catalogOnly ? 'catalog' : 'cost' })).task;
         run.runnerId = makeResultDeliveryId();
         task = (await taskOperation({ action: 'control', taskId: task.taskId, control: 'claim', runnerId: run.runnerId, resumeRequestId: task.resumeRequestId,
             catalogMode: task.catalogMode === 'after_costs' ? 'after_costs' : 'on_demand', ...(collectorRequestId ? { executionRole: 'desktop' } : {}) })).task;
@@ -2069,16 +2074,16 @@
                 task = (await taskOperation({ action: 'get', taskId: task.taskId })).task;
                 for (const batch of task.batches) {
                     if (run.cancelledByUser || run.pauseRequested) break;
-                    if (!['delivered','incomplete'].includes(batch.status) || batch.catalogStatus === 'completed') continue;
+                    if ((!task.catalogOnly && !['delivered','incomplete'].includes(batch.status)) || batch.catalogStatus === 'completed') continue;
                     const identity = { taskId: task.taskId, batchId: batch.batchId, attemptId: batch.attemptId };
                     task = (await taskOperation({ action: 'batch', ...identity, state: 'catalog_running', phase: 'catalog' })).task;
                     run.task = task; run.batchSkcs = batch.platformSkcs; run.batchId = batch.batchId;
                     let seed;
-                    if (task.catalogMode === 'after_costs' || task.runMode === 'catalog') {
+                    if (!task.catalogOnly && (task.catalogMode === 'after_costs' || task.runMode === 'catalog')) {
                         seed = (await taskOperation({ action: 'catalogSeed', ...identity })).seed;
                         if (!seed) throw new CostError('暂存资料尚未就绪', '成本收件缺少可复用资料，请继续原任务重试。');
                     }
-                    const state = { meta: { querySkcs: batch.platformSkcs }, catalogInitial: seed };
+                    const state = { identity, meta: { querySkcs: batch.platformSkcs }, catalogInitial: seed };
                     const response = await completeOptionalCatalog(state, run);
                     if (run.cancelledByUser) break;
                     task = (await taskOperation({ action: 'batch', ...identity, state: response?.status === 'success' && response.coverageComplete ? 'catalog_completed' : 'catalog_failed', error: response?.message || '资料尚未确认送达，可继续补充。' })).task;
@@ -2136,7 +2141,7 @@
 
         try {
             if (window.ShopeersErpDeliveryBridge.collectionTask) {
-                const context = previewContext || await readPreviewContext(extractQuerySkcs(filters), run.queryCapturedAt);
+                const context = previewContext || (restoredTask?.catalogOnly ? {} : await readPreviewContext(extractQuerySkcs(filters), run.queryCapturedAt));
                 if (context.requestId || restoredTask) {
                     const response = restoredTask ? { ok: true, task: restoredTask } : await taskOperation({ action: 'create', requestId: context.requestId, filters, queryCapturedAt: run.queryCapturedAt, executionProtocol: 2, costFlow: 'task', catalogMode: 'on_demand' });
                     if (response.task) {

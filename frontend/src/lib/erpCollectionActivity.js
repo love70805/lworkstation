@@ -23,7 +23,7 @@ export function publishErpCollectionActivity({ workspaceId, tasks, error = '' })
     status: task.status, phase: task.phase, recoveryRequired: task.recoveryRequired,
     executionProtocol: task.executionProtocol, executionTarget: task.executionTarget, desktopStatus: task.desktopStatus,
     pauseReason: task.pauseReason?.code ? { code: task.pauseReason.code } : undefined,
-    catalogMode: task.catalogMode, runMode: task.runMode, runnerId: task.runnerId,
+    catalogOnly: task.catalogOnly, catalogMode: task.catalogMode, runMode: task.runMode, runnerId: task.runnerId,
     batches: (task.batches ?? []).map(batch => ({
       status: batch.status, catalogStatus: batch.catalogStatus, deliveryId: batch.deliveryId,
       adoptionReportedAt: batch.adoptionReportedAt,

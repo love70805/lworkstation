@@ -26,7 +26,7 @@ export function readTrendCheckpoint(entry, scope) {
 }
 export function readTrendOrigin(state) {
   const origin = state?.trendOrigin;
-  return origin?.entry && typeof origin.href === 'string' && /^\/workspace(?:\?|$)/.test(origin.href) ? origin : null;
+  return origin?.entry && typeof origin.href === 'string' && /^\/(?:workspace|trends)(?:\?|$)/.test(origin.href) ? origin : null;
 }
 export function trendReturnLocation(origin) {
   return { replace:true, state:{ trendEntry:origin.entry } };

@@ -54,6 +54,49 @@ function harness(options={}){
     claimBeforeReconnect(){claimOnReconnect=true;},failReconnect(error){nextReconnectError=error;},get task(){return task;},
     get created(){return created;},get closed(){return closed;},get reloads(){return reloads;}};
 }
+test('launches an independently registered product archive without a cost ledger',async()=>{
+  const h=harness();
+  Object.assign(h.input,{mode:'catalog',ledgerId:null,requestKind:'catalog'});
+  await assert.rejects(h.collector.start(h.input),/请求已失效/);
+  h.input.sourceProductIds=['PRODUCT'];
+  await assert.rejects(h.collector.start({...h.input,mode:'cost'}),/工作区/);
+  const {status,taskId}=await h.collector.start(h.input);
+  assert.equal(status,'waiting_ack');
+  assert.equal(taskId,h.task.taskId);
+  assert.equal(h.created,1);
+  const create=h.calls.find(call=>call.route==='/erp/v1/collection-tasks'&&call.method==='POST');
+  assert.equal(create.body.catalogOnly,true);
+  assert.equal(create.body.costFlow,undefined);
+  assert.equal(h.calls.find(call=>call.body?.action==='request_resume').body.mode,'catalog');
+});
+test('allows immediate filtered retry after a partial archive receipt before the hidden view polls',async()=>{
+  const h=harness();
+  Object.assign(h.input,{mode:'catalog',ledgerId:null,requestKind:'catalog',sourceProductIds:['P1','P2']});
+  await h.collector.start({...h.input});
+  h.update({catalogOnly:true,runMode:'catalog',status:'partial',
+    batches:[{catalogStatus:'completed'},{catalogStatus:'failed',catalogUnmatchedSkcs:['SKC-A']}]});
+  h.register('RETRY-ONE',{retainPreviousTask:true});
+  const result=await h.collector.start({...h.input,sourceProductIds:['P1']});
+  assert.equal(result.requestId,'RETRY-ONE');
+  assert.equal(h.closed,1); assert.equal(h.created,2);
+  assert.equal(h.calls.some(call=>call.body?.action==='stop'),false);
+  h.collector.dispose();
+});
+
+test('a targeted retry never supersedes an owned, incomplete, recovering, unrelated or cost task',async()=>{
+  for(const patch of [{runnerId:'ACTIVE'},{recoveryRequired:true},{batches:[{catalogStatus:'running'}]},
+      {batches:[]},{workspaceId:'OTHER'},{catalogOnly:false},{runMode:'cost'}]){
+    const h=harness();
+    Object.assign(h.input,{mode:'catalog',ledgerId:null,requestKind:'catalog',sourceProductIds:['P1']});
+    await h.collector.start({...h.input});
+    h.update({status:'partial',runMode:'catalog',catalogOnly:true,batches:[{catalogStatus:'failed'}],...patch});
+    h.register('RETRY',{retainPreviousTask:true});
+    await assert.rejects(h.collector.start({...h.input}),/采集正在执行/);
+    assert.equal(h.closed,0); assert.equal(h.created,1);
+    h.collector.dispose();
+  }
+});
+
 test('starts one immutable desktop task with no foreground form or clipboard operation',async()=>{
   const h=harness();await Promise.all([h.collector.start(h.input),h.collector.start(h.input)]);
   assert.equal(h.created,1);

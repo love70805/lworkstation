@@ -22,7 +22,7 @@ const events = {
   operation_error: '操作显示错误提示',
 };
 const pages = {
-  '/workspace': '经营概览', '/ledger': '月度账本', '/profit': '利润核算', '/products': '商品资料',
+  '/workspace': '经营概览', '/trends': '趋势分析', '/ledger': '月度账本', '/profit': '利润核算', '/products': '商品资料',
   '/products/edit': '编辑商品', '/import-preview': '导入台账', '/capture': '待处理商品',
   '/diagnostics': '系统与备份', '/data-security': '系统与备份', '/erp-assistant': 'ERP 助手',
 };

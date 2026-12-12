@@ -6,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { holdsErpCostRequest } from '../integrations/contracts/erp-cost-attempt.mjs';
-import { handleCollectionTaskRequest, recoverCollectionTasks, validateCollectionDelivery, recordCollectionDelivery, collectionCatalogSeed, collectionCostsSettled, normalizeWorkbookLimit } from './erp-collection-tasks.mjs';
+import { handleCollectionTaskRequest, recoverCollectionTasks, validateCollectionDelivery, directCatalogDelivery, recordDirectCatalogDelivery, recordCollectionDelivery, collectionCatalogSeed, collectionCostsSettled, normalizeWorkbookLimit } from './erp-collection-tasks.mjs';
 import {createInboxStorage, cloneInboxMetadata} from './erp-inbox-storage.mjs';
 import {DESKTOP_INBOX_BACKUP_FORMAT,INBOX_RUNTIME_KINDS,INBOX_CLEAR_MAINTENANCE_ACTION,validateDesktopInboxBackup} from '../integrations/contracts/desktop-inbox-backup.mjs';
 import { normalizeErpHistoryMappings } from '../integrations/contracts/erp-history-mappings.mjs';
@@ -1262,6 +1262,7 @@ const server = http.createServer(async (req, res) => {
       }
       const request = records.find(item => item.kind === 'request' && item.requestKind === 'catalog' && item.status === 'registered' && !requestExpired(item) && item.requestId === payload?.requestId && item.workspaceId === payload?.workspaceId);
       if (!request) return json(res, 409, { error: 'ERP_REQUEST_NOT_FOUND', message: '没有匹配且有效的已登记资料请求。' });
+      const directBatch = directCatalogDelivery(records, request, payload);
       const sourceTask = records.findLast(item => item.kind === 'collection-task' && item.requestId === request.sourceRequestId && item.workspaceId === request.workspaceId);
       if (sourceTask?.catalogMode === 'after_costs' && !collectionCostsSettled(sourceTask)) return json(res, 409, { error: 'ERP_TASK_COST_FIRST', message: '全部成本采集和本机核算完成后才能统一整理资料。' });
       const rawEvidence = normalizeErpCatalogPurchaseEvidence(stripExtensionDecisions(payload?.warehouseEvidence ?? []));
@@ -1269,6 +1270,7 @@ const server = http.createServer(async (req, res) => {
       if (rawEvidence.some(entry => !warehouseScope.has(entry.canonicalWarehouseSku))) return json(res, 400, { error: 'INVALID_ERP_EVIDENCE', message: '资料采购证据超出已确认仓库映射。' });
       const now = new Date().toISOString();
       const envelope = buildErpCatalogInboxEnvelope({ deliveryId: 'ERP-CATALOG-DELIVERY-' + crypto.randomUUID(), sentAt: now, catalog: { batchId: 'ERP-CATALOG-BATCH-' + crypto.randomUUID(), workspaceId: request.workspaceId, requestId: request.requestId, ledgerId: request.ledgerId, ledgerPeriod: request.ledgerPeriod, generatedAt: now, platformScopePolicy: payload?.platformScopePolicy, query: { unit: 'platform_skc', platformSkcs: payload?.querySkcs }, rows: stripExtensionDecisions(payload?.rows ?? []), warehouseEvidence: sanitizeWarehouseEvidence(stripExtensionDecisions(payload?.warehouseEvidence ?? []), (payload?.rows ?? []).map(row => row?.warehouseSku).filter(Boolean)), coverage: payload?.catalogCoverage } }, { request: request.catalogRequest });
+      if (directBatch) recordDirectCatalogDelivery(directBatch, request, envelope);
       records.push({ kind: 'catalog-batch', resultDeliveryId, resultInputHash: inputHash, deliveryId: envelope.deliveryId, batchId: envelope.catalog.batchId, workspaceId: request.workspaceId, requestId: request.requestId, receivedAt: now, status: 'pending', envelope });
       await writeSpool(records);
       return json(res, 202, { accepted: true, idempotent: false, deliveryId: envelope.deliveryId, batchId: envelope.catalog.batchId, envelope });

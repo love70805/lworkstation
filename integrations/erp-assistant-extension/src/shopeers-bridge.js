@@ -76,6 +76,7 @@
 
   async function submitCatalog(input = {}) {
     return sendMessage({ type: 'shopeers.erp.submitCatalogResult', payload: {
+      ...(input.collectionTask ? { collectionTask: input.collectionTask } : {}),
       requestId: String(input.requestId || '').trim(),
       querySkcs: Array.isArray(input.querySkcs) ? input.querySkcs : [],
       results: Array.isArray(input.results) ? input.results : [],

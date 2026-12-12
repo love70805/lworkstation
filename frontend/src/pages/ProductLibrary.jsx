@@ -753,6 +753,8 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
           {pendingCount > 0 || view === "pending" ? <button role="tab" aria-selected={view === "pending"} className={view === "pending" ? "active" : ""} onClick={() => changeView("pending")}><Inbox size={17} /><span>历史采集</span><small>{captureRead.status === "ready" ? pendingCount : "—"}</small></button> : null}
         </div>
         <ProductCollectionTools key={workspaceId} workspaceId={workspaceId} requestedTask={params.get('collection') === '1' ? params.get('task') ?? '' : ''}
+          prestorageGroups={view === 'reference' && referenceRead.status === 'ready' && catalogState.status === 'ready' ? groupedReferences : undefined}
+          filterPending={query !== deferredQuery || supplierNumber !== deferredSupplierNumber}
           focusCollection={params.get('collection') === '1'} onSelectTask={id => setSearchParams(previous => {
             const next = new URLSearchParams(previous);
             next.set('collection', '1'); next.set('task', id);

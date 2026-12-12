@@ -8,6 +8,7 @@ import {
   Archive,
   Bell,
   CalendarDays,
+  ChartNoAxesCombined,
   Check,
   ChevronRight,
   Download,
@@ -47,6 +48,7 @@ const SIDEBAR_COMPACT_QUERY = "(max-width: 1200px)";
 
 const baseNavigation = [
   { id: "workspace", label: "工作区首页", path: "/workspace", icon: LayoutGrid, match: ["/workspace"] },
+  { id: "trends", label: "趋势分析", path: "/trends", icon: ChartNoAxesCombined, match: ["/trends"] },
   { id: "ledger", label: "月度账本", path: "/ledger", icon: CalendarDays, match: ["/ledger", "/import-preview"] },
   { id: "products", label: "商品资料", path: "/products", icon: Archive, match: ["/products", "/capture"] },
   { id: "profit", label: "利润核算", path: "/profit", icon: CircleDollarSign, match: ["/profit", "/cost-matching", "/erp-assistant"] },
@@ -412,9 +414,10 @@ export default function AppShell({ children, pageClass = "", overviewPeriod }) {
         <nav className="side-navigation" aria-label="主导航">
           {navigation.filter(item => item.id !== "diagnostics").map((item) => {
             const Icon = item.icon;
+            const returnToTrend = trendOrigin && item.id === (trendOrigin.href.startsWith('/trends') ? 'trends' : 'workspace');
             return (
-              <Link className={`nav-item ${isActive(pathname, item) ? "active" : ""}`} to={item.id === 'workspace' && trendOrigin ? trendOrigin.href : item.path}
-                state={item.id === 'workspace' && trendOrigin ? trendReturnLocation(trendOrigin).state : undefined}
+              <Link className={`nav-item ${isActive(pathname, item) ? "active" : ""}`} to={returnToTrend ? trendOrigin.href : item.path}
+                state={returnToTrend ? trendReturnLocation(trendOrigin).state : undefined}
                 key={item.path} title={item.label} aria-current={isActive(pathname, item) ? "page" : undefined}>
                 <Icon size={18} />
                 <span>{item.label}</span>

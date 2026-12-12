@@ -1,15 +1,16 @@
-import { CheckCircle2, CircleAlert, Download } from "lucide-react";
+import { CheckCircle2, CircleAlert, Download, History, ReceiptText, ShoppingCart, Truck } from "lucide-react";
 import { useCostEditingGuard } from '../hooks/useCostEditingGuard';
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Button, Modal, Panel, useToast } from "../components/UI";
-import { readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplement, createCurrentProfitReport, readProfitReportDownload, setReportHistoryDeleted } from "../data/repositories/profitReportRepository";
+import { readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplement, createCurrentProfitReport } from "../data/repositories/profitReportRepository";
 import { inspectSupplementSource, suggestSupplementMapping, supplementFields, supplementHeaders, supplementMarkers, suggestSupplementStore, suggestDeductionStore, supplementRowIdentity, supplementRowLabel, normalizeSupplementCandidate, legacyUnassignedDispatchRows } from "../domain/monthlySupplements";
 import { readSupplementWorkbook } from "../lib/monthlySupplementImport";
 import { dispatchSourcePeriods } from '../domain/dispatchPeriods';
 import { downloadReportFile } from "../lib/profitReportWorkbook";
 import { Exact, displayMoney, exactSum } from "../domain/profitReports";
-import { displayMoneyToCents } from "../domain/profitAmounts";
+import ReportHistoryDialog from "./ReportHistoryDialog";
+import { displayMoneyToCents, groupAmountText } from "../domain/profitAmounts";
 import { reportReadiness } from "../domain/ledgerWorkflow";
 import { includesSearch } from '../lib/textSearch';
 import SupplementSupplierPicker, { ALL_SUPPLEMENT_MARKERS } from '../components/SupplementSupplierPicker';
@@ -316,17 +317,23 @@ export function AdoptedDispatchNotice({ rows = [], locked = false }) {
   return inherited.length ? <Panel className="report-source-notice"><p role="status">当前采用包含 {inherited.length} 条由上一登记人顺延归属的 XLSX 记录，共 {exactSum(inherited,'quantityExact')} 件，源表没有明确登记人归属。历史采用值保持不变。</p><p>请核对源表后重新导入；替换已有来源即可应用新的归属规则。</p><details><summary>查看原采用中的未明确归属行</summary>{inherited.slice(0,100).map(row=><p key={supplementRowIdentity(row)}>{row.sourceName} / {row.sourceSheet} · {supplementRowLabel(row)} · {row.quantityExact} 件</p>)}</details></Panel> : null;
 }
 
-function ReportHistoryRow({report, deleted, busy, canManage, onDownload, onChange}) {
-  const value = report.totalsExact?.profitExact ?? report.displayTotals?.profit;
-  return <li className="report-history-row">
-    <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('zh-CN',{hour12:false})}</time>
-    <span>{report.kind==='financial'?'利润表':'未扣款报告'} · 第 {report.revision} 版</span>
-    <span className="report-history-profit" title={value == null ? undefined : '归档利润 ¥'+value}>{value == null ? '待核' : '¥'+displayMoneyToCents(value)}</span>
-    <span className="report-history-actions">
-      {!deleted && <Button disabled={busy} onClick={()=>onDownload(report.id)}>下载原件</Button>}
-      {canManage && <Button disabled={busy} aria-label={(deleted?'恢复':'删除')+(report.kind==='financial'?'利润表':'未扣款报告')+'第 '+report.revision+' 版导出记录'} onClick={()=>onChange(report, !deleted)}>{deleted?'恢复':'删除'}</Button>}
-    </span>
-  </li>;
+function SourceActions({ data, busy, onEdit, missingStores }) {
+  const { dispatch, procurement, deduction, ledger } = data;
+  const money = amount => '¥' + groupAmountText(displayMoneyToCents(amount));
+  const dispatchHint = dispatch
+    ? '已登记 ' + dispatch.adoptedQuantityExact + ' 件 · ' + money(new Exact(dispatch.adoptedQuantityExact).times(ledger.warehouseRate ?? '0.7'))
+    : '代发可选填，未录入时利润不含代发。';
+  const procurementHint = procurement?.count
+    ? '已导入 ' + procurement.stores.length + ' 家店 · ' + procurement.quantity + ' 件 · 货款 ' + money(procurement.revenue)
+    : '按店铺导入代采记账表';
+  const deductionHint = deduction
+    ? '已登记 ' + money(deduction.signedAmountExact) + (missingStores.length ? ' · 部分店铺待取得' : '')
+    : '扣款未齐时可导出未扣款报告。';
+  return <div className="report-source-actions" role="group" aria-label="本月补充来源">
+    <Button icon={Truck} variant="ghost" disabled={busy} aria-haspopup="dialog" title={dispatchHint} onClick={() => onEdit('dispatch')}>{dispatch ? '更新代发' : '登记代发'}</Button>
+    <Button icon={ShoppingCart} variant="ghost" disabled={busy} aria-haspopup="dialog" title={procurementHint} onClick={() => onEdit('procurement')}>{procurement?.count ? '管理代采记录' : '导入代采记账表'}</Button>
+    <Button icon={ReceiptText} variant="ghost" disabled={busy} aria-haspopup="dialog" title={deductionHint} onClick={() => onEdit('deduction')}>{deduction ? '更新扣款' : '登记扣款'}</Button>
+  </div>;
 }
 
 export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits, onProcurementImported }) {
@@ -336,15 +343,11 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
   const exportingRef=useRef(false);
   const [exportStage,setExportStage]=useState('');
   const [historyOpen,setHistoryOpen]=useState(false);
-  const [changingHistory,setChangingHistory]=useState(false);
-  const state=useLiveQuery(async()=>{try{return {ledgerId,workspaceId,reportsLoaded:historyOpen,data:await readMonthlyReportState(ledgerId,{includeReports:historyOpen})};}catch(error){recordSupport('report_read',{},error);return {ledgerId,workspaceId,error:error.message};}},[ledgerId,workspaceId,retry,historyOpen]);
+  const state=useLiveQuery(async()=>{try{return {ledgerId,workspaceId,data:await readMonthlyReportState(ledgerId,{includeReports:false})};}catch(error){recordSupport('report_read',{},error);return {ledgerId,workspaceId,error:error.message};}},[ledgerId,workspaceId,retry]);
   useEffect(()=>{onState?.(state);},[state,onState]);
   if(!state||state.ledgerId!==ledgerId||state.workspaceId!==workspaceId)return <Panel>正在读取本月报告...</Panel>;
   if(state.error)return <Panel><p role="alert">{state.error}</p><Button onClick={()=>setRetry(value=>value+1)}>重新读取报告</Button></Panel>;
   const data=state.data;
-  const deletedIds = new Set(data.deletedReportIds);
-  const currentReports = (data.reports ?? []).filter(report=>!deletedIds.has(report.id));
-  const deletedReports = (data.reports ?? []).filter(report=>deletedIds.has(report.id));
   const missing=missingCostCount===undefined?data.ledger.costSummary?.missingCount:missingCostCount;
   const readiness=reportReadiness({...data,ledger:{...data.ledger,operationWorkflow:2},missingCount:missing});
   const nextKind=readiness.financialReady?'financial':'pre_deduction';
@@ -369,30 +372,6 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
       setError(archived?'报告已留档，可在“导出记录”中重新下载。'+error.message:error.message);
     }finally{exportingRef.current=false;setBusy(false);setExportStage('');}
   }
-  async function downloadArchived(reportId){
-    if(exportingRef.current)return;
-    exportingRef.current=true;
-    setBusy(true);setError('');
-    try{
-      const {report}=await readProfitReportDownload(reportId);
-      await downloadReportFile(report,{useStoredFile:true});
-    }catch(error){recordSupport('report_download',{},error);setError(error.message);}finally{exportingRef.current=false;setBusy(false);}
-  }
-  async function changeHistory(report, deleted) {
-    if(exportingRef.current)return;
-    exportingRef.current=true;
-    setChangingHistory(true);setError('');
-    try {
-      await setReportHistoryDeleted({workspaceId,ledgerId,mode:data.ledger.accountingMode,reportId:report.id,deleted});
-      notify(deleted?'记录已移至「已删除」，可在本月导出记录中恢复。':'导出记录已恢复。');
-    } catch(failure) {
-      setError(failure.message);
-    } finally {
-      exportingRef.current=false;setChangingHistory(false);
-    }
-  }
-  const historyRow = (report,deleted) => <ReportHistoryRow key={report.id} report={report} deleted={deleted} busy={busy||changingHistory}
-    canManage={data.canManageHistory} onDownload={downloadArchived} onChange={changeHistory}/>;
   return <Panel className="monthly-report-manager" id="monthly-reports" tabIndex={-1}>
     {!compact ? <div className="report-heading"><h2>本月报告 · {data.ledger.period}</h2></div> : null}
     <div className="report-primary-actions">
@@ -400,26 +379,18 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
         {financialReady
           ? <CheckCircle2 size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
         {costStatus}
-      </p>{missing>0&&onOpenCosts?<Button onClick={onOpenCosts}>{costGuard.lastConfirmedFinished?'查看缺成本项':costGuard.blocked?'查看临时结果':'补齐成本'}</Button>:null}<Button icon={Download} variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button></div>
-
-    {exportStage ? <div className="erp-collection-meter" role="status"><span>{exportStage}</span><progress aria-label="报告导出进度" /></div> : null}
-    <details open={historyOpen} onToggle={event=>{if(event.target===event.currentTarget)setHistoryOpen(event.currentTarget.open);}}><summary>导出记录{historyOpen && state.reportsLoaded ? `（${currentReports.length}）` : ''}</summary>
-      {historyOpen && currentReports.length > 0 && <ul className="report-history-list">{currentReports.map(report=>historyRow(report,false))}</ul>}
-      {historyOpen && deletedReports.length > 0 && <details className="report-history-deleted"><summary>已删除（{deletedReports.length}）</summary>
-        <ul className="report-history-list">{deletedReports.map(report=>historyRow(report,true))}</ul></details>}
-    </details>
-    <details open={compact ? undefined : true}><summary>代发、代采与扣款</summary>
-    <p>代发可选填，未录入时导出的利润不含代发。扣款未齐时可导出未扣款报告。</p>
-    <AdoptedDispatchNotice rows={data.adoptedRows} />
-    <div className="report-sources-summary">
-      <div><strong>代发</strong><p>{data.dispatch?'已登记 '+data.dispatch.adoptedQuantityExact+' 件 · ¥'+displayMoney(new Exact(data.dispatch.adoptedQuantityExact).times(data.ledger.warehouseRate??'0.7')):'未录入'}</p><Button disabled={busy} onClick={()=>onEdit('dispatch')}>{data.dispatch?'更新代发':'登记代发'}</Button></div>
-      <div><strong>店铺代采</strong><p>{data.procurement?.count
-        ? '已导入 '+data.procurement.stores.length+' 家店 · '+data.procurement.quantity+' 件 · 货款 ¥'+displayMoney(data.procurement.revenue)
-        : '未导入'}</p><Button disabled={busy} onClick={()=>onEdit('procurement')}>{data.procurement?.count?'管理代采记录':'导入代采记账表'}</Button></div>
-      <div><strong>独立扣款</strong><p>{data.deduction?'已登记 ¥'+displayMoneyToCents(data.deduction.signedAmountExact):'未录入'}{readiness.missingStores.length?' · 部分店铺待取得':''}</p><Button disabled={busy} onClick={()=>onEdit('deduction')}>{data.deduction?'更新扣款':'登记扣款'}</Button></div>
+      </p>
+      {missing>0&&onOpenCosts?<Button onClick={onOpenCosts}>{costGuard.lastConfirmedFinished?'查看缺成本项':costGuard.blocked?'查看临时结果':'补齐成本'}</Button>:null}
+      <SourceActions data={data} busy={busy} onEdit={onEdit} missingStores={readiness.missingStores} />
+      <div className="report-export-actions">
+        <Button icon={History} aria-haspopup="dialog" disabled={busy} onClick={() => setHistoryOpen(true)}>导出记录</Button>
+        <Button icon={Download} variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button>
+      </div>
     </div>
 
-    </details>
+    {exportStage ? <div className="erp-collection-meter" role="status"><span>{exportStage}</span><progress aria-label="报告导出进度" /></div> : null}
+    <AdoptedDispatchNotice rows={data.adoptedRows} />
+    {historyOpen && <ReportHistoryDialog key={JSON.stringify([workspaceId, ledgerId])} ledgerId={ledgerId} workspaceId={workspaceId} period={data.ledger.period} onClose={() => setHistoryOpen(false)} />}
     {editor==='procurement' ? <StoreProcurementEditor key={ledgerId} state={data} defaultStore={selectedStore} profits={procurementProfits} onImported={onProcurementImported} onClose={()=>onEdit(null)} />
       : editor ? <SupplementEditor key={ledgerId+'/'+editor} state={data} kind={editor} onClose={()=>onEdit(null)} /> : null}
     {error?<p role="alert">{error}</p>:null}

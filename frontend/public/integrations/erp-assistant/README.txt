@@ -1,4 +1,5 @@
-当前 ERP Assistant：8.0.63
+当前 ERP Assistant：8.0.64
+预存区支持独立补取 ERP 商品档案，按平台 SKC 和 SKU 核对，不改核算成本。
 批量取数与逐单读取均保留采购总价的原始精度。
 
 唯一源码位于 integrations/erp-assistant-extension/。

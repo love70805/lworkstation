@@ -5,7 +5,7 @@ const keyFor = (workspaceId, taskId) => `erp-catalog:publication:${workspaceId}:
 // Persist only the small barrier, not another copy of the cost evidence. An
 // absent record stays closed across restarts and connection failures.
 export async function syncErpCatalogPublications({ workspaceId, tasks }) {
-  const scoped = tasks.filter(task => task.workspaceId === workspaceId && ['after_costs', 'on_demand'].includes(task.catalogMode));
+  const scoped = tasks.filter(task => !task.catalogOnly && task.workspaceId === workspaceId && ['after_costs', 'on_demand'].includes(task.catalogMode));
   if (!scoped.length) return;
   await db.transaction('rw', db.settings, async () => {
     for (const task of scoped) {
