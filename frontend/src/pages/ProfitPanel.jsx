@@ -26,8 +26,8 @@ import { canonicalPlatformSkc, canonicalPlatformSku } from "../domain/identifier
 import { useLatestSalesImport } from "../hooks/useLatestSalesImport";
 import { useErpCollectionTasks } from "../hooks/useErpCollectionTasks";
 import { currentLedgerCollectionTask, erpCollectionPresentation, isCostCollectionInProgress } from "../domain/erpCollectionStatus";
-import { formatProfitAmount, summarizeProfitRows } from "../lib/profitPrecision";
-import { countProfitIdentities, groupProfitRowsBySkc } from "../lib/profit";
+import { summarizeProfitRows } from "../lib/profitPrecision";
+import { countProfitIdentities, indexProfitRowsBySkc } from "../lib/profit";
 import { storeIdentity, storeSkuKey } from "../domain/manualCostOverride";
 import { buildProfitHref, buildProfitQuery, filterProfitRowsByScope, searchProfitRows, readProfitFilter, readProfitView, saveProfitFilter } from "../lib/profitFilter";
 import ManualCostDialog from "./ManualCostDialog";
@@ -39,7 +39,7 @@ const amountHint = (row, key) => {
   const ratio = row[key + 'Fraction'];
   return ratio && String(value).length > 30 ? ratio.join(' ÷ ') : value;
 };
-const currency = (value) => `¥${displayMoney(value)}`;
+const currency = (value) => `¥${groupedAmount(value, 2)}`;
 const sameProfitLedger = (a, b) => Boolean(a?.id && b && a.id === b.id && a.workspaceId === b.workspaceId
   && a.period === b.period && a.accountingMode === b.accountingMode);
 const filterIdentity = value => JSON.stringify([value.query, value.storeFilter, value.supplierSelection ?? null, value.supplierStoreSelection ?? null, value.missingOnly, value.supplierScopeError ?? '']);
@@ -198,14 +198,15 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
     return () => cancelAnimationFrame(frame);
   }, [focus, detailsOpen, readyForDetails, calculation.loading, calculation.error, filtered, onCostDetails, requestedLedgerId, location.key, snapshot?.ledger]);
   const groupCache = useMemo(() => new WeakMap(), [calculated]);
-  const groupedFiltered = useMemo(() => groupProfitRowsBySkc(filtered, groupCache), [filtered, groupCache]);
+  const groupedFiltered = useMemo(() => detailsOpen ? indexProfitRowsBySkc(filtered) : [], [detailsOpen, filtered]);
   const { skcCount, storeSkuCount } = useMemo(() => countProfitIdentities(filtered), [filtered]);
-  const filteredSummary = useMemo(() => summarizeProfitRows(filtered, costBySku), [costBySku, filtered]);
+  const ledgerSummary = useMemo(() => summarizeProfitRows(calculated, costBySku), [calculated, costBySku]);
+  const filteredSummary = useMemo(() => filtered === calculated ? ledgerSummary : summarizeProfitRows(filtered, costBySku),
+    [calculated, filtered, ledgerSummary, costBySku]);
   const procurementSubtotal = useMemo(() => {
     const rows = filtered.filter(isProcurement);
     return rows.length ? summarizeProfitRows(rows, costBySku) : null;
   }, [filtered, costBySku]);
-  const ledgerSummary = useMemo(() => summarizeProfitRows(calculated, costBySku), [calculated, costBySku]);
   const procurementProfits = useMemo(() => procurementProfitsByStore(calculated), [calculated]);
   useEffect(() => {
     const pending = calculation.loading || calculation.error;
@@ -262,7 +263,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 94,
       meta: { headerStyle: { width: "94px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ row, getValue }) => getValue() != null ? <span title={amountHint(row.original, "purchaseCost")} className="mono table-number">{formatProfitAmount(getValue())}</span> : <span className="pending-text">待成本</span>,
+      cell: ({ row, getValue }) => getValue() != null ? <span title={amountHint(row.original, "purchaseCost")} className="mono table-number">{currency(getValue())}</span> : <span className="pending-text">待成本</span>,
     },
     {
       id: "warehouseCost", accessorFn: row => row.warehouseCostExact ?? row.warehouseCost,
@@ -278,14 +279,14 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 95,
       meta: { headerStyle: { width: "95px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ row, getValue }) => getValue() == null ? <span className="pending-text" aria-label="待补成本后计算利润">—</span> : <strong title={amountHint(row.original, "profit")} className={`mono table-number ${Number(getValue()) < 0 ? "profit-negative" : "profit-positive"}`}>{formatProfitAmount(getValue())}</strong>,
+      cell: ({ row, getValue }) => getValue() == null ? <span className="pending-text" aria-label="待补成本后计算利润">—</span> : <strong title={amountHint(row.original, "profit")} className={`mono table-number ${Number(getValue()) < 0 ? "profit-negative" : "profit-positive"}`}>{currency(getValue())}</strong>,
     },
     {
       id: "costStatus",
       header: "成本状态",
       enableSorting: false,
       size: 142,
-      meta: { headerStyle: { width: "142px", position: "sticky", right: 0, zIndex: 2, background: "var(--surface)" }, cellStyle: { position: "sticky", right: 0, zIndex: 1, background: "var(--surface)" } },
+      meta: { headerStyle: { width: "142px", position: "sticky", right: 0, zIndex: 2, background: "var(--surface-soft)" }, cellStyle: { position: "sticky", right: 0, zIndex: 1, background: "var(--row-fill, var(--surface))" } },
       cell: ({ row }) => {
         const item = row.original;
         const cost = costBySku.get(canonicalPlatformSku(item.platformSku));
@@ -381,7 +382,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       {scopeFilters}
       <details open={detailsOpen} onToggle={event => { const open = event.currentTarget.open; if (open !== detailsOpen) { setDetailsOpen(open); saveProfitViewState(detailsStateKey, { detailsOpen: open }); } }}><summary>查看利润明细与成本更正（{storeSkuCount} 条店铺 SKU）</summary>{detailsOpen ? <section aria-label="月度利润明细" className="panel profit-table-panel" aria-busy={query !== deferredQuery}>
         {focus && !filtered.length && !calculation.loading ? <p className="editor-inline-note">该商品在所选店铺本月没有销售核算行。已采用的代发节省可在趋势明细中查看。</p> : null}
-        <ProfitGroups key={viewStateKey} stateKey={viewStateKey} groups={groupedFiltered} columns={columns}
+        <ProfitGroups key={viewStateKey} stateKey={viewStateKey} groups={groupedFiltered} groupCache={groupCache} columns={columns}
           skcCount={skcCount} storeSkuCount={storeSkuCount}
           initiallyExpanded={Boolean(focus) || missingOnly} expandRequest={focus && !calculation.loading ? viewStateKey : !calculation.loading && pendingReveal.current === filterIdentity(filterState) ? revealSequence : 0} />
       </section> : null}

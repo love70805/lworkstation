@@ -18,7 +18,12 @@ export const displayMoney = value => amountText(value, 2);
 export const displayMoneyToCents = value => new Exact(value).toDecimalPlaces(2, Exact.ROUND_HALF_UP).toFixed(2);
 
 export function groupedAmount(value, minimumPlaces = 0) {
-  const [integer, tail] = amountText(value, minimumPlaces).split('.');
+  return groupAmountText(amountText(value, minimumPlaces));
+}
+
+// Values already rounded for display must keep their sign and trailing zeros.
+export function groupAmountText(text) {
+  const [integer, tail] = text.split('.');
   const whole = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return tail ? whole + '.' + tail : whole;
 }

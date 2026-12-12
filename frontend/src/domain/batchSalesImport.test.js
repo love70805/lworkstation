@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { compactSalesImportPlan, effectiveImportOptions, getSalesImportReplacementRows, planSalesImports, prepareSalesImportItems } from "./batchSalesImport";
-import { createLedgerGroupKey, createLedgerSkuKey } from "./ledgerImport";
+import { createLedgerGroupKey, createLedgerSkuKey, summarizeLedgerRows } from "./ledgerImport";
+import { PROCUREMENT } from "./procurementIdentity";
 import { createSalesSourceCoverage } from "./selectionSalesLabels";
 const sale = (skc, store="甲店") => { const row={store,platformSkc:skc,platformSku:`SKU-${skc}`,quantity:1,amount:1}; return {...row,groupKey:createLedgerGroupKey(row),skuKey:createLedgerSkuKey(row)}; };
 const file = (patch={}) => ({itemId:"I",fileName:"synthetic.csv",fileHash:"H",storeName:"甲店",mapping:{platformSku:"SKU",platformSkc:"SKC"},rows:[sale("NEW")],summary:{errorCount:0,sourceRowCount:1},sourceCoverage:createSalesSourceCoverage({period:"2026-08",storeName:"甲店"}),...patch});
@@ -42,6 +43,74 @@ it("does not skip an explicit whole-month replacement when unrelated appended gr
  const plan=await planSalesImports({existingRows:[...persisted,sale("ADDED")],batches:[batch],items:[incoming],ledgerId:"L"});
  expect(plan.items[0]).toMatchObject({status:"ready",removedGroupCount:1});
  expect(plan.finalSummary.quantity).toBe(1);
+});
+
+it("validates every row against the normalized, case-sensitive supplier selection", () => {
+  const period = "2026-08", supplierNumbers = ["A", "B"];
+  const incoming = file({
+    sourceCoverage: createSalesSourceCoverage({ period, storeName: "甲店", supplierNumbers }),
+    filterOptions: { supplierNumbers },
+    rows: [{ ...sale("NEW"), supplierNumber: " Ｂ " }, { ...sale("OLD"), supplierNumber: "A" }],
+  });
+  expect(prepareSalesImportItems([incoming], { period })[0].rows).toHaveLength(2);
+  incoming.rows[1].supplierNumber = "a";
+  expect(() => prepareSalesImportItems([incoming], { period, ownedRows: true })).toThrow("未选择货号");
+});
+
+it("keeps group, file, batch and retained ledger totals distinct with repeated orders", async () => {
+  const first = file({ rows: [
+    { ...sale("A"), amount: 1.239, orderId: "001" },
+    { ...sale("B"), amount: 2.456, orderId: "001" },
+    { ...sale("A"), isDeduction: true, deductionAmount: 0.019 },
+  ] });
+  const second = file({ itemId: "II", storeName: "乙店", fileHash: "H2",
+    rows: [{ ...sale("C", "乙店"), orderId: "001" }] });
+  const retained = { ...sale("D"), orderId: "002" };
+  const input = { existingRows: [sale("A"), retained], batches: [], ledgerId: "L" };
+  const plan = await planSalesImports({ ...input, items: [first, second] });
+  expect(plan.items[0].overlaps[0].after).toMatchObject({ revenue: 1.239, penalty: 0.019, rowCount: 2 });
+  expect(plan.items[0].additions[0].after).toMatchObject({ revenue: 2.456, penalty: 0, rowCount: 1 });
+  expect(plan.items[0].summary).toEqual(summarizeLedgerRows(first.rows));
+  expect(plan.summary).toEqual(summarizeLedgerRows([...first.rows, ...second.rows]));
+  expect(plan.summary.realOrderCount).toBe(1);
+  expect(plan.finalSummary).toEqual(summarizeLedgerRows([retained, ...first.rows, ...second.rows]));
+  expect(plan.finalSummary.realOrderCount).toBe(2);
+  const fresh = await planSalesImports({ ...input, existingRows: [], items: [first] });
+  expect(fresh.finalSummary).toEqual(fresh.summary);
+  expect(fresh.summary).toEqual(fresh.items[0].summary);
+  expect(fresh.finalSummary).not.toBe(fresh.summary);
+  expect(fresh.summary).not.toBe(fresh.items[0].summary);
+});
+
+it("previews procurement transactions separately when they share the same ledger SKU", async () => {
+  const row = { ...sale("A"), sourceKind: PROCUREMENT, supplierNumber: "F" };
+  row.groupKey = createLedgerGroupKey(row);
+  const rows = [{ ...row, orderId: "1", amount: 1.23 }, { ...row, orderId: "2", amount: 4.56 }];
+  const incoming = file({ sourceKind: PROCUREMENT, rows });
+  const plan = await planSalesImports({ existingRows: [{ ...rows[0], amount: 6 }], batches: [], items: [incoming], ledgerId: "L" });
+  expect(plan.items[0].overlaps[0].after.revenue).toBe(1.23);
+  expect(plan.items[0].additions[0].after.revenue).toBe(4.56);
+  expect(plan.finalSummary).toMatchObject({ skuLineCount: 1, realOrderCount: 2, revenue: 5.79 });
+});
+
+it("keeps legacy rows without import keys separate in per-group previews", async () => {
+  const rows = [sale("A"), { ...sale("A"), amount: 3, groupKey: undefined }];
+  const plan = await planSalesImports({ existingRows: [], batches: [], items: [file({ rows })], ledgerId: "L" });
+  expect(plan.items[0].additions.map(entry => entry.after.revenue)).toEqual([1, 3]);
+  expect(plan.finalSummary.revenue).toBe(4);
+});
+
+it("binds unusual source headers and ignores property order in staged and direct signatures", async () => {
+  const signature = async raw => {
+    const input = { existingRows: [], batches: [], items: [file({ rows: [{ ...sale("A"), raw }] })], ledgerId: "L" };
+    const direct = await planSalesImports(input);
+    const staged = await compactSalesImportPlan(input, async item => item);
+    expect(staged.inputSignature).toBe(direct.inputSignature);
+    return direct.inputSignature;
+  };
+  const original = await signature({ ["__proto__"]: 1, other: null, absent: undefined });
+  expect(await signature({ other: null, ["__proto__"]: 1 })).toBe(original);
+  expect(await signature({ other: null, ["__proto__"]: 2 })).not.toBe(original);
 });
 
 it('uses bounded cryptographic snapshots that still detect an interior row change across chunks',async()=>{

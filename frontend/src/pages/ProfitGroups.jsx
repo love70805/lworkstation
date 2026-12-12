@@ -4,8 +4,9 @@ import { ChevronRight } from 'lucide-react';
 import { DataTableRows } from '../components/DataTable';
 import TableScrollArea from '../components/TableScrollArea';
 import { Button } from '../components/UI';
-import { displayMoney } from '../domain/profitReports';
+import { groupedAmount } from '../domain/profitAmounts';
 import { isProcurement } from '../domain/procurementIdentity';
+import { summarizeProfitGroups } from '../lib/profit';
 import { readProfitViewState, saveProfitViewState } from '../lib/profitViewState';
 import { revealListStart } from '../lib/pageListScroll';
 
@@ -50,14 +51,14 @@ function ProfitGroup({ group, columns, open, onToggle }) {
       <button type="button" className="profit-group-toggle" aria-expanded={open} onClick={() => onToggle(group.id)}>
         <ChevronRight size={15} aria-hidden="true" />
         <strong id={headingId}>{group.store}{isProcurement(group.variants[0]) ? '代采' : ''} · {label}{group.platformSkc && group.supplierNumber && <small>供方货号 {group.supplierNumber}</small>}</strong>
-        <span>{group.skuCount} 个 SKU · {group.quantityExact ?? group.qty} 件 · 销售 ¥{displayMoney(group.revenueExact ?? group.revenue)} · 利润 {group.finalizable ? `¥${displayMoney(group.profitExact ?? group.profit)}` : '待核对'}</span>
+        <span>{group.skuCount} 个 SKU · {groupedAmount(group.quantityExact ?? group.qty)} 件 · 销售 ¥{groupedAmount(group.revenueExact ?? group.revenue, 2)} · 利润 <b className={group.finalizable ? Number(group.profitExact ?? group.profit) < 0 ? 'profit-negative' : 'profit-positive' : 'pending-text'}>{group.finalizable ? `¥${groupedAmount(group.profitExact ?? group.profit, 2)}` : '待核对'}</b></span>
       </button>
     </th></tr>
     {open && <ProfitVariants group={group} columns={columns} groupRef={groupRef} />}
   </tbody>;
 }
 
-export default function ProfitGroups({ groups, columns, skcCount, storeSkuCount, stateKey, initiallyExpanded = false, expandRequest = 0 }) {
+export default function ProfitGroups({ groups, groupCache, columns, skcCount, storeSkuCount, stateKey, initiallyExpanded = false, expandRequest = 0 }) {
   const [page, setPage] = useState(() => readProfitViewState(stateKey).page);
   const [expandAll, setExpandAll] = useState(() => readProfitViewState(stateKey).expandAll ?? initiallyExpanded);
   const [exceptions, setExceptions] = useState(() => readProfitViewState(stateKey).exceptions ?? []);
@@ -69,7 +70,8 @@ export default function ProfitGroups({ groups, columns, skcCount, storeSkuCount,
   const handledExpansion = useRef(0);
   const count = Math.max(1, Math.ceil(groups.length / PAGE_SIZE));
   const current = Math.min(page, count - 1);
-  const pageGroups = groups.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const pageGroups = useMemo(() => summarizeProfitGroups(groups.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE), groupCache),
+    [groups, current, groupCache]);
   useLayoutEffect(() => {
     const table = tableRef.current;
     if (!table) return;

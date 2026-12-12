@@ -1,4 +1,4 @@
-import { createLedgerGroupKey, createLedgerSkuKey, summarizeLedgerRows } from "./ledgerImport";
+import { aggregateLedgerRows, createLedgerGroupKey, createLedgerSkuKey, summarizeLedgerGroups, summarizeLedgerRows } from "./ledgerImport";
 import { validateSalesMapping } from "../lib/salesImport";
 import { normalizeSalesSourceCoverage, salesSourceDateEvidence } from "./selectionSalesLabels";
 import { isProcurement, salesImportGroup as importGroup } from './procurementIdentity';
@@ -33,9 +33,16 @@ export function sourceSalesRow(row) {
   return source;
 }
 
+function canonicalEntry(_key, entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+  // Keep the same sorted JSON (including literal "__proto__" fields) without
+  // allocating a key/value pair for every cell. JSON omits undefined values.
+  const sorted = Object.create(null);
+  for (const key of Object.keys(entry).sort()) sorted[key] = entry[key];
+  return sorted;
+}
 async function digest(value) {
-  const bytes = new TextEncoder().encode(JSON.stringify(value, (_key, entry) => entry && typeof entry === 'object' && !Array.isArray(entry)
-    ? Object.fromEntries(Object.keys(entry).filter(key => entry[key] !== undefined).sort().map(key => [key, entry[key]])) : entry));
+  const bytes = new TextEncoder().encode(JSON.stringify(value, canonicalEntry));
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -78,8 +85,9 @@ export function prepareSalesImportItems(items, { period, ownedRows = false } = {
     if (mappingIssues.length || new Set(columns).size !== columns.length) fail("必需映射缺失或来源列重复映射。");
     if (!item.summary || item.summary.errorCount > 0 || item.summary.errors?.length) fail("存在错误行，请修正文件后重试。");
     if (!item.rows?.length) fail("没有有效数据行。");
+    const selectedSuppliers = sourceCoverage?.version === 2 ? new Set(sourceCoverage.supplierNumbers) : null;
     const rows = item.rows.map((raw) => {
-      if (sourceCoverage?.version === 2 && !sourceCoverage.supplierNumbers.includes(String(raw.supplierNumber ?? '').normalize('NFKC').trim())) fail("存在未选择货号的数据行，请重新预览。");
+      if (selectedSuppliers && !selectedSuppliers.has(String(raw.supplierNumber ?? '').normalize('NFKC').trim())) fail("存在未选择货号的数据行，请重新预览。");
       if (canonicalStore(raw.store) !== store) fail(`第 ${raw.sourceRow ?? "?"} 行店铺与确认店铺不一致。`);
       if (!String(raw.platformSku ?? "").trim() || ![raw.quantity, raw.amount].every(Number.isFinite)) fail("存在未经有效校验的数据行。");
       if (period && raw.sourceAddedDate && !raw.sourceAddedDate.startsWith(`${period}-`)) fail(`第 ${raw.sourceRow ?? "?"} 行来源月份与账本 ${period} 不一致，请按月处理。`);
@@ -114,7 +122,11 @@ export function getSalesImportReplacementRows(existingRows, pendingItems) {
 // summary. Full source values are hashed before this disposable projection;
 // writes still read the immutable full rows from the import stage.
 const planRowFields = ['id','batchId','store','groupKey','skuKey','platformSkc','supplierNumber','platformSku','sku','attribute','sourceRow','quantity','amount','isDeduction','deductionAmount','penalty','orderId','order1688','hasDirectUnitCost','directUnitCost','hasDirectPenalty','directPenalty','sourceKind','procurementBusinessId','procurementSourceId'];
-const projectPlanRow = row => Object.fromEntries(planRowFields.filter(key => row[key] !== undefined).map(key => [key,row[key]]));
+function projectPlanRow(row) {
+  const projected = {};
+  for (const key of planRowFields) if (row[key] !== undefined) projected[key] = row[key];
+  return projected;
+}
 
 export async function compactSalesImportPlan(input, loadItem) {
   let existingRows = input.existingRows;
@@ -187,6 +199,15 @@ async function planSalesImportsCore({ ledger, existingRows, batches, items, ledg
       }
     }
     const replaceStore = item.importMode === "replace_store_month";
+    // Regular imports replace ledger groups. Procurement replaces transactions,
+    // so a single ledger group can span multiple independent preview entries.
+    const ledgerGroups = aggregateLedgerRows(item.rows);
+    const canReuseGroups = !duplicate && !isProcurement(item) && !incomingGroups.has(null) && !incomingGroups.has(undefined);
+    const grouped = canReuseGroups ? new Map(ledgerGroups.map(group => [group.groupKey, group])) : null;
+    const incomingSummary = (key, rows) => {
+      const group = grouped?.get(key);
+      return group ? summarizeLedgerGroups([group]) : summarizeLedgerRows(rows);
+    };
     const replacementKeys = replaceStore ? new Set([...keys, ...storeSales(existingRows, canonicalStore(item.storeName)).map(importGroup)]) : keys;
     const overlaps = duplicate ? [] : [...replacementKeys].flatMap((groupKey) => {
       const oldRows = rowsByGroup.get(groupKey) ?? [];
@@ -195,30 +216,34 @@ async function planSalesImportsCore({ ledger, existingRows, batches, items, ledg
       const identity = newRows[0] ?? oldRows[0];
       return [{ groupKey, store: item.storeName, platformSkc: identity.platformSkc, supplierNumber: identity.supplierNumber, removed: !newRows.length,
         before: { ...summarizeLedgerRows(oldRows), rowCount: oldRows.length },
-        after: { ...summarizeLedgerRows(newRows), rowCount: newRows.length } }];
+        after: { ...incomingSummary(groupKey, newRows), rowCount: newRows.length } }];
     });
     const additions = duplicate ? [] : [...incomingGroups].filter(([groupKey]) => !(rowsByGroup.get(groupKey)?.length)).map(([groupKey, newRows]) => ({
       groupKey, store: item.storeName, platformSkc: newRows[0].platformSkc, supplierNumber: newRows[0].supplierNumber,
-      added: true, before: { ...summarizeLedgerRows([]), rowCount: 0 }, after: { ...summarizeLedgerRows(newRows), rowCount: newRows.length },
+      added: true, before: { ...summarizeLedgerRows([]), rowCount: 0 }, after: { ...incomingSummary(groupKey, newRows), rowCount: newRows.length },
     }));
     results.push({ itemId: item.itemId, fileName: item.fileName, storeName: item.storeName,
       status: duplicate ? "skipped_duplicate" : "ready", batchId: duplicate?.id ?? null,
       validRowCount: item.rows.length, ignoredRowCount: item.summary.ignoredCount ?? 0, errorCount: 0,
-      summary: summarizeLedgerRows(item.rows), dateEvidence: snapshot ? snapshot.dates.get(item.itemId) : salesSourceDateEvidence(item.rows, { period: ledger?.period ?? item.sourceCoverage?.period ?? period }), overlaps, additions, replacementScope: replaceStore ? "store_month" : "groups",
+      summary: summarizeLedgerGroups(ledgerGroups), dateEvidence: snapshot ? snapshot.dates.get(item.itemId) : salesSourceDateEvidence(item.rows, { period: ledger?.period ?? item.sourceCoverage?.period ?? period }), overlaps, additions, replacementScope: replaceStore ? "store_month" : "groups",
       sourceCoverage: item.sourceCoverage ?? null, importMode: item.importMode ?? "append",
       removedGroupCount: overlaps.filter(group => group.removed).length,
       addedGroupCount: duplicate ? 0 : keys.size - overlaps.filter(group => !group.removed).length, replacedGroupCount: overlaps.filter(group => !group.removed).length });
   }
   const pending = items.filter((item, index) => results[index].status !== "skipped_duplicate");
   const replacementRows = new Set(getSalesImportReplacementRows(existingRows, pending));
-  const finalRows = [...existingRows.filter(row => !replacementRows.has(row)), ...pending.flatMap(item => item.rows)];
+  const pendingRows = pending.length === 1 ? pending[0].rows : pending.flatMap(item => item.rows);
+  const retainedRows = existingRows.filter(row => !replacementRows.has(row));
+  const finalRows = retainedRows.length ? retainedRows.concat(pendingRows) : pendingRows;
+  // Reuse only identical row sets. Adding file totals would count shared orders twice.
+  const summary = pending.length === 1
+    ? { ...results.find(result => result.status === "ready").summary } : summarizeLedgerRows(pendingRows);
   // Preserve every distinct parent identity; collapsing to store/SKU here would
   // hide conflicting SKCs from the repository's formal cost coverage check.
   const costTargets = [...new Map(finalRows.map(row => [JSON.stringify([canonicalStore(row.store), String(row.platformSku ?? row.sku).normalize('NFKC').trim().toUpperCase(), String(row.platformSkc ?? '').normalize('NFKC').trim().toUpperCase()]), { store: row.store, platformSku: row.platformSku ?? row.sku, platformSkc: row.platformSkc ?? '' }])).values()];
   return { ledgerId, items: results, replacementRowIds: [...replacementRows].map(row => row.id),
     inputSignature: snapshot ? snapshot.input : await inputSignature(items),
     targetSignature: snapshot ? snapshot.target : await digest({ ledger: ledger ?? null, rowsDigest: await rowsSignature(existingRows), batches }),
-    summary: summarizeLedgerRows(pending.flatMap((item) => item.rows)),
-    finalSummary: summarizeLedgerRows(finalRows), costTargets,
+    summary, finalSummary: retainedRows.length ? summarizeLedgerRows(finalRows) : { ...summary }, costTargets,
     requiresOverwrite: results.some((item) => item.overlaps.length > 0) };
 }

@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { liveQuery } from 'dexie';
-import { db, setActiveMemberContext, getSelectionReferenceSnapshot, getProductEditorSnapshot, saveProductCatalogRecord } from './database';
+import { db, setActiveMemberContext, getSelectionReferenceSnapshot, getProductEditorSnapshot, saveProductCatalogRecord,
+  getSelectionPrestorageSnapshot, getSelectionPrestorageAutomationSnapshot } from './database';
 import { derivedCacheDb, clearDerivedMemory, sourceRevision, selectionFactsRevision, cachedDerived, derivedValueBytes } from './db/derivedCache';
 import { buildSelectionReferenceRows } from '../lib/selectionReferences';
 import * as computations from './repositories/derivedComputationService';
@@ -122,6 +123,56 @@ it('projects only the current owned ERP adoption into full, compact and transact
   expect((await read()).adoptedErpCosts).toEqual([]);
   await db.erpCostRows.update(replacement,{purchaseRecords:[record],platformSkc:'QA-OTHER'});
   expect((await read()).adoptedErpCosts).toEqual([]);
+});
+
+it('rechecks only the owning store’s current month while preserving historical ERP evidence', async () => {
+  const workspaceId = 'W', platformSku = 'SKU-A', platformSkc = 'SKC-A';
+  const sku = {workspaceId, platformSku, platformSkc};
+  await db.products.add({id:'P', workspaceId, name:'洗衣袋', status:'draft', productStatus:'on_sale', platformSkc, store:'甲',
+    imageUrl:'https://example.com/image.png', sourceUrl:'https://example.com/supplier', attributes:{catalogOrigin:'ledger_import'}});
+  await db.platformSkus.add({...sku, id:'S', productId:'P', canonicalPlatformSku:platformSku, attribute:'多色-S'});
+  for (const [ledgerId, period, store] of [['SEP','2026-09','甲'], ['OCT','2026-10','乙']]) {
+    await db.ledgers.add({id:ledgerId, workspaceId, period, warehouseRate:0.7});
+    await db.importBatches.add({id:ledgerId, ledgerId, workspaceId, status:'completed', store, period});
+    await db.salesRows.add({...sku, ledgerId, batchId:ledgerId, store, quantity:1, unitPrice:'1.16', sourceRow:2,
+      sourceAddedAt:period+'-09T12:00:00+08:00', sourceAddedDate:period+'-09'});
+  }
+  const addCost = async (ledgerId, date, unitPrice) => {
+    const batchId = 'C-'+ledgerId;
+    await db.erpCostBatches.add({id:batchId, workspaceId, ledgerId, status:'published',
+      sourceContract:{sourceMeta:{catalogPublication:{mode:'on_demand'}}}});
+    const record = {recordId:ledgerId, warehouseSku:'WH', purchaseDate:date, quantity:2, unitPrice};
+    return db.erpCostRows.add({...sku, ledgerId, batchId, warehouseSku:'WH', unitCost:unitPrice, publishedAt:date,
+      resolutionStatus:'resolved', purchaseRecords:[record], selectedRecordIds:[record.recordId]});
+  };
+  const latest = await addCost('SEP', '2026-09-01', 1.079);
+  const old = await addCost('L', '2026-08-01', 2);
+  await addCost('OCT', '2026-10-01', 3);
+  const full = await getSelectionReferenceSnapshot();
+  expect(full.adoptedErpCosts.map(item=>item.sourceRecordId)).toEqual(expect.arrayContaining([old, latest]));
+  const reads = vi.spyOn(db.erpCostRows, 'bulkGet');
+  const current = async () => (await getSelectionPrestorageSnapshot()).rows.find(item=>item.platformSku===platformSku);
+  const row = await current();
+  expect(row).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.07, averageSalePrice:1.16, referenceUnitProfit:-0.61});
+  expect(row.ledgerSalePrice).toEqual(buildSelectionReferenceRows(full).find(item=>item.platformSku===platformSku).ledgerSalePrice);
+  expect((await getSelectionPrestorageAutomationSnapshot()).products[0].readiness.ready).toBe(true);
+  await getProductEditorSnapshot({productId:'P'});
+  expect(reads.mock.calls).toEqual([[[latest]]]);
+
+  await db.costApprovals.add({...sku, id:'OVERRIDE', ledgerId:'SEP', status:'approved', approvedAmount:0, currency:'CNY',
+    approvedBy:'M', approvedAt:'2026-09-15', reason:'QA', referenceSnapshot:{kind:'manual_override',store:'甲'}});
+  reads.mockClear();
+  expect((await current()).referenceUnitCost).toBeNull();
+  expect(reads).not.toHaveBeenCalled();
+  await db.costApprovals.update('OVERRIDE', {status:'revoked'});
+  expect((await current()).referenceUnitCost).toBe(1.07);
+  await db.erpCostBatches.update('C-SEP', {status:'voided'});
+  reads.mockClear();
+  expect((await current()).referenceUnitCost).toBeNull();
+  expect(reads).not.toHaveBeenCalled();
+  await db.importBatches.update('SEP', {status:'replaced'});
+  expect((await current()).referenceUnitCost).toBe(2);
+  expect(reads.mock.calls).toEqual([[[old]]]);
 });
 
 it('observes an ERP cost write even when a live reader starts from a shared cache hit', async () => {

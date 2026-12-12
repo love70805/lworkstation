@@ -88,7 +88,8 @@ const profitNumber = value => {
 };
 const deductionNumber = value => ({value,format:0,number:true,deduction:true,displayCents:true});
 const netProfitNumber = value => ({...profitNumber(value),displayCents:true});
-const byStore = (a,b) => String(a.store).localeCompare(String(b.store),'zh-CN',{numeric:true});
+const storeOrder = new Intl.Collator('zh-CN', {numeric:true});
+const byStore = (a,b) => storeOrder.compare(String(a.store), String(b.store));
 const headers = values => values.map(value=>({value,header:true,format:0,align:'center'}));
 // Build vertical runs from the cell roles after grouping and merging. A store
 // heading spans A:J, but only its text anchor in A belongs to the rule.
@@ -151,7 +152,20 @@ function productCostCells(row) {
   if (row.accountingMode) cost.formula = 'D{row}*G{row}';
   return [unit, cost];
 }
-function productRows(products) {return [headers(productHeaders),...groupProfitExportProducts(products).map(row=>detailRow([{...identifier(row.groupSkc??row.platformSkc),mergeSkc:String(row.platformSkc??row.groupSkc??'').trim()!==''},identifier(row.platformSku),text(row.attribute),number(row.quantityExact,2),number(row.revenueExact),identifier(row.exportOrderNumber??profitOrderNumberForExport(row),1),...productCostCells(row),number(row.warehouseCostExact),profitNumber(row.profitExact)])),bandRow([text("合计"),null,null,number(exactSum(products,"quantityExact"),2),number(exactSum(products,"revenueExact")),null,null,number(exactSum(products,"purchaseCostExact")),number(exactSum(products,"warehouseCostExact")),profitNumber(exactSum(products,"profitExact"))])];}
+function productTotalRow(products, label = '合计') {
+  return bandRow([text(label), null, null, number(exactSum(products,'quantityExact'),2),
+    number(exactSum(products,'revenueExact')), null, null, number(exactSum(products,'purchaseCostExact')),
+    number(exactSum(products,'warehouseCostExact')), profitNumber(exactSum(products,'profitExact'))]);
+}
+function productRows(products) {
+  const details = groupProfitExportProducts(products).map(row => detailRow([
+    {...identifier(row.groupSkc??row.platformSkc), mergeSkc:String(row.platformSkc??row.groupSkc??'').trim()!==''},
+    identifier(row.platformSku), text(row.attribute), number(row.quantityExact,2), number(row.revenueExact),
+    identifier(row.exportOrderNumber??profitOrderNumberForExport(row),1), ...productCostCells(row),
+    number(row.warehouseCostExact), profitNumber(row.profitExact),
+  ]));
+  return [headers(productHeaders), ...details, productTotalRow(products)];
+}
 function storeDeductionRows(store) {
   return [['扣款', deductionNumber(store.deductionExact)], ['扣后利润', netProfitNumber(store.financialProfitExact)]]
     .map(([label, amount]) => bandRow([text(label), ...Array(8).fill(null), amount]));
@@ -165,9 +179,7 @@ function groupedProductRows(products, sections, financial) {
     rows.push(...details);
     if (financial) rows.push(...storeDeductionRows(section));
   }
-  const total = productRows(products).at(-1);
-  total[0].value = '商品总计';
-  rows.push(total);
+  rows.push(productTotalRow(products, '商品总计'));
   return rows;
 }
 function combine(left,right,start){return Array.from({length:Math.max(left.length,right.length)},(_,i)=>{const row=[...(left[i]??[])];if(right[i]){while(row.length<start)row.push(null);row.push(...right[i]);}return row;});}
@@ -263,8 +275,22 @@ export function formatArchivedReportSkcs(files, sheets) {
 }
 export const writeReportArchive = files => zip([...files]);
 
-export function bytesToBase64(bytes){let text="";for(let i=0;i<bytes.length;i+=16384)text+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(text);}
+export function bytesToBase64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+  let text = '';
+  for (let i=0; i<bytes.length; i+=16384) text += String.fromCharCode(...bytes.subarray(i,i+16384));
+  return btoa(text);
+}
 export function base64ToBytes(value){
+  // Native loose decoding validates the alphabet and accepts the same ASCII
+  // whitespace and omitted final padding as the legacy atob path.
+  if (typeof Uint8Array.fromBase64 === 'function') {
+    try { return Uint8Array.fromBase64(String(value)); }
+    catch (error) {
+      if (error instanceof SyntaxError) throw new Error('报告文件编码无效。', { cause:error });
+      throw error;
+    }
+  }
   const encoded=String(value).replace(/[\t\n\f\r ]/g,'');
   if(!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)||encoded.length%4===1)throw new Error('报告文件编码无效。');
   const padding=encoded.endsWith('==')?2:encoded.endsWith('=')?1:0;

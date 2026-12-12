@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.5.11",
+  "version": "2.5.12",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/prestorage-sku-evidence-2-5-11",
+  "integrationBranch": "codex/workstation-performance-2-5-12",
   "requiredCommits": [
     {
-      "module": "release-2.5.10",
-      "commit": "2a3cac74df57b3a638558843ad88d8686fda4b30"
+      "module": "release-2.5.11",
+      "commit": "cb4e1503cc7a86a8ff72dc56ebae09842485bf17"
     }
   ]
 }

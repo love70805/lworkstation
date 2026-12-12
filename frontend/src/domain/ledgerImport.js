@@ -136,7 +136,11 @@ export function flattenLedgerGroups(groups) {
 }
 
 export function summarizeLedgerRows(rows) {
-  const flattened = flattenLedgerGroups(aggregateLedgerRows(rows));
+  return summarizeLedgerGroups(aggregateLedgerRows(rows));
+}
+
+export function summarizeLedgerGroups(groups) {
+  const flattened = flattenLedgerGroups(groups);
   const summary = flattened.reduce((total, row) => {
     total.quantity = total.quantity.plus(row.quantity);
     total.revenue = total.revenue.plus(row.revenue);

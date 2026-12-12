@@ -121,6 +121,7 @@ export function saveProfitFilter(ledgerId, filter) {
 
 export function filterProfitRowsByScope(rows = [], filter = DEFAULT_PROFIT_FILTER) {
   const storeFilter = filter.storeFilter ?? "all";
+  if (storeFilter === "all" && filter.supplierSelection == null && filter.supplierStoreSelection == null && !filter.missingOnly) return rows;
   const supplierSet = filter.supplierSelection == null ? null : new Set(filter.supplierSelection);
   // A group may include the same full number in one store and exclude it in
   // another. Keep both constraints as an intersection, including explicit [].

@@ -3,15 +3,16 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProfitGroups from './ProfitGroups';
+import { indexProfitRowsBySkc } from '../lib/profit';
 import { clearProfitViewState } from '../lib/profitViewState';
 
 const columns = [{ accessorKey: 'id', header: '平台 SKU', cell: ({ getValue }) => getValue() }];
 function makeGroup(index, count = 1) {
-  return {
-    id: String(index), store: '甲', platformSkc: `SKC${index}`, groupSkc: `SKC${index}`,
-    skuCount: count, qty: count, revenue: 10, finalizable: false,
-    variants: Array.from({ length: count }, (_, variant) => ({ id: `SKU${index}-${variant + 1}` })),
-  };
+  const rows = Array.from({ length: count }, (_, variant) => ({
+    groupKey: String(index), store: '甲', platformSkc: `SKC${index}`, groupSkc: `SKC${index}`,
+    id: `SKU${index}-${variant + 1}`, platformSku: `SKU${index}-${String(variant + 1).padStart(3, '0')}`, qty: 1, finalizable: false,
+  }));
+  return indexProfitRowsBySkc(rows)[0];
 }
 
 let root, host;
@@ -30,8 +31,35 @@ afterEach(async () => {
 
 const click = element => act(async () => element.click());
 const render = props => act(async () => root.render(<ProfitGroups columns={columns} skcCount={props.groups.length}
-  storeSkuCount={props.groups.reduce((count, group) => count + group.skuCount, 0)} {...props} />));
+  storeSkuCount={props.groups.reduce((count, group) => count + group.variants.length, 0)} {...props} />));
 const pageToggle = () => host.querySelector('.profit-table-heading button');
+
+it('keeps the exact cents and sub-cent digits in grouped positive sales and losses', async () => {
+  const groups = indexProfitRowsBySkc([{store: '甲', groupSkc: 'A', platformSku: 'SKU1', qty: 1400,
+    revenueExact: '23456.7891', finalizable: true, profitExact: '-1234.56'}]);
+  await render({ groups });
+  expect(host.querySelector('.profit-group-toggle').textContent).toContain('1,400 件 · 销售 ¥23,456.7891 · 利润 ¥-1,234.56');
+  expect(host.querySelector('.profit-group-toggle .profit-negative').textContent).toBe('¥-1,234.56');
+});
+
+it('summarizes only visible groups, then refreshes the active page when a row changes', async () => {
+  const readRevenue = vi.fn(() => '0.0099999999999999999');
+  const rows = Array.from({ length: 13 }, (_, i) => ({ store: '甲', groupSkc: `SKC${i}`, platformSku: `SKU${i}`,
+    qty: 1, revenueExact: '12.34', finalizable: true, profitExact: '1.25' }));
+  Object.defineProperty(rows[12], 'revenueExact', { get: readRevenue });
+  const groupCache = new WeakMap();
+  const show = () => render({ groups: indexProfitRowsBySkc(rows), groupCache });
+  await show();
+  expect(readRevenue).not.toHaveBeenCalled();
+  await click(host.querySelector('.profit-groups-pagination button:last-child'));
+  expect(readRevenue).toHaveBeenCalledOnce();
+  expect(host.querySelector('.profit-group-toggle').textContent).toContain('销售 ¥0.0099999999999999999');
+  await show();
+  expect(readRevenue).toHaveBeenCalledOnce();
+  rows[12] = { ...rows[12], revenueExact: '2.58', finalizable: false };
+  await show();
+  expect(host.querySelector('.profit-group-toggle').textContent).toContain('销售 ¥2.58 · 利润 待核对');
+});
 
 it('shares a header across groups, keeps collapsed rows unmounted and restores the first page for a missing-cost request', async () => {
   const groups = Array.from({ length: 30 }, (_, index) => makeGroup(index));

@@ -34,9 +34,9 @@ export function countProfitIdentities(rows = []) {
   return { skcCount: skcs.size, storeSkuCount: storeSkus.size };
 }
 
-// An optional view-owned cache only reuses groups of the same immutable row
-// objects. Replacing a snapshot or changing group membership recomputes it.
-export function groupProfitRowsBySkc(rows = [], cache) {
+// Keep first-seen order for pagination. Sorting variants and adding exact
+// amounts can wait until the page containing this group is visible.
+export function indexProfitRowsBySkc(rows = []) {
   const groups = new Map();
 
   rows.forEach((row) => {
@@ -55,9 +55,19 @@ export function groupProfitRowsBySkc(rows = [], cache) {
     groups.get(key).variants.push(row);
   });
 
-  return [...groups.values()].map((group) => {
+  return [...groups.values()];
+}
+
+export function groupProfitRowsBySkc(rows = [], cache) {
+  return summarizeProfitGroups(indexProfitRowsBySkc(rows), cache);
+}
+
+// An optional view-owned cache only reuses groups of the same immutable row
+// objects. Replacing a snapshot or changing group membership recomputes it.
+export function summarizeProfitGroups(groups, cache) {
+  return groups.map((group) => {
     const cached = cache?.get(group.variants[0]);
-    if (cached?.key === group.groupKey && cached.rows.length === group.variants.length
+    if (cached && cached.key === group.groupKey && cached.rows.length === group.variants.length
       && cached.rows.every((row, index) => row === group.variants[index])) return cached.result;
     const variants = group.variants.toSorted((left, right) => (
       String(left.attribute ?? "").localeCompare(String(right.attribute ?? ""), "zh-CN")
