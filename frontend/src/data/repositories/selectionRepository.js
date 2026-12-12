@@ -739,14 +739,16 @@ async function productEditorErpPrefill({ draft, productId }) {
   return projection;
 }
 
-export async function readSalesCatalogLinks(workspaceId) {
+export async function readSalesCatalogLinks(workspaceId, { withDetails = false } = {}) {
   return db.transaction('r', db.settings, db.products, db.platformSkus, async () => {
     const context = await getActiveMemberContext();
     if (workspaceId !== context.workspaceId) return new Map();
     const products = workspaceId === DEFAULT_WORKSPACE_ID ? await db.products.toArray() : await db.products.where('workspaceId').equals(workspaceId).toArray();
     const links = new Map(), legacyParents = [];
+    const labels = withDetails ? new Map() : null;
     const add = (skc, id) => {
       const key = canonicalPlatformSkc(skc);
+      if (labels && !labels.has(key)) labels.set(key, skc);
       links.set(key, links.has(key) && links.get(key) !== id ? null : id);
     };
     for (const product of products) {
@@ -758,10 +760,34 @@ export async function readSalesCatalogLinks(workspaceId) {
     if (legacyParents.length) {
       const variants = await db.platformSkus.where('productId').anyOf(legacyParents).toArray();
       for (const sku of variants) {
+        if (withDetails && !selectionRecordVisible(sku, context)) continue;
         if ((!sku.workspaceId || sku.workspaceId === workspaceId) && catalogText(sku.platformSkc)) add(sku.platformSkc, sku.productId);
       }
     }
-    return links;
+    if (!withDetails) return links;
+    // Use the exact same ownership, visibility and ambiguity checks as the
+    // original drilldown. Never resolve a name by matching free text.
+    const visible = new Map(products.map(product => [product.id, product]));
+    const catalog = new Map(), byProduct = new Map();
+    for (const [key, id] of links) {
+      if (!id) continue;
+      const entry = { id, skc: labels.get(key), name: catalogText(visible.get(id)?.name), variants: new Map() };
+      catalog.set(key, entry);
+      // Legacy archives can have several parents. A variant without its own
+      // parent may only be attached if that choice is unique.
+      byProduct.set(id, byProduct.has(id) ? null : entry);
+    }
+    if (byProduct.size) {
+      const variants = await db.platformSkus.where('productId').anyOf([...byProduct.keys()]).toArray();
+      for (const variant of variants) {
+        if (!selectionRecordVisible(variant, context)) continue;
+        const sku = catalogText(variant.platformSku) || catalogText(variant.canonicalPlatformSku);
+        const skc = catalogText(variant.platformSkc);
+        const product = skc ? catalog.get(canonicalPlatformSkc(skc)) : byProduct.get(variant.productId);
+        if (sku && product?.id === variant.productId) product.variants.set(canonicalPlatformSku(sku), catalogText(variant.attribute));
+      }
+    }
+    return catalog;
   });
 }
 

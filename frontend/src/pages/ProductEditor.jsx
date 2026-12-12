@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, Box, CheckCircle2, ChevronRight, ExternalLink, Image, Layers, Pencil, Plus, Store, Trash2 } from "lucide-react";
+import { AlertCircle, Box, ChartLine, CheckCircle2, ChevronRight, ExternalLink, Image, Layers, Pencil, Plus, Store, Trash2 } from "lucide-react";
 import AppShell from "../components/AppShell";
 import TableScrollArea from "../components/TableScrollArea";
 import SelectionSalesTag from "../components/SelectionSalesTag";
@@ -751,6 +751,10 @@ function ProductEditor() {
             skuTable.current?.focus({ preventScroll:true });
             skuTable.current?.scrollIntoView({ block:'start' });
           }}>规格与成本 · {draft.variants.length} 个 SKU</Button>}
+          {!trendOrigin && !queueId && currentProductId && !dirty && draft.platformSkc?.trim() && <Button icon={ChartLine}
+            disabled={saving || advancing} onClick={() => navigate('/trends', { state: { fromProduct: {
+              workspaceId: snapshot.context?.workspaceId ?? snapshot.product?.workspaceId, id:currentProductId, skc:draft.platformSkc.trim(),
+            } } })}>商品走势</Button>}
           {!trendOrigin && <Button variant="ghost" disabled={saving || advancing} onClick={() => navigate(returnTo)}>返回列表</Button>}
           {viewOnly ? <Button variant="primary" icon={Pencil} onClick={() => setEditing(true)}>编辑资料</Button> : <>
             {existingRecord && <Button disabled={saving || advancing} onClick={() => dirty ? setDiscardEdit(true) : cancelEditing()}>取消编辑</Button>}

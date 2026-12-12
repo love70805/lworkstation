@@ -1,10 +1,14 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChartNoAxesCombined } from 'lucide-react';
+import { ChartNoAxesCombined, ChartLine, GitCompareArrows, Box, CircleHelp } from 'lucide-react';
 import { Panel, Button, EmptyState } from '../components/UI';
 import { useWorkspaceLedgerScope } from '../lib/useWorkspaceLedgerScope';
-import { productProfitHref } from '../lib/trendNavigation';
+import { productProfitHref, readTrendCheckpoint, saveTrendCheckpoint } from '../lib/trendNavigation';
 import AppShell from '../components/AppShell';
 import SalesAnalytics from './SalesAnalytics';
+import MovementPage, { MovementGuide } from './trends/MovementPage';
+import { previousPeriod } from '../domain/profitComparison';
+import '../styles/profitMovement.css';
 
 export default function TrendAnalysis() {
   return <AppShell pageClass="trend-page"><AnalysisContent /></AppShell>;
@@ -23,7 +27,70 @@ function AnalysisContent() {
     action={<Button variant="primary" onClick={()=>navigate('/import-preview')}>导入月度台账</Button>} /></Panel>;
 
   const entry = location.state?.trendEntry ?? location.key;
+  return <TrendWorkspace key={JSON.stringify([workspaceId, selected.id, entry])}
+    {...{ entry, selected, ledgers, workspaceId, stores, store, navigate }}
+    product={location.state?.fromProduct?.workspaceId === workspaceId ? location.state.fromProduct : null}/>;
+}
+
+const views = [['change', '利润变动', GitCompareArrows], ['products', '商品追踪', Box], ['charts', '趋势图表', ChartLine]];
+
+function initialView(snapshot, selected, ledgers, product) {
+  if (snapshot.movement) return snapshot.movement;
+  const metric = snapshot.preferredMetric;
+  const date = snapshot.selection?.date || snapshot.pinnedDate;
+  const comingFromHome = !!snapshot.view;
+  const target = date || selected.period;
+  const hasPrevious = ledgers.some(l => l.period === previousPeriod(selected.period));
+  return {
+    view: product || metric === 'revenue' || metric === 'units' ? 'products' : metric === 'margin' ? 'charts' : 'change',
+    target, autoDay: !product && !date && (comingFromHome || !hasPrevious),
+    keys: snapshot.selection?.storeKeys ?? snapshot.includedStores ?? null,
+    sort: metric === 'revenue' ? 'income' : metric === 'units' ? 'volume' : 'impact',
+    mode: 'previous', basis: 'auto', query: product?.skc || '', fromProduct: product,
+  };
+}
+
+function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, navigate, product }) {
+  const scope = JSON.stringify([workspaceId, selected.id, store]);
+  const [snapshot] = useState(() => {
+    const original = readTrendCheckpoint(entry,scope) || {};
+    if (original.preferredMetric === 'margin') saveTrendCheckpoint(entry + ':charts', scope, original);
+    return original;
+  });
+  const [options, setOptions] = useState(() => initialView(snapshot, selected, ledgers, product));
+  const [guide, setGuide] = useState(false);
+  const chartRef = useRef(null);
+  const chartKey = entry + ':charts';
+  const patch = changes => setOptions(old => {
+    const values = typeof changes === 'function' ? changes(old) : changes;
+    return values ? { ...old, ...values } : old;
+  });
   const trendOrigin = { entry, href:'/trends?' + new URLSearchParams({ledger:selected.id}), workspaceId };
+  useLayoutEffect(() => {
+    const resolved = options.autoDay && options.target.length > 7;
+    saveTrendCheckpoint(entry, scope, { movement: resolved ? {...options,autoDay:false} : options });
+  }, [entry, scope, options]);
+  function switchView(view, showDetails = false) {
+    if (view === options.view) return;
+    if (view === 'charts') {
+      const date = options.target.length > 7 ? options.target : null;
+      const month = options.target.slice(0,7);
+      const id = ledgers.find(item => item.period === month)?.id;
+      saveTrendCheckpoint(chartKey, scope, { preferredMetric:'amount', includedStores:options.keys,
+        monthFilter:month, view:date ? 'daily' : 'monthly', pinnedDate:date,
+        selection:showDetails && id ? { ledgerId:id, period:month, date, storeKeys:options.keys ?? undefined,
+          directStore:options.keys?.length === 1 ? options.keys[0] : null } : null });
+    }
+    if (options.view === 'charts') {
+      chartRef.current?.();
+      const chart = readTrendCheckpoint(chartKey,scope);
+      const month = chart?.selection?.period ?? chart?.monthFilter;
+      const target = chart?.selection?.date || chart?.pinnedDate || (ledgers.some(l => l.period === month) ? month : options.target);
+      const keys = chart?.listStore || chart?.selection?.directStore;
+      patch({ view, target, autoDay: chart?.view === 'daily' && target.length === 7,
+        keys:keys ? [keys] : chart?.includedStores ?? null, mode:'previous', page:0, factor:null });
+    } else patch({ view, page:0, factor:null, filter:'all', direction:'all', sort:'impact', query:'', fromProduct:null });
+  }
   function openProduct(product, scope) {
     const params = new URLSearchParams({product,ledger:scope.ledgerId});
     if (scope.mode) params.set('mode',scope.mode);
@@ -31,7 +98,19 @@ function AnalysisContent() {
     navigate('/products/edit?' + params, {state:{trendOrigin}});
   }
   return <section className="trend-analysis-page" aria-label="趋势分析">
-    <SalesAnalytics {...{workspaceId,ledgers,stores,store}} ledgerId={selected.id} historyEntry={entry}
-      onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})} onOpenProduct={openProduct}/>
+    <header className="mv-heading">
+      <h1>趋势分析</h1>
+      <div className="mv-tabs" role="group" aria-label="分析视图">
+        {views.map(([key, label, Icon]) => <button key={key} type="button" aria-pressed={options.view === key}
+          onClick={() => switchView(key)}><Icon size={16}/>{label}</button>)}
+      </div>
+      <button type="button" className="mv-help" onClick={() => setGuide(true)}><CircleHelp size={16}/>计算说明</button>
+    </header>
+    {options.view === 'charts'
+      ? <SalesAnalytics {...{workspaceId,ledgers,stores,store}} ledgerId={selected.id} historyEntry={chartKey}
+          checkpointRef={chartRef} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})} onOpenProduct={openProduct}/>
+      : <MovementPage {...{workspaceId, ledgers, options, patch, openProduct}} openChart={() => switchView('charts', true)}
+          openProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}/>}
+    {guide && <MovementGuide onClose={() => setGuide(false)}/>}
   </section>;
 }
