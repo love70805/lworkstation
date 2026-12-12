@@ -2,6 +2,16 @@ import { expect, it } from 'vitest';
 import { productPrestorageReadiness } from './productPrestorage';
 const draft = { name: '商品', imageUrl: 'https://example.com/image.png', platformSkc: 'S', store: '店', sourceUrl: 'https://detail.1688.com/offer/1.html', variants: [{ platformSku: 'A', attribute: '红', salePrice: 0 }] };
 const historicalRows = [{ canonicalPlatformSku: 'A', platformSku: 'A', referenceUnitCost: 0, referenceKind: 'erp_history' }];
+it('treats new and cleared rows as missing, preserving valid rows and their conflicts', () => {
+  const result = productPrestorageReadiness({
+    draft:{...draft,variants:[...draft.variants, {platformSku:'　'}, {attribute:'S'}]},
+    prefill:{conflicts:[{platformSku:'A',field:'attribute'},{platformSku:'B',field:'attribute'}]}, historicalRows,
+  });
+  expect(result.ready).toBe(false);
+  expect(result.missing.map(issue=>issue.key)).toEqual(['sku_1','sku_2','conflict_A_attribute']);
+  expect(result.references[0].unitCost).toBe(0);
+});
+
 it('distinguishes valid explicit zero and tiny costs from empty prices, and does not use a readiness percentage', () => {
   expect(productPrestorageReadiness({ draft, historicalRows }).ready).toBe(true);
   expect(productPrestorageReadiness({ draft: { ...draft, variants: [{ ...draft.variants[0], salePrice: '' }] }, historicalRows }).labels).toContain('售价');

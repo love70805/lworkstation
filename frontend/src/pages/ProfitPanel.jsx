@@ -1,7 +1,7 @@
 import MetricAmount from '../components/MetricAmount';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { CalendarDays, CheckCircle2, Plus, Warehouse } from "lucide-react";
+import { CalendarDays, CheckCircle2, PanelTopClose, PanelTopOpen, Plus, Warehouse } from "lucide-react";
 import AppShell from "../components/AppShell";
 import { CostMatchingContent } from "./CostMatching";
 import MonthlyReportManager from "./MonthlyReportManager";
@@ -53,7 +53,7 @@ const ledgerStatusLabels = {
   locked: "可继续盘点",
 };
 
-export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportState, onEditSupplement, onCostDetails, detailsRequest, reviewReasons } = {}) {
+export function ProfitWorkspaceContent({ suppliedSnapshot, compactSummary = false, onReadiness, reportState, onEditSupplement, onCostDetails, detailsRequest, reviewReasons } = {}) {
   const [manualTarget, setManualTarget] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [revealSequence, setRevealSequence] = useState(0);
@@ -222,7 +222,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   const columns = useMemo(() => [
     {
       accessorKey: "platformSku",
-      header: "平台 SKU",
+      header: "平台 SKC / SKU",
       enableSorting: false,
       size: 166,
       meta: { headerStyle: { width: "166px" } },
@@ -340,7 +340,10 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   }
   if (!snapshot?.ledger || !snapshot.rows?.length) {
     return (
-      <Panel><EmptyState icon={CalendarDays} title="还没有可核算的月度台账" description="先导入 CSV/XLSX 台账，再取得候选成本；人工确认后才会进入本月利润。" action={<Button variant="primary" icon={Plus} onClick={() => navigate("/import-preview")}>导入月度台账</Button>} /></Panel>
+      <Panel><EmptyState icon={CalendarDays} title="还没有可核算的月度台账" description="先导入销售台账，再取得 ERP 成本。符合条件的成本会自动采用，缺失或异常可逐项核对。"
+        action={<Button variant="primary" icon={Plus} onClick={() => navigate(snapshot?.ledger?.id
+          ? '/import-preview?' + new URLSearchParams({ledger:snapshot.ledger.id}) : '/import-preview',
+          { state:{ importReturnTo:location.pathname + location.search } })}>导入月度台账</Button>} /></Panel>
     );
   }
 
@@ -356,12 +359,14 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
         {nextStep.action ? <Button disabled={Boolean(calculation.loading || calculation.error)} onClick={() => navigate(nextStep.key === 'cost' ? allMissingCostsHref : buildProfitHref({ ledgerId: snapshot.ledger.id, view: 'detail' }))}>{nextStep.action}</Button> : null}
       </section> : null}
       {!suppliedSnapshot && missing ? <CostAttention missing={missing} /> : null}
+      <div className={compactSummary && monthlySummary?.status === 'ready' ? 'profit-overview is-compact' : 'profit-overview'}>
       {monthlySummary ? <MonthlyProfitSummary summary={monthlySummary} ledger={snapshot.ledger} hasProcurement={Boolean(procurementProfits?.size)} onEdit={onEditSupplement}
         onShowRates={() => setShopRatesLedger(snapshot.ledger.id)} /> : null}
       <Modal open={shopRatesLedger === snapshot.ledger.id} size="large" title={snapshot.ledger.period+' · 店铺利润率'} onClose={() => setShopRatesLedger(null)}>
         <ShopProfitRates rows={calculated} store={storeFilter} state={reportState} ledger={snapshot.ledger} pending={Boolean(calculation.loading || calculation.error)} />
       </Modal>
-      <p className="profit-subtotal-label">商品小计 · 当前筛选范围</p>
+      <section className="profit-product-summary" aria-label="商品利润小计">
+      <p className="profit-subtotal-label">商品小计<span>当前筛选范围</span></p>
       <div className="profit-summary-strip profit-summary-products">
         <div className="profit-summary-item"><span>销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small>
           {procurementSubtotal && <small>其中代采 {currency(procurementSubtotal.exactTotals.revenue)} · {groupedAmount(procurementSubtotal.exactTotals.quantity)} 件</small>}</div>
@@ -373,6 +378,8 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
           {procurementSubtotal && <small>其中代采 {procurementSubtotal.missing ? '待确认成本' : currency(procurementSubtotal.exactTotals.profit)}</small>}</div>
       </div>
 
+      </section>
+      </div>
       <div className="profit-detail-area" ref={detailsPanel}>
       {focus && <div className="profit-product-context" tabIndex={-1} data-profit-focus>
         <strong>{snapshot.ledger.period} 月度利润明细 · {focus.label}</strong>
@@ -380,10 +387,17 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
         <button type="button" className="inline-link" onClick={() => changeFilter({query:'',storeFilter:'all'})}>查看全部商品</button>
       </div>}
       {scopeFilters}
-      <details open={detailsOpen} onToggle={event => { const open = event.currentTarget.open; if (open !== detailsOpen) { setDetailsOpen(open); saveProfitViewState(detailsStateKey, { detailsOpen: open }); } }}><summary>查看利润明细与成本更正（{storeSkuCount} 条店铺 SKU）</summary>{detailsOpen ? <section aria-label="月度利润明细" className="panel profit-table-panel" aria-busy={query !== deferredQuery}>
+      <details open={detailsOpen} onToggle={event => {
+        const open = event.currentTarget.open;
+        if (open !== detailsOpen) {
+          setDetailsOpen(open);
+          saveProfitViewState(detailsStateKey, { detailsOpen: open });
+        }
+      }}>
+        <summary>查看利润明细与成本更正 <span>{skcCount} 个平台 SKC · {storeSkuCount} 条店铺 SKU</span></summary>
+        {detailsOpen ? <section aria-label="月度利润明细" className="profit-table-panel" aria-busy={query !== deferredQuery}>
         {focus && !filtered.length && !calculation.loading ? <p className="editor-inline-note">该商品在所选店铺本月没有销售核算行。已采用的代发节省可在趋势明细中查看。</p> : null}
         <ProfitGroups key={viewStateKey} stateKey={viewStateKey} groups={groupedFiltered} groupCache={groupCache} columns={columns}
-          skcCount={skcCount} storeSkuCount={storeSkuCount}
           initiallyExpanded={Boolean(focus) || missingOnly} expandRequest={focus && !calculation.loading ? viewStateKey : !calculation.loading && pendingReveal.current === filterIdentity(filterState) ? revealSequence : 0} />
       </section> : null}
       </details>
@@ -415,6 +429,7 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
   const [costTarget, setCostTarget] = useState(null);
   const [reviewReasons, setReviewReasons] = useState(null);
   const [detailsRequest, setDetailsRequest] = useState(null);
+  const [compactSummary, setCompactSummary] = useState(false);
   const [retry, setRetry] = useState(0);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -437,8 +452,18 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
     saveProfitFilter(snapshot.ledger.id, next);
   };
   const ledger = snapshot?.ledger ?? selectedLedger;
-  const header = ledger && <PageHeader title="利润核算" context={ledger.period} description="按当前台账与成本核算，导出本月利润表。"
-    actions={<div className="profit-workspace-controls">{monthControl}{snapshot?.ledger && <label>店铺 <select className="select-input" aria-label="查看店铺" value={store} onChange={event => changeScope({storeFilter:event.target.value})}><option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}</select></label>}<Button icon={CalendarDays} onClick={() => navigate('/ledger')}>月度账本</Button></div>} />;
+  const header = ledger && <PageHeader title="利润核算" context={monthControl ? null : ledger.period}
+    actions={<div className="profit-workspace-controls">
+      {monthControl}
+      {snapshot?.ledger && <label>店铺 <select className="select-input" aria-label="查看店铺" value={store} onChange={event => changeScope({storeFilter:event.target.value})}>
+        <option value="all">全部店铺</option>{stores.map(name => <option key={name}>{name}</option>)}
+      </select></label>}
+      {readiness?.ledgerId === ledger.id && <Button icon={compactSummary ? PanelTopOpen : PanelTopClose}
+        aria-expanded={!compactSummary} onClick={() => setCompactSummary(value => !value)}>
+        {compactSummary ? '展开汇总' : '精简汇总'}
+      </Button>}
+      <Button icon={CalendarDays} onClick={() => navigate('/ledger')}>月度账本</Button>
+    </div>} />;
   if (snapshot === undefined) return <>{header}{selectedLedger ? <OpeningProfitTask ledger={selectedLedger} /> : <Panel role="status">正在读取月度账本…<progress aria-label="读取账本" /></Panel>}</>;
   if (snapshot?.error) return <Panel><p role="alert">账本读取失败：{snapshot.error}</p><Button onClick={() => setRetry(value => value + 1)}>重新读取</Button></Panel>;
   if (!snapshot?.ledger) return <Panel><EmptyState icon={CalendarDays} title="开始本月利润核算" description="导入销售台账后，在这里采集成本、处理异常并导出利润表。" action={<Button variant="primary" onClick={() => navigate('/import-preview')}>导入月度台账</Button>} /></Panel>;
@@ -457,7 +482,7 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
       procurement={reportState?.ledgerId === snapshot.ledger.id && reportState.workspaceId === snapshot.ledger.workspaceId ? reportState.data?.procurement : null}
       lastProcurement={lastProcurement?.ledgerId === snapshot.ledger.id && lastProcurement.workspaceId === snapshot.ledger.workspaceId ? lastProcurement : null}
       reviewTarget={costTarget} onReviewReasons={setReviewReasons} onReviewClose={() => setCostTarget(null)} />
-    <ProfitWorkspaceContent suppliedSnapshot={snapshot} onReadiness={setReadiness} reportState={reportState}
+    <ProfitWorkspaceContent suppliedSnapshot={snapshot} compactSummary={compactSummary} onReadiness={setReadiness} reportState={reportState}
       reviewReasons={reviewReasons?.ledgerId === snapshot.ledger.id && reviewReasons.workspaceId === snapshot.ledger.workspaceId ? reviewReasons.byStoreSku : null}
       onEditSupplement={setSupplementEditor} onCostDetails={setCostTarget} detailsRequest={detailsRequest} key={'profit/'+snapshot.ledger.id} />
   </>;

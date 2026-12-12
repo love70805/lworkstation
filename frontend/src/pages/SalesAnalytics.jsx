@@ -394,7 +394,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       <h2>销售与利润趋势</h2>
       {selection ? <div className="sales-range-fields is-detail">{metricPicker}</div> :
         <div className="sales-heading-controls">
-          <div className="sales-range-fields is-detail"><label>月份<select aria-label="趋势月份" value={activeRange ?? ''} onChange={event=>changeRange(event.target.value)}>
+          <div className="sales-range-fields is-detail"><label>图表范围<select aria-label="趋势月份" value={activeRange ?? ''} onChange={event=>changeRange(event.target.value)}>
             {imported.map(month=><option key={month.period} value={month.period}>{month.period}</option>)}
             <option value="recent3">最近三个月</option><option value="all">全部月份</option>
           </select></label></div>

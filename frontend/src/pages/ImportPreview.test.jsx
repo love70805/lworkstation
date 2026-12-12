@@ -44,6 +44,19 @@ beforeEach(async()=>{
 });
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
 
+it('shows the projected month total, jumps to the comparison and keeps the replacement check intact', async()=>{
+  const preview = mocks.preview.getMockImplementation();
+  mocks.preview.mockImplementationOnce(async input=>({ ...await preview(input), finalSummary:{quantity:3,revenue:12.34,penalty:0} }));
+  await upload(); await settled();
+  expect(container.querySelector('.batch-revenue strong').textContent).toBe('¥12.34');
+  await click('查看预览');
+  const target = container.querySelector('#import-preview-detail');
+  expect(document.activeElement).toBe(target);
+  expect([...target.querySelectorAll('tbody tr')].slice(0,2).map(row=>row.cells[2].textContent)).toEqual(['¥10.00','¥12.34']);
+  expect(button('导入').disabled).toBe(true);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
 async function settled() { await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); }); }
 it('keeps both the four-step guide and live processing bar visible while parsing, then cancels safely', async () => {
   let finish;

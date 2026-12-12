@@ -58,6 +58,27 @@ it('reuses an initialized worker, reports progress without resolving and rejects
   instances[0].onmessage({data:{value:2}});expect(await next).toBe(2);
 });
 
+it('reuses only successful bounded month projections and keeps page reads serial', async () => {
+  const instances = workers();
+  const month = chunks => runDerivedComputation('profit-page-sales', {pageChunks:chunks});
+  const first = month([{count:640,columns:[]}]);
+  const second = month([{count:400},{count:12000}]);
+  await vi.waitFor(()=>expect(instances[0]?.messages).toHaveLength(1));
+  expect(instances).toHaveLength(1);
+  instances[0].onmessage({data:{value:'first'}});
+  expect(await first).toBe('first');
+  await vi.waitFor(()=>expect(instances[0].messages).toHaveLength(2));
+  expect(instances).toHaveLength(1);
+  instances[0].onmessage({data:{value:'second'}});
+  expect(await second).toBe('second');
+  expect(instances[0].terminate).toHaveBeenCalledOnce();
+  const large = month([{count:1,columns:[['attribute',['x'.repeat(2100000)]]]}]);
+  await vi.waitFor(()=>expect(instances).toHaveLength(2));
+  instances[1].onmessage({data:{value:3}});
+  await large;
+  expect(instances[1].terminate).toHaveBeenCalledOnce();
+});
+
 it('stops sending a large source when its owner cancels between chunks', async () => {
   const instances = workers(), controller = new AbortController();
   const pending = runDerivedComputation('report-source-fingerprint', { salesRows: Array.from({ length: 2001 }, (_, id) => ({ id })) }, { signal: controller.signal });

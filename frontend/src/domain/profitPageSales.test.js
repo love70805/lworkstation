@@ -16,6 +16,12 @@ it('uses exact original sales totals, attributes, references and parent conflict
     {...source,id:5,platformSkc:'B',movementType:'盘亏'}];
   const args={ ledger,salesRows:rows,approvals:[],erpCosts:[],allowMissing:true };
   const facts=prepareProfitPageSales(rows);
+  const overview = unpackProfitSaleGroups(computeDerived('profit-page-sales', {rows, overviewOnly:true}));
+  expect(overview.rows).toEqual(facts.rows);
+  expect(overview.groups).toEqual(facts.groups);
+  expect(overview.lines).toEqual([]);
+  expect(overview.references.size).toBe(0);
+  expect(overview.firstOrders.size).toBe(0);
   const page=unpackProfitSaleGroups(structuredClone(packProfitSaleGroups(facts)));
   expect(page).toStrictEqual(facts);
   const raw=computeDerived('profit-page',args);
@@ -31,6 +37,7 @@ it('uses exact original sales totals, attributes, references and parent conflict
 it.each([{amountExact:'broken'},{isDeduction:true},{movementType:'盘亏'}])('preserves the original report error for %j',patch=>{
   const rows=[{...source,id:1,...patch}];
   const view=prepareProfitPageSales(rows);
+  expect(prepareProfitPageSales(rows,{overviewOnly:true}).reportError).toBe(view.reportError);
   expect(view.lines).toHaveLength(1);
   expect(()=>buildReportProducts({ledger,salesRows:rows,erpCosts:[],approvals:[],allowMissing:true})).toThrow(view.reportError);
 });

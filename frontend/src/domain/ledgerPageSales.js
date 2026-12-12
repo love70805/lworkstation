@@ -64,10 +64,9 @@ export function expandPageSales(chunks, kind, { workspaceId, store = 'all', requ
   return result;
 }
 
-// Preserve the source spelling, missing legacy owner and first-occurrence
-// order used by the recovery signature, without expanding the month's sales.
-export function pageRecoveryIdentities(chunks, ledgerId) {
-  const byIdentity = new Map();
+// Visit the original spellings, ownership and order without expanding orders,
+// dates or amounts. Coverage and recovery use different duplicate policies.
+export function visitPageSaleIdentities(chunks, ledgerId, visit) {
   for (const chunk of chunks) {
     const columns = new Map(chunk.columns.map(([key, values, codes]) => [key, {values, codes}]));
     const value = (key, i) => {
@@ -77,8 +76,13 @@ export function pageRecoveryIdentities(chunks, ledgerId) {
     for (let i = 0; i < chunk.count; i++) {
       const row = { workspaceId:value('workspaceId',i), ledgerId, store:value('store',i),
         platformSku:value('platformSku',i), sku:value('sku',i), platformSkc:value('platformSkc',i) };
-      byIdentity.set(JSON.stringify(row),row);
+      visit(row);
     }
   }
+}
+
+export function pageRecoveryIdentities(chunks, ledgerId) {
+  const byIdentity = new Map();
+  visitPageSaleIdentities(chunks, ledgerId, row => byIdentity.set(JSON.stringify(row),row));
   return [...byIdentity.values()];
 }

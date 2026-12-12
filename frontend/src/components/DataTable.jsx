@@ -92,6 +92,8 @@ const DataTable = forwardRef(function DataTable({
   initialViewState,
   dataReady = true,
   scrollLabel,
+  stickyHeader = false,
+  RowGroup,
 }, ref) {
   const regionRef = useRef(null);
   const initialPage = Math.max(0, Math.floor(Number(initialViewState?.pageIndex) || 0));
@@ -159,10 +161,12 @@ const DataTable = forwardRef(function DataTable({
 
   return (
     <div className="data-table-region" ref={regionRef}>
-      <TableScrollArea label={scrollLabel}>
+      <TableScrollArea label={scrollLabel} stickyHeader={stickyHeader}>
         <table className={`data-table ${className}`}>
           <TableHeader table={table} />
-          <StandardBody table={table} rows={rows} emptyState={emptyState} getRowProps={getRowProps} />
+          {RowGroup && rows.length
+            ? rows.map(row => <RowGroup key={row.id} row={row} table={table} rowProps={getRowProps?.(row.original)} />)
+            : <StandardBody table={table} rows={rows} emptyState={emptyState} getRowProps={getRowProps} />}
         </table>
       </TableScrollArea>
       <div className="table-footer">

@@ -50,6 +50,45 @@ afterEach(async () => {
   await act(async () => root.unmount()); container.remove(); delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
+it('lets dashboard shortcuts choose a month, add a new month or continue the selected month', async () => {
+  const selected = { id:'old/month', period:'2026-10', status:'cost_pending', costSummary:{ missingCount:1 } };
+  const ledgers = [selected, { id:'new/month', period:'2026-11', status:'ready' }];
+  mocks.scope = { ready:true, context:{ selected, ledgers, query:'ledger=old%2Fmonth&store=627' } };
+  await render(ledgers);
+  const current = () => new URL(container.querySelector('output').textContent, 'http://localhost');
+  await act(async () => container.querySelector('[title="核对本月全部店铺的利润"]').click());
+  expect(current().pathname).toBe('/profit');
+  expect(current().searchParams.get('ledger')).toBe(selected.id);
+  expect(current().searchParams.get('store')).toBe('all');
+  await act(async () => container.querySelector('.workspace-flow-step').click());
+  expect(current().pathname).toBe('/import-preview');
+  expect(current().searchParams.get('ledger')).toBe(selected.id);
+  await act(async () => container.querySelector('[title="按文件日期识别月份"]').click());
+  expect(current().pathname).toBe('/import-preview');
+  expect(current().search).toBe('');
+  const picker = container.querySelector('[aria-label="总览月份"]');
+  expect(picker.value).toBe(selected.id);
+  await act(async () => {
+    picker.value = ledgers[1].id;
+    picker.dispatchEvent(new Event('change', { bubbles:true }));
+  });
+  expect(current().pathname).toBe('/workspace');
+  expect(current().searchParams.get('ledger')).toBe(ledgers[1].id);
+  expect(current().searchParams.has('store')).toBe(false);
+});
+
+it('takes a summary-only month back to the correct source ledger', async () => {
+  const selected = { id:'archive', period:'2026-06', summary:{revenue:48,quantity:4} };
+  mocks.scope = { ready:true, context:{ selected, ledgers:[selected] } };
+  mocks.month = {source:selected,refresh:0,ledger:{...selected,currentResult:{state:'summary_only',profit:null,label:'仅有摘要，待核对来源'}}};
+  await render([selected]);
+  expect(container.querySelector('.workspace-flow-heading').textContent).toContain('核对台账来源');
+  await act(async () => container.querySelector('[title="核对本月台账来源"]').click());
+  const url = new URL(container.querySelector('output').textContent, 'http://localhost');
+  expect(url.pathname).toBe('/ledger');
+  expect(url.searchParams.get('ledger')).toBe(selected.id);
+});
+
 it('keeps the selected month even when an older one was recalculated last, without leaking stale profits', async () => {
   const oct = {id:'O',period:'2026-10',status:'ready',updatedAt:'2026-12-03',summary:{revenue:20,quantity:3}};
   const nov = {id:'N',period:'2026-11',status:'ready',updatedAt:'2026-12-01',summary:{revenue:50,quantity:4}};

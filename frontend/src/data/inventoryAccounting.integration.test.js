@@ -16,6 +16,7 @@ import { readLedgerScopeRows } from './repositories/ledgerReadCache';
 import { readSalesProfitAnalysis } from './repositories/salesProfitAnalysisRepository';
 import { readWorkspaceSalesMonths } from './repositories/salesAnalyticsRepository';
 import { readObservationEvidence, readTopCostProducts, readWorkspaceCostObservation } from './repositories/workspaceCostObservation';
+import { withCurrentLedgerResults } from './repositories/ledgerOverviewRepository';
 
 it('reads live SKU prices and sums product profit across stores without any saved profit lines', async () => {
   expect(await db.profitLines.count()).toBe(0);
@@ -271,6 +272,50 @@ it('keeps explicit zero manual costs first in either system', async () => {
 });
 
 const manualScope = { ledgerId: 'L', store: '甲', platformSku: 'SKU', reason: '本月实价' };
+
+it('reconciles cached month totals, price edits and shared adjustments against archived financial reports', async () => {
+  const row = await db.erpCostRows.toCollection().first();
+  const decision = calculateWarehouseCostDecision({ warehouseSku:'WH', period:'2026-08', purchaseRecords:
+    row.purchaseRecords.map(record => ({ ...record, unitPrice: Math.max(5, record.unitPrice) })) });
+  await db.erpCostRows.update(row.id, { purchaseRecords:decision.purchaseRecords, costDecision:decision,
+    unitCost:decision.unitCost, selectedRecordIds:decision.selectedRecordIds });
+  await db.ledgers.add({ id:'J', workspaceId:'W', period:'2026-07', status:'draft' });
+  const list = async () => (await withCurrentLedgerResults([{id:'L'},{id:'J'}]))[0];
+  const configure = async (rate, count, amount) => {
+    await updateLedgerWarehouseRate('L', rate);
+    const common = { workspaceId:'W', ledgerId:'L', period:'2026-08', mode:'manual' };
+    for (const input of [
+      {...common, kind:'dispatch', adoptedQuantityExact:count, rows:[]},
+      {...common, kind:'deduction', rows:[{kind:'deduction', manual:true, store:'甲', signedAmountExact:amount, sourceRow:1}]},
+    ]) await adoptMonthlySupplement(input, await previewMonthlySupplement(input));
+  };
+  const verify = async (unit, profit) => {
+    expect((await list()).currentResult).toMatchObject({ profitExact:profit, deductionStatus:'complete' });
+    const input = {ledgerId:'L',kind:'financial'};
+    const preview = await previewProfitReport(input);
+    const report = await saveProfitReport(input, {expectedFingerprint:preview.fingerprint});
+    expect(report.totalsExact).toMatchObject({revenueExact:'40', purchaseCostExact:String(2 * unit), profitExact:profit});
+    expect((await list()).currentResult.profitExact).toBe(profit);
+    return report;
+  };
+  await configure(0.75, '3', '1.239');
+  const original = await verify(9, '21.511');
+  let approval;
+  for (const [price, other, profit, otherProfit] of [[8,5,'23.511','29.511'], [3,3,'33.511','33.511'], [0,0,'39.511','39.511']]) {
+    approval = await saveManualCostOverride({...manualScope, unitCost:price});
+    await verify(price, profit);
+    await toggleAccountingMode('W');
+    await verify(other, otherProfit);
+    await toggleAccountingMode('W');
+  }
+  await toggleAccountingMode('W');
+  await configure(1.25, '4', '-0.414545454545455');
+  await revokeManualCostOverride({ledgerId:'L', approvalId:approval.id});
+  await verify(5, '32.914545454545455');
+  await toggleAccountingMode('W');
+  await verify(9, '24.914545454545455');
+  expect((await readProfitReportDownload(original.id)).report.fileBase64).toBe(original.fileBase64);
+});
 
 it('reconciles daily profit with the monthly profit page after manual, mode and warehouse changes', async () => {
   const source = await db.salesRows.toCollection().first();

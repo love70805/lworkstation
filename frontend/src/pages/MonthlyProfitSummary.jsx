@@ -11,7 +11,7 @@ export default function MonthlyProfitSummary({ summary, ledger, hasProcurement, 
   const productLabel = hasProcurement ? '商品利润（含店铺代采）' : '商品利润';
   const profitSources = hasDispatch ? productLabel+' + 代发仓储节省' : productLabel;
   return <section className="profit-monthly-summary" aria-label="整月利润汇总">
-    <p>整月合计 · 全部店铺<span>按整月台账计算</span></p>
+    <p>整月合计<span>全部店铺</span></p>
     {summary.status === 'error' ? <p role="alert">整月汇总读取失败：{summary.error} 请在本月报告中重新读取。</p> : null}
     <div className="profit-summary-strip profit-summary-monthly" aria-live="polite">
       <div className="profit-summary-item"><span>代发金额</span><MetricAmount>{ready ? hasDispatch ? money(summary.dispatchAmountExact) : '未录入' : summary.status === 'error' ? '读取失败' : '正在读取…'}</MetricAmount>

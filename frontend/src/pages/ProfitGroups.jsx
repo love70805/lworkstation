@@ -5,6 +5,7 @@ import { DataTableRows } from '../components/DataTable';
 import TableScrollArea from '../components/TableScrollArea';
 import { Button } from '../components/UI';
 import { groupedAmount } from '../domain/profitAmounts';
+import { formatAccountingUnitCost } from '../lib/profitPrecision';
 import { isProcurement } from '../domain/procurementIdentity';
 import { summarizeProfitGroups } from '../lib/profit';
 import { readProfitViewState, saveProfitViewState } from '../lib/profitViewState';
@@ -42,28 +43,57 @@ function ProfitVariants({ group, columns, groupRef }) {
   </>;
 }
 
+function groupValue(group, field) {
+  const money = value => '¥' + groupedAmount(value, 2);
+  const pending = <span className="pending-text">待核对</span>;
+  switch (field) {
+    case 'qty': return groupedAmount(group.quantityExact);
+    case 'revenue': return money(group.revenueExact);
+    case 'unitCost': {
+      const item = group.variants[0];
+      if (group.variants.length > 1) return <span className="profit-cost-range">按 SKU 查看</span>;
+      return item.unitCost != null ? formatAccountingUnitCost(item.unitCostExact ?? item.unitCost, item.accountingMode) : '—';
+    }
+    case 'purchaseCost': return group.finalizable ? money(group.purchaseCostExact) : pending;
+    case 'warehouseCost': return money(group.warehouseCostExact);
+    case 'profit': return group.finalizable
+      ? <b className={Number(group.profitExact) < 0 ? 'profit-negative' : 'profit-positive'}>{money(group.profitExact)}</b> : pending;
+    case 'costStatus': return group.finalizable
+      ? <span className="profit-positive">成本已齐</span>
+      : <span className="pending-text">{group.missingCount} 条待核对</span>;
+    default: return null;
+  }
+}
+
 function ProfitGroup({ group, columns, open, onToggle }) {
   const headingId = useId();
   const groupRef = useRef(null);
   const label = group.platformSkc ? `SKC ${group.platformSkc}` : group.supplierNumber ? `供方货号 ${group.supplierNumber}` : group.groupSkc || '未填平台 SKC';
   return <tbody className="profit-skc-group" aria-labelledby={headingId} ref={groupRef}>
-    <tr><th scope="rowgroup" className="profit-group-label" colSpan={columns.length}>
-      <button type="button" className="profit-group-toggle" aria-expanded={open} onClick={() => onToggle(group.id)}>
-        <ChevronRight size={15} aria-hidden="true" />
-        <strong id={headingId}>{group.store}{isProcurement(group.variants[0]) ? '代采' : ''} · {label}{group.platformSkc && group.supplierNumber && <small>供方货号 {group.supplierNumber}</small>}</strong>
-        <span>{group.skuCount} 个 SKU · {groupedAmount(group.quantityExact ?? group.qty)} 件 · 销售 ¥{groupedAmount(group.revenueExact ?? group.revenue, 2)} · 利润 <b className={group.finalizable ? Number(group.profitExact ?? group.profit) < 0 ? 'profit-negative' : 'profit-positive' : 'pending-text'}>{group.finalizable ? `¥${groupedAmount(group.profitExact ?? group.profit, 2)}` : '待核对'}</b></span>
-      </button>
-    </th></tr>
+    <tr className="profit-group-summary" onClick={event => {
+      if (!event.target.closest('button') && !window.getSelection()?.toString()) onToggle(group.id);
+    }}>
+      <th scope="rowgroup" className="profit-group-label">
+        <button type="button" className="profit-group-toggle" aria-expanded={open} onClick={() => onToggle(group.id)}>
+          <ChevronRight size={15} aria-hidden="true" />
+          <strong id={headingId}>{group.store}{isProcurement(group.variants[0]) ? '代采' : ''} · {label}
+            <small>{group.skuCount} 个 SKU{group.platformSkc && group.supplierNumber && ' · 供方货号 ' + group.supplierNumber}</small>
+          </strong>
+        </button>
+      </th>
+      {columns.slice(1).map(column => {
+        const field = column.id ?? column.accessorKey;
+        return <td key={field} style={column.meta?.cellStyle}>{groupValue(group, field)}</td>;
+      })}
+    </tr>
     {open && <ProfitVariants group={group} columns={columns} groupRef={groupRef} />}
   </tbody>;
 }
 
-export default function ProfitGroups({ groups, groupCache, columns, skcCount, storeSkuCount, stateKey, initiallyExpanded = false, expandRequest = 0 }) {
+export default function ProfitGroups({ groups, groupCache, columns, stateKey, initiallyExpanded = false, expandRequest = 0 }) {
   const [page, setPage] = useState(() => readProfitViewState(stateKey).page);
   const [expandAll, setExpandAll] = useState(() => readProfitViewState(stateKey).expandAll ?? initiallyExpanded);
   const [exceptions, setExceptions] = useState(() => readProfitViewState(stateKey).exceptions ?? []);
-  const tableRef = useRef(null);
-  const hasRows = groups.length > 0;
   const scroll = useRef(null);
   const tableId = useId();
   const previousPage = useRef(page);
@@ -72,35 +102,6 @@ export default function ProfitGroups({ groups, groupCache, columns, skcCount, st
   const current = Math.min(page, count - 1);
   const pageGroups = useMemo(() => summarizeProfitGroups(groups.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE), groupCache),
     [groups, current, groupCache]);
-  useLayoutEffect(() => {
-    const table = tableRef.current;
-    if (!table) return;
-    const topbar = document.querySelector('.topbar');
-    let frame;
-    // The horizontal scroll frame clips native sticky positioning. Move the real header
-    // within the table so its columns also follow horizontal scrolling and resizing.
-    const alignHeader = () => {
-      const bounds = table.getBoundingClientRect();
-      const top = topbar?.getBoundingClientRect().bottom ?? 0;
-      const limit = Math.max(0, bounds.height - table.tHead.offsetHeight);
-      const offset = Math.min(Math.max(0, top - bounds.top), limit);
-      table.tHead.style.transform = 'translateY(' + offset + 'px)';
-      frame = undefined;
-    };
-    const schedule = () => { if (frame === undefined) frame = requestAnimationFrame(alignHeader); };
-    alignHeader();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-    observer?.observe(table);
-    observer?.observe(document.body);
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      cancelAnimationFrame(frame);
-    };
-  }, [hasRows]);
   useLayoutEffect(() => {
     if (!expandRequest || handledExpansion.current === expandRequest) return;
     handledExpansion.current = expandRequest;
@@ -116,24 +117,30 @@ export default function ProfitGroups({ groups, groupCache, columns, skcCount, st
     previousPage.current = current;
   }, [current]);
   const toggleGroup = id => setExceptions(previous => previous.includes(id) ? previous.filter(key => key !== id) : [...previous, id]);
+  // Keep the bulk action meaningful after users individually toggle every group,
+  // including when a refreshed snapshot removes a former exception.
+  const exceptionIds = useMemo(() => new Set(exceptions), [exceptions]);
+  const inverted = exceptionIds.size >= groups.length && groups.length > 0 && groups.every(group => exceptionIds.has(group.id));
+  const collapseAll = inverted ? !expandAll : expandAll;
   return <>
-    <div className="profit-table-heading">
-      <div><h2>月度利润明细</h2><p>点分组查看 SKU 明细。金额单位为人民币（CNY）。</p></div>
+    {groups.length > 1 && <div className="profit-table-heading">
       <div className="profit-table-tools">
-        <span className="profit-filter-count">当前 {skcCount} 个平台 SKC · {storeSkuCount} 条店铺 SKU</span>
-        {groups.length > 1 && <Button variant="ghost" aria-expanded={expandAll} aria-controls={tableId} onClick={() => { setExpandAll(!expandAll); setExceptions([]); }}>
-          {expandAll ? '收起全部明细' : '展开全部明细'}
-        </Button>}
+        {count > 1 && <select aria-label="利润分组页码" value={current} onChange={event => setPage(Number(event.target.value))}>
+          {Array.from({ length: count }, (_, index) => <option key={index} value={index}>第 {index + 1} / {count} 页</option>)}
+        </select>}
+        <Button variant="ghost" aria-expanded={collapseAll} aria-controls={tableId} onClick={() => { setExpandAll(!collapseAll); setExceptions([]); }}>
+          {collapseAll ? '收起全部明细' : '展开全部明细'}
+        </Button>
       </div>
-    </div>
+    </div>}
     <div className="profit-groups-list" ref={scroll}>
-      {groups.length ? <TableScrollArea label="商品成本明细">
-        <table ref={tableRef} id={tableId} className="data-table profit-table" aria-label="商品成本明细">
+      {groups.length ? <TableScrollArea label="商品成本明细" stickyHeader>
+        <table id={tableId} className="data-table profit-table" aria-label="商品成本明细">
           <thead><tr>{columns.map(column => <th key={column.id ?? column.accessorKey} scope="col" style={column.meta?.headerStyle}>{column.header}</th>)}</tr></thead>
-          {pageGroups.map(group => <ProfitGroup key={group.id} group={group} columns={columns} open={expandAll !== exceptions.includes(group.id)} onToggle={toggleGroup} />)}
+          {pageGroups.map(group => <ProfitGroup key={group.id} group={group} columns={columns} open={expandAll !== exceptionIds.has(group.id)} onToggle={toggleGroup} />)}
         </table>
       </TableScrollArea> : <p className="no-results">没有符合筛选条件的商品。</p>}
     </div>
-    <nav className="profit-groups-pagination" aria-label="利润商品分页"><span>共 {groups.length} 个分组 · {current + 1} / {count} 页</span><Button disabled={current === 0} onClick={() => setPage(current - 1)}>上一页</Button><Button disabled={current + 1 === count} onClick={() => setPage(current + 1)}>下一页</Button></nav>
+    {count > 1 && <nav className="profit-groups-pagination" aria-label="利润商品分页"><span>共 {groups.length} 个分组 · {current + 1} / {count} 页</span><Button disabled={current === 0} onClick={() => setPage(current - 1)}>上一页</Button><Button disabled={current + 1 === count} onClick={() => setPage(current + 1)}>下一页</Button></nav>}
   </>;
 }

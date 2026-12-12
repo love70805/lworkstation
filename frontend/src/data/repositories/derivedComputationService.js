@@ -1,6 +1,6 @@
 import { computeDerived } from '../../workers/derivedComputations';
 import { REPORT_FORMULA_VERSION } from '../../domain/profitReports';
-import { cachedDerived, assertSourceRevision } from '../db/derivedCache';
+import { cachedDerived, assertSourceRevision, derivedValueBytes } from '../db/derivedCache';
 import { ledgerSnapshotRevision } from './ledgerReadCache';
 import { inventoryCalculationRevision, inventoryLowestRevision } from '../db/inventoryRevisions';
 
@@ -17,6 +17,19 @@ function retainWorker(worker) {
   idleWorkers.push(entry);
 }
 let pageJob = Promise.resolve();
+// Reuse the initialized worker for small, sequential month projections. Larger
+// page jobs expand packed columns into many objects and should release the heap.
+const MAX_REUSABLE_PAGE_BYTES = 4 * 1024 * 1024;
+function canRetainWorker(kind, input) {
+  if (!input.pageChunks) return true;
+  if (kind !== 'profit-page-sales' && kind !== 'selection-facts') return false;
+  let rows = 0;
+  for (const chunk of input.pageChunks) {
+    rows += chunk.count;
+    if (rows > 12000) return false;
+  }
+  return derivedValueBytes(input, MAX_REUSABLE_PAGE_BYTES) <= MAX_REUSABLE_PAGE_BYTES;
+}
 export function runDerivedComputation(kind, input, options = {}) {
   if (!input.pageChunks) return runWorker(kind, input, options);
   const result = pageJob.then(() => runWorker(kind, input, options));
@@ -39,7 +52,7 @@ function runWorker(kind, input, { signal, onProgress } = {}) {
       finished = true;
       signal?.removeEventListener('abort', onAbort);
       worker.onmessage = null; worker.onerror = null;
-      if (error || input.pageChunks) worker.terminate(); else retainWorker(worker);
+      if (error || !canRetainWorker(kind, input)) worker.terminate(); else retainWorker(worker);
       error ? reject(error) : resolve(value);
     };
     const onAbort = () => finish(cancelled());

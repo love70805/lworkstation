@@ -2,7 +2,7 @@ function safeFileName(value) {
   return value.replace(/[^a-z0-9._-]+/gi, "-").replace(/-+/g, "-");
 }
 
-export function exportWorkbook(rows, fileName, sheetName = "Export") {
+export function exportWorkbook(rows, fileName, sheetName = "Export", columns) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("../workers/import.worker.js", import.meta.url), { type: "module" });
     const requestId = crypto.randomUUID();
@@ -35,6 +35,6 @@ export function exportWorkbook(rows, fileName, sheetName = "Export") {
       worker.terminate();
       reject(new Error("表格后台任务执行失败。"));
     };
-    worker.postMessage({ type: "export", requestId, rows, sheetName });
+    worker.postMessage({ type: "export", requestId, rows, sheetName, columns });
   });
 }

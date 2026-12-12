@@ -23,7 +23,7 @@ export function computeDerived(kind, input) {
   if (kind === 'report-source-fingerprint') return reportSourceFingerprint(input);
   if (kind === 'cost-coverage') return calculateLedgerCostCoverage(input);
   if (kind === 'profit-page-coverage') return calculateLedgerCostCoverage(input, profitCostWithinPeriod);
-  if (kind === 'profit-page-sales') return packProfitSaleGroups(prepareProfitPageSales(input.rows));
+  if (kind === 'profit-page-sales') return packProfitSaleGroups(prepareProfitPageSales(input.rows, { overviewOnly:input.overviewOnly }));
   if (kind === 'cost-reconciliation') return reconcileErpCostRows(input);
   if (kind === 'pending-erp-anomalies') return previewPendingErpCostAnomalies(input);
   if (kind === 'erp-anomaly-review') return previewErpCostAnomalyReview(input);

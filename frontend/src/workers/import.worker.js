@@ -203,6 +203,21 @@ self.onmessage = async ({ data }) => {
 
     if (type === "export") {
       const worksheet = XLSX.utils.json_to_sheet(data.rows);
+      if (data.columns && data.rows.length) {
+        // Set the display format on numeric cells only. Formulas and the
+        // formula bar in WPS/Excel still see the original, unrounded value.
+        const range = XLSX.utils.decode_range(worksheet["!ref"]);
+        worksheet["!cols"] = Array.from({ length:range.e.c + 1 }, (_, c) => {
+          const header = worksheet[XLSX.utils.encode_cell({r:0,c})].v;
+          const { width, format } = data.columns[header] ?? {};
+          if (format) for (let r = 1; r <= range.e.r; r++) {
+            const cell = worksheet[XLSX.utils.encode_cell({r,c})];
+            if (cell?.t === "n") cell.z = format;
+          }
+          return { wch:width ?? 14 };
+        });
+        worksheet["!autofilter"] = {ref:worksheet["!ref"]};
+      }
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, data.sheetName.slice(0, 31));
       const bytes = XLSX.write(workbook, { bookType: "xlsx", type: "array", compression: true });

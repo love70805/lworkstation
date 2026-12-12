@@ -11,6 +11,10 @@ import { readCostSaleIdentities } from './repositories/costActionSources';
 import { readActionCostRows } from './repositories/profitCostIndex';
 import { readProfitPageSales, warmImportedProfitSales } from './repositories/profitPageSalesRepository';
 import { getLedgerSnapshot } from './repositories/profitRepository';
+import { withCurrentLedgerResults } from './repositories/ledgerOverviewRepository';
+import { readTopCostProducts } from './repositories/workspaceCostObservation';
+import * as pageSales from './repositories/profitPageSalesRepository';
+import { toggleAccountingMode, accountingRateKey } from './repositories/inventoryAccountingRepository';
 import { readCachedReportProducts } from './repositories/derivedComputationService';
 import { buildReportProducts } from '../domain/profitReports';
 import { readMonthlyReportState } from './repositories/profitReportRepository';
@@ -37,6 +41,116 @@ beforeEach(async () => {
   await db.salesRows.add({ workspaceId: 'W', ledgerId: 'L', store: '甲', platformSku: 'A', quantity: 1, amount: 0.009, amountExact: '0.009', sourceAddedDate: '2026-08-01' });
 });
 afterEach(async () => { await db.delete(); await derivedCacheDb.delete(); vi.unstubAllGlobals(); });
+
+it('reuses a compact list after memory eviction, without sharing mutable totals or exposing another workspace', async () => {
+  await db.salesRows.toCollection().modify({platformSkc:'SC'});
+  const read = () => withCurrentLedgerResults([{ id:'L' }, null, { id:'L' }]);
+  const first = await read();
+  expect(first).toHaveLength(1);
+  expect(first[0].summary.revenueExact).toBe('0.009');
+  first[0].summary.revenueExact = '999';
+  first[0].currentResult.state = 'current';
+  clearDerivedMemory();
+  const fetch = vi.spyOn(db.costApprovals, 'where');
+  try {
+    const [again] = await firstLiveResult(read);
+    expect(again.summary.revenueExact).toBe('0.009');
+    expect(again.currentResult.state).toBe('pending');
+    expect(fetch).not.toHaveBeenCalled();
+    await setActiveMemberContext({ workspaceId:'other', memberId:'M' });
+    expect(await read()).toEqual([]);
+    await setActiveMemberContext({ workspaceId:'W', memberId:'M' });
+    expect((await read())[0].summary.revenueExact).toBe('0.009');
+  } finally { fetch.mockRestore(); }
+});
+
+it('preserves old totals without inferring profit from absent details, then uses the restored rows', async () => {
+  const summary = { revenue:31.2, revenueExact:'31.208', quantity:7, sourceRowCount:1 };
+  const archived = { id:'ARCH', workspaceId:'W', period:'2026-05', summary };
+  await db.ledgers.add(archived);
+  const read = async () => (await withCurrentLedgerResults([archived]))[0];
+  const stored = await read();
+  expect(stored.summary).toMatchObject({ revenueExact:'31.208', quantityExact:'7' });
+  expect(stored.currentResult).toMatchObject({ state:'summary_only', profit:null, deductionStatus:null, needsAttention:true });
+  await db.salesRows.add({workspaceId:'W', ledgerId:'ARCH', store:'乙', platformSku:'B', platformSkc:'SC', quantity:3, amount:12});
+  expect((await read()).summary).toMatchObject({ revenueExact:'12', quantityExact:'3' });
+  expect((await db.ledgers.get('ARCH')).summary).toEqual(summary);
+});
+
+it('keeps a warm list live for equal-count sales edits, rate corrections, mode changes and moved records', async () => {
+  await db.salesRows.toCollection().modify({platformSkc:'SC'});
+  const old = { id:'OLD', workspaceId:'W', period:'2026-07', warehouseRate:0.7 };
+  await db.ledgers.put(old);
+  const id = await db.salesRows.add({workspaceId:'W', ledgerId:old.id, store:'乙', platformSku:'B', platformSkc:'SCB', quantity:1, amount:11, amountExact:'11'});
+  const read = () => withCurrentLedgerResults([{ id:'L' }, old]);
+  await read();
+  let current, failure;
+  const sub = liveQuery(read).subscribe({ next:rows=>{current=rows;}, error:error=>{failure=error;} });
+  const expectRows = (a,b) => vi.waitFor(()=>{
+    expect(failure).toBeUndefined();
+    expect(current?.map(row=>row.summary.revenueExact)).toEqual([a,b]);
+  });
+  try {
+    await expectRows('0.009','11');
+    await db.salesRows.update(id, {amount:22, amountExact:'22'});
+    await expectRows('0.009','22');
+    await db.salesRows.update(id, {ledgerId:'L'});
+    await expectRows('22.009','0');
+    expect(current[1].currentResult).toMatchObject({state:'empty', profit:null, needsAttention:true});
+    expect(current[1].status).toBe('draft');
+    await db.settings.put({ key:accountingRateKey(old),value:1.25 });
+    await vi.waitFor(()=>expect(current[1].warehouseRate).toBe(1.25));
+    const mode = await toggleAccountingMode('W');
+    await vi.waitFor(()=>expect(current.map(row=>row.accountingMode)).toEqual([mode,mode]));
+    await db.ledgers.delete('OLD');
+    await vi.waitFor(()=>expect(current.map(row=>row.id)).toEqual(['L']));
+    expect(failure).toBeUndefined();
+  } finally { sub.unsubscribe(); }
+});
+
+it('reuses only a full newest-first ranking and refreshes it for equal-count sales edits or unavailable clocks', async () => {
+  await db.salesRows.toCollection().modify({platformSkc:'SC'});
+  const months = ['07','06'].map(month => ({ id:month, workspaceId:'W', period:'2026-' + month, warehouseRate:0 }));
+  await db.ledgers.bulkAdd(months);
+  const sale = {workspaceId:'W', store:'甲', platformSku:'B', platformSkc:'SB', quantity:1, amount:7, amountExact:'7'};
+  const saleId = await db.salesRows.add({...sale, ledgerId:'07'});
+  await db.salesRows.add({...sale, ledgerId:'06', platformSku:'C', platformSkc:'SC2', amount:10, amountExact:'10'});
+  const read = async () => (await readTopCostProducts('W')).map(item=>[item.sku,item.recentRevenue]);
+  await withCurrentLedgerResults([{id:'L'},months[0]]);
+  expect(await read()).toEqual([['C','10'],['B','7'],['A','0.009']]);
+  // Change all rows so that the next full list visits each month's sales.
+  await db.salesRows.toCollection().modify({attribute:'蓝色'});
+  await withCurrentLedgerResults([{id:'L'},...months]);
+  clearDerivedMemory();
+  const get = vi.spyOn(pageSales, 'readProfitPageSales');
+  try {
+    expect(await read()).toEqual([['C','10'],['B','7'],['A','0.009']]);
+    expect(get.mock.calls.filter(([,options])=>options?.overviewOnly)).toHaveLength(0);
+    await db.salesRows.update(saleId,{amount:18,amountExact:'18'});
+    expect((await read())[0]).toEqual(['B','18']);
+  } finally { get.mockRestore(); }
+  const write = vi.spyOn(localStorage,'setItem').mockImplementation(()=>{ throw new Error('quota'); });
+  try {
+    await db.salesRows.update(saleId,{amount:2,amountExact:'2'});
+    expect(await read()).toEqual([['C','10'],['B','2'],['A','0.009']]);
+  } finally { write.mockRestore(); }
+});
+
+it('drops stale summaries if clocks cannot be written or a sales edit is rolled back', async () => {
+  await db.salesRows.toCollection().modify({platformSkc:'SC'});
+  const read = async () => (await withCurrentLedgerResults([{id:'L'}, {id:'absent'}]))[0].summary.revenueExact;
+  expect(await read()).toBe('0.009');
+  const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('storage full'); });
+  try {
+    await db.salesRows.toCollection().modify({amount:9,amountExact:'9'});
+    expect(await read()).toBe('9');
+  } finally { write.mockRestore(); }
+  await expect(db.transaction('rw',db.salesRows,async()=>{
+    await db.salesRows.toCollection().modify({amount:33,amountExact:'33'});
+    throw new Error('test rollback');
+  })).rejects.toThrow('test rollback');
+  expect(await read()).toBe('9');
+});
 it('prepares imported profit sales at idle and the next page reuses the same calculation', async () => {
   const ledger = await db.ledgers.get('L');
   const idle = vi.fn();
@@ -357,8 +471,13 @@ it('rejects a revision change while sidecar persistence is queued', async () => 
 });
 
 it('bounds disposable disk entries and preserves source data', async () => {
+  const overview = { scope:['W'], formula:'navigation-summary', navigation:true, compute:vi.fn(()=>[1,2]) };
+  await cachedDerived(overview);
   for (let index = 0; index < 30; index++) await cachedDerived({ scope: [index], formula: 'bound', compute: () => index });
   expect(await derivedCacheDb.entries.count()).toBe(24);
+  clearDerivedMemory();
+  expect(await cachedDerived(overview)).toEqual([1,2]);
+  expect(overview.compute).toHaveBeenCalledOnce();
   expect(await db.salesRows.count()).toBe(1);
 });
 
