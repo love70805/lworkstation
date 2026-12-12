@@ -98,7 +98,7 @@ git -c push.followTags=false push "--force-with-lease=refs/heads/${name}:" origi
 
 | 要查的内容 | 入口 |
 | --- | --- |
-| 当前软件用法 | [2.0 使用指南](USER_GUIDE_2.0.md) |
+| 当前软件用法 | [使用指南](USER_GUIDE.md) |
 | 当前版本、通道、安装包哈希 | [发布状态](RELEASE_STATUS.md)、[候选登记](../releases/README.md) |
 | 当前范围和未决事项 | [任务看板](CODEX_TASK_BOARD.md) |
 | 各版本交付 | [近期版本与对应 PR](#近期版本与对应-pr) · [截至 2.0.0 的发布索引](archive/RELEASE_INDEX_2026_11_05.md) · [全部 Releases](https://github.com/love70805/lworkstation/releases) |
