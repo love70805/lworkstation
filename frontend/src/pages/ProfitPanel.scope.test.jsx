@@ -63,8 +63,11 @@ it('replaces profit scope through all → 甲 → 乙 and never renders sales an
  for(const [store,revenue] of [['all','40'],['甲','10'],['乙','30']]){
   if(store!=='all')await act(async()=>Simulate.change(container.querySelector('.profit-workspace-controls select'),{target:{value:store}}));
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,30));});
-  expect(container.querySelectorAll('.profit-summary-products')).toHaveLength(1);
-  expect(container.querySelectorAll('.profit-summary-monthly')).toHaveLength(1);
+  const controls=container.querySelector('.profit-workspace-controls');
+  expect(controls.textContent).toContain('月度账本');
+  expect(controls.textContent).not.toMatch(/精简汇总|展开汇总/);
+  expect(container.querySelectorAll('.profit-summary-products .profit-summary-item')).toHaveLength(4);
+  expect(container.querySelectorAll('.profit-summary-monthly .profit-summary-item')).toHaveLength(3);
   expect(container.querySelectorAll('.sales-analytics')).toHaveLength(0);
   expect(container.querySelector('.profit-summary-products .profit-summary-item strong').textContent).toBe(`¥${revenue}.00`);
   expect(container.querySelector('.profit-workspace-controls select').value).toBe(store);

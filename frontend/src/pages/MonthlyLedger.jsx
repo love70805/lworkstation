@@ -175,7 +175,7 @@ export default function MonthlyLedger() {
 
       {result && !result.error && items.length > 0 ? <div className="summary-metrics ledger-stat-grid">
         <SummaryMetric className="ledger-stat" icon={CalendarDays} label="已建立月份" value={items.length} />
-        <SummaryMetric className="ledger-stat ledger-annual-profit" icon={TrendingUp} label={currentYear + ' 年当前利润'}
+        <SummaryMetric className="ledger-stat ledger-annual-profit" icon={TrendingUp} tone="success" label={currentYear + ' 年当前利润'}
           value={loadingResults ? '正在核算…' : currentProfits.length ? money(displayMoneyToCents(yearProfit)) : '--'}
           detail={<>{loadingResults ? '月份已加载，正在读取利润摘要' : `扣款齐全 ${deductionCounts[0]} 月 · 部分扣款 ${deductionCounts[1]} 月 · 未扣款 ${deductionCounts[2]} 月`}
             {!loadingResults && yearResults.length > currentProfits.length && <><br />未计入 {yearResults.length - currentProfits.length} 个待核算月份</>}</>} />

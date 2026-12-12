@@ -93,6 +93,7 @@ it('keeps the selected month even when an older one was recalculated last, witho
   const oct = {id:'O',period:'2026-10',status:'ready',updatedAt:'2026-12-03',summary:{revenue:20,quantity:3}};
   const nov = {id:'N',period:'2026-11',status:'ready',updatedAt:'2026-12-01',summary:{revenue:50,quantity:4}};
   const metrics = () => container.querySelector('.dashboard-metric-grid').textContent;
+  const profitAmount = () => container.querySelector('[title="核对本月全部店铺的利润"] strong');
   const select = async selected => {
     mocks.scope = { ready: true, context: { selected, query: 'ledger=' + selected.id, store:'甲店' } };
     await render([nov,oct]);
@@ -104,17 +105,24 @@ it('keeps the selected month even when an older one was recalculated last, witho
   expect(metrics()).toContain('2026-11 销售额');
   expect(metrics()).toContain('50.00');
   expect(metrics()).toContain('14.25');
+  expect(profitAmount().dataset.money).toBe('amount');
   expect(metrics()).toContain('全部店铺');
   await select(oct);
   expect(metrics()).toContain('2026-10 利润');
   expect(metrics()).toContain('20.00');
   expect(metrics()).not.toContain('14.25');
+  expect(profitAmount().dataset.money).toBeUndefined();
   mocks.month = {source:oct,refresh:0,ledger:{...oct,currentResult:{profit:null,label:'待补成本'}}};
   await select(oct);
   expect(metrics()).toContain('待补成本');
+  expect(profitAmount().dataset.money).toBeUndefined();
   mocks.month.ledger.currentResult={profit:0,label:'本月利润'};
   await select(oct);
-  expect(container.querySelector('.dashboard-metric-card:last-child strong').textContent).toMatch(/0\.00$/);
+  expect(profitAmount().textContent).toMatch(/0\.00$/);
+  mocks.month.ledger.currentResult={profit:-31.25,label:'本月利润'};
+  await select(oct);
+  expect(profitAmount().dataset.money).toBe('negative');
+  expect(profitAmount().textContent).toMatch(/-.*31\.25$/);
 });
 it('uses current coverage for an older month without a stored missing count even before deductions arrive', async () => {
   const selected = { id: 'old', period: '2026-11', status: 'ready', costSummary: { matchedCount: 3 } };
