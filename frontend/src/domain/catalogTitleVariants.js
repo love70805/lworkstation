@@ -9,8 +9,12 @@ const pack = /(?<![A-Za-z0-9.])\d+\s*(?:pcs?|个|件|只|枚|对|双|条|片|支
 const measurement = /(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?:\s*(?:cm|mm|厘米|毫米|米)?\s*[x×*]\s*\d+(?:\.\d+)?){0,2}\s*(?:cm|mm|ml|厘米|毫米|米|毫升)(?![a-z])/giu;
 // A counted mix such as “2白色+2黑色” can prefix a title. Only try
 // removing the complete mix, never a bare numeral or part of a model.
-const countedColor = String.raw`[1-9]\d?\s*(?:深|浅)?[黑白红蓝绿黄紫粉灰棕橙米银金杏]{1,3}色`;
-const colorMix = new RegExp(String.raw`^(?:${countedColor}\s*\+\s*){1,5}${countedColor}`, 'u');
+// The extension imports the workbook reader only. Keep this initialization
+// removable when catalog title inference is absent from the bundle.
+const colorMix = /* @__PURE__ */ (() => {
+  const countedColor = String.raw`[1-9]\d?\s*(?:深|浅)?[黑白红蓝绿黄紫粉灰棕橙米银金杏]{1,3}色`;
+  return new RegExp(String.raw`^(?:${countedColor}\s*\+\s*){1,5}${countedColor}`, 'u');
+})();
 const style = /[单双](?:[\p{Script=Han}]{1,2}?款|座)|(?<![A-Za-z0-9])[A-Z]\s*款(?!式)/gu;
 const axes = [PACK, COLOR, SIZE, STYLE];
 const protectedValue = /配件|替换|备用|底座|套装|组合|型号|系列|版本|适配|接口|[A-Za-z]\d|\d[A-Za-z]/i;
