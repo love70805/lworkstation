@@ -7,6 +7,10 @@ const sizes = /(?<![A-Za-z0-9])(?:X{0,4}[SL]|M|mini)\s*(?:码|号)|(?:加大|特
 const bareSize = /(?<![A-Za-z0-9])(?:X{0,4}[SL]|M|mini)(?![A-Za-z0-9]|型|形|系列)/giu;
 const pack = /(?<![A-Za-z0-9.])\d+\s*(?:pcs?|个|件|只|枚|对|双|条|片|支)(?:装)?(?![A-Za-z]|装|套|组合)/giu;
 const measurement = /(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?:\s*(?:cm|mm|厘米|毫米|米)?\s*[x×*]\s*\d+(?:\.\d+)?){0,2}\s*(?:cm|mm|ml|厘米|毫米|米|毫升)(?![a-z])/giu;
+// A counted mix such as “2白色+2黑色” can prefix a title. Only try
+// removing the complete mix, never a bare numeral or part of a model.
+const countedColor = String.raw`[1-9]\d?\s*(?:深|浅)?[黑白红蓝绿黄紫粉灰棕橙米银金杏]{1,3}色`;
+const colorMix = new RegExp(String.raw`^(?:${countedColor}\s*\+\s*){1,5}${countedColor}`, 'u');
 const style = /[单双](?:[\p{Script=Han}]{1,2}?款|座)|(?<![A-Za-z0-9])[A-Z]\s*款(?!式)/gu;
 const axes = [PACK, COLOR, SIZE, STYLE];
 const protectedValue = /配件|替换|备用|底座|套装|组合|型号|系列|版本|适配|接口|[A-Za-z]\d|\d[A-Za-z]/i;
@@ -19,6 +23,31 @@ const isSubject = name => /[\p{Script=Han}A-Za-z]{2}/u.test(name)
 const optionLabel = /^(颜色|色号|花色|图案|印花|主题|尺码|尺寸|规格|款式|型号)\s*[:：]\s*(.+)$/u;
 const hue = /(?:透明|玫瑰金|黑|白|红|蓝|绿|黄|紫|粉|灰|棕|橙|米|银|金|咖|杏|橘)(?:色)?$/u;
 const optionWord = /^[\p{Script=Han}]{2,12}$/u;
+
+// Optional editor action only. A missing ERP name never authorises an
+// automatic write. Different options must share the same descriptive words.
+export function titleFromOptionLabels(labels = []) {
+  if (!labels.length) return '';
+  const description = /^[\p{Script=Han}]{4,24}$/u;
+  const usable = value => description.test(value) && !/色$|款$|尺码|均码|随机|默认|通用|混装|混色|未填写|待确认|无属性|暂无/u.test(value);
+  if (labels.length === 1) {
+    const value = text(labels[0]);
+    const color = value.match(colors)?.[0];
+    const subject = color && value.startsWith(color) ? value.slice(color.length) : value;
+    return subject.length >= 3 && usable(value) && !variantOnly(value, { values: new Map() }) ? value : '';
+  }
+  const subjects = new Set();
+  for (const label of labels) {
+    const value = text(label);
+    const color = value.match(colors)?.[0];
+    if (!color || !value.startsWith(color)) return '';
+    const subject = value.slice(color.length).replace(/\s*\d{1,4}\s*(?:pcs?|件|个)(?:\/\d{1,3}sets?)?$/iu, '').trim();
+    if (!usable(subject) || protectedValue.test(subject)) return '';
+    subjects.add(subject);
+    if (subjects.size > 1) return '';
+  }
+  return [...subjects][0];
+}
 
 function evidenceValues(attribute, specs) {
   const values = new Map(), bracketed = new Set();
@@ -94,6 +123,13 @@ function segments(title, evidence, keepCommonWords) {
       if (axis === SIZE && /^(?:型|形|系列)/u.test(title.slice(end))) continue;
       if (token.length === 1 && axis === COLOR && at > 0 && !edgeSeparator.test(title[at-1])) continue;
       const ending = axis === COLOR && keepCommonWords ? token.match(hue)?.[0] : '';
+      // Suppliers also put the entire product subject in a colour field.
+      // Try retaining it when siblings differ only by an attested size.
+      if (axis === COLOR && keepCommonWords && !ending) {
+        const finish = /^[黑白红蓝绿黄紫粉灰棕橙米银金杏]{2,4}(?=(?:整|全)(?:套|组))/u.exec(token);
+        if (finish) spans.push({start:at,end:at+finish[0].length,axis,attested:true});
+        continue;
+      }
       const keep = ending && token.length-ending.length >= 3 ? token.length-ending.length : 0;
       spans.push({start:at+keep,end,axis,attested:true});
     }
@@ -139,6 +175,11 @@ export function variantOnly(title, evidence) {
 export function titleHypotheses(title, evidence) {
   const options = new Set([title]);
   if (!evidence.comparable || /型号/u.test(title)) return options;
+  const mix = colorMix.exec(title);
+  if (mix) {
+    const subject = title.slice(mix[0].length).trim();
+    if (isSubject(subject) && !subject.startsWith('+')) options.add(subject);
+  }
   for (const keepCommonWords of [false,true]) {
     const spans = segments(title,evidence,keepCommonWords);
     const present = spans.reduce((bits,span) => bits | span.axis, 0);

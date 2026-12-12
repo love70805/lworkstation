@@ -68,13 +68,18 @@ function formatRelativeTime(value) {
   return formatter.format(Math.round(deltaHours / 24), "day");
 }
 
-function CompletedMonthFlow({ period, action, children }) {
+function CompletedMonthFlow({ period, action, children, steps, onOpen }) {
   const [expanded, setExpanded] = useState(false);
   return <section className="workspace-flow is-complete" aria-label={period + ' 核算流程'}>
     <div className="workspace-flow-heading">
       <button type="button" className="workspace-flow-toggle" aria-expanded={expanded} aria-controls="completed-flow-steps" onClick={() => setExpanded(!expanded)}>
         <ChevronRight size={16} aria-hidden="true" />核算流程
       </button>
+      {!expanded && <div className="flow-shortcuts">
+        {steps.slice(0, -1).map(step => <button type="button" key={step.title} onClick={() => onOpen(step.path)}>
+          <Check size={14} aria-hidden="true" />{step.title}
+        </button>)}
+      </div>}
       {action}
     </div>
     <div id="completed-flow-steps" hidden={!expanded}>{children}</div>
@@ -225,7 +230,7 @@ export default function WorkspacePortal({ onInitialTrend }) {
 
       {ledgerScope.context?.error ? <div className="workspace-load-state" role="alert">{ledgerScope.context.error}<Button onClick={() => navigate('/ledger')}>前往月度账本</Button><Button onClick={ledgerScope.retry}>重试</Button></div> : null}
       <div className="workspace-process">
-      {resultsReady && !workflowDisabled ? <CompletedMonthFlow key={workflowLedger.id} period={workflowLedger.period} action={action}>{steps}</CompletedMonthFlow>
+      {resultsReady && !workflowDisabled ? <CompletedMonthFlow key={workflowLedger.id} period={workflowLedger.period} steps={workflowSteps} onOpen={openStep} action={action}>{steps}</CompletedMonthFlow>
         : <section className="workspace-flow" aria-labelledby="workspace-flow-title">
         <div className="workspace-flow-heading">
           <div><h2 id="workspace-flow-title">{workflowLedger ? `${workflowLedger.period} 核算流程` : "开始月度核算"}</h2><p>{ledgerScope.context?.error ? '请先重新选择有效账本。' : nextStep.text}</p></div>

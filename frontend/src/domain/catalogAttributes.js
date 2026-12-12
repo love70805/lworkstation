@@ -1,28 +1,92 @@
-const text = value => String(value ?? "").normalize("NFKC").trim();
-const dimension = /^(?:颜色|色号|尺码|尺寸|规格|型号|款式)\s*:\s*\S/;
-const namedKey = part => dimension.test(part) ? part.slice(0, part.indexOf(":")).trim() : null;
-const code = part => /^[A-Za-z0-9]+(?:件|个|套)?$/.test(part);
-const role = part => /^[\p{Script=Han}]{1,6}色$|^(?:Black|White|Pink|Blue|Red|Green|Yellow|Purple|Grey|Gray)$/iu.test(part) ? "color"
-  : /^(?:均码|[XSML]{1,4}|[2-9]XL)$/i.test(part) ? "size" : code(part) ? "code" : null;
+import { canonicalPlatformSku } from './identifiers';
 
-// Compare explicit dimensions or two clear attribute branches. A short letter
-// code can appear before/after the same Chinese description in ERP and ledgers.
-// Numeric ranges, ratios, repeated dimensions and ambiguous prose stay literal.
-// This key never replaces raw attributes, platform identities or cost evidence.
+const text = value => String(value ?? '').normalize('NFKC').trim();
+const named = /^(颜色|色号|尺码|尺寸|规格|型号|款式)\s*:\s*(.+)$/u;
+const generic = /^(?:多色|均码|默认|默认款|通用)$/u;
+const letterCode = /^[A-Za-z][A-Za-z0-9]{0,7}$/;
+const size = /^(?:均码|[XSML]{1,4}|[2-9]XL|[大中小]号|\d+(?:\.\d+)?(?:mm|cm|ml|厘米|毫米|毫升))$/i;
+
+function role(part) {
+  if (part === '多色') return 'palette';
+  if (size.test(part)) return 'size';
+  if (generic.test(part)) return 'default';
+  if (/^[\p{Script=Han}]{1,6}色$|^(?:透明|Black|White|Pink|Blue|Red|Green|Yellow|Purple|Grey|Gray)$/iu.test(part)) return 'color';
+  if (/^\d+\s*(?:pcs?|sets?|件|个|套)(?:装)?$/i.test(part)) return 'pack';
+  if (/^[A-Za-z0-9]+$/.test(part)) return 'code';
+  if (/\p{Script=Han}/u.test(part)) return 'description';
+  return null;
+}
+
+// Never sort a range, two real colours, duplicate axes, or free prose.
+// A platform may place the specific colour in its "size" field and export
+// the parent label 多色 before or after that field.
+function dimensions(raw) {
+  const parts = raw.split(/\s*[-;|]\s*/).map(text);
+  if (parts.length < 2 || parts.length > 4 || !parts.every(Boolean)) return null;
+  const fields = parts.map(part => named.exec(part));
+  if (fields.some(Boolean)) {
+    if (!fields.every(Boolean) || new Set(fields.map(field => field[1])).size !== parts.length) return null;
+    return fields.map(([, key, value]) => ({ key, value: value.trim() }));
+  }
+  if (parts.length > 3 || parts.some(part => part.includes(':'))) return null;
+  const roles = parts.map(role);
+  if (!roles.every(Boolean) || new Set(roles).size !== parts.length) return null;
+  const hasDefault = parts.some(part => generic.test(part));
+  const numeric = parts.some(part => /^\d+$/.test(part));
+  if (numeric && (parts.length === 3 || parts.every(part => /^\d/.test(part)))) return null;
+  if (roles.includes('description') && !hasDefault && !parts.some(part => letterCode.test(part))) return null;
+  if (parts.length === 3 && !hasDefault && !roles.includes('color')) return null;
+  return parts.map(value => ({ key: '', value }));
+}
+
 export function catalogAttributeKey(value) {
   const raw = text(value);
-  const parts = raw.split(/\s*[-;|]\s*/).map(text);
-  const named = parts.map(namedKey);
-  const namedDimensions = parts.length >= 2 && parts.length <= 4
-    && named.every(Boolean) && new Set(named).size === parts.length;
-  const roles = parts.map(role);
-  const simplePair = parts.length === 2 && roles.every(Boolean)
-    && new Set(roles).size === 2 && roles.some(value => value !== "code");
-  const descriptionPair = parts.length === 2
-    && parts.filter(part => /^[A-Za-z][A-Za-z0-9]{0,7}$/.test(part)).length === 1
-    && parts.filter(part => /\p{Script=Han}/u.test(part) && !namedKey(part)).length === 1;
-  if (parts.every(Boolean) && (namedDimensions || simplePair || descriptionPair)) {
-    return JSON.stringify(["dimensions", ...parts.toSorted()]);
+  const fields = dimensions(raw);
+  if (!fields) return JSON.stringify(['literal', raw]);
+  return JSON.stringify(['dimensions', ...fields.map(field => field.key ? field.key + ':' + field.value : field.value).sort()]);
+}
+
+function isStyle({ key, value }) {
+  return /^[a-z]$/i.test(value) && (key === '款式' || (!key && !size.test(value)));
+}
+
+function duplicates(values) {
+  const seen = new Set(), repeated = new Set();
+  for (const value of values) {
+    const label = text(value);
+    if (seen.has(label)) repeated.add(label);
+    seen.add(label);
   }
-  return JSON.stringify(["literal", raw]);
+  return repeated;
+}
+
+// Derive reading labels for the entire SKC before filtering or collapsing rows.
+// A single common style may occur at either end. Keep the specific option,
+// including its size, model and pack, without changing the saved fields.
+export function catalogVariantLabels(variants, edits = {}) {
+  const styles = new Set();
+  const options = variants.map(variant => {
+    const raw = String(variant.attribute ?? '');
+    const fields = dimensions(text(raw));
+    if (!fields) return { raw };
+    const style = fields.find(isStyle)?.value;
+    if (style) styles.add(style);
+    const key = variant.canonicalPlatformSku || (text(variant.platformSku) && canonicalPlatformSku(variant.platformSku));
+    if (edits?.[key]?.attribute || variant.manualAttribute || variant.attributeConflict || variant.platformSkcConflict) return { raw };
+    const concrete = fields.filter(field => !generic.test(field.value) && !isStyle(field));
+    // Keep colour before size/count even when the ledger supplied it last.
+    const order = field => ['size', 'pack'].includes(role(field.value)) ? 1 : 0;
+    const label = concrete.sort((a, b) => order(a) - order(b)).map(field => field.value).join('-');
+    return { raw, style, label: label || style || raw };
+  });
+  const short = options.map(option => option.label ?? option.raw);
+  const ambiguous = duplicates(short);
+  const labels = options.map(({ style }, i) =>
+    style && style !== short[i] && (styles.size > 1 || ambiguous.has(text(short[i])))
+      ? style + '-' + short[i] : short[i]);
+  // A restored original can itself be another SKU's short label.
+  const repeated = duplicates(labels);
+  const originals = new Set(options.map(option => text(option.raw)));
+  return labels.map((label, i) =>
+    repeated.has(text(label)) || originals.has(text(label)) ? options[i].raw : label);
 }

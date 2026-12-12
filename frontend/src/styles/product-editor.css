@@ -165,10 +165,16 @@
 .editor-titlebar .page-actions { flex: 0 0 auto; width: auto; max-width: 100%; flex-wrap: wrap; }
 .editor-titlebar .button { min-height: 36px; padding: 6px 12px; }
 .editor-basic-panel { padding: 14px 18px; }
-.editor-basic-panel .section-heading { margin-bottom: 12px; padding-bottom: 8px; }
+.editor-basic-panel .section-heading { margin-bottom: 12px; padding-bottom: 9px; }
+.editor-basic-panel h2 { display: flex; align-items: center; gap: 8px; }
+.editor-basic-panel h2 svg { color: var(--primary); }
+.editor-basic-panel .form-field > label { font-weight: 550; }
 .editor-basic-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; }
 .editor-basic-layout .product-gallery { min-width: 0; padding: 0; }
-.editor-basic-layout .main-product-image { height: 156px; border: 1px solid var(--border); border-radius: 4px; }
+.editor-basic-layout .main-product-image { height: 156px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.editor-basic-layout .main-product-image:has(.catalog-image-placeholder) { border: 1px dashed var(--control-border); background: var(--surface-soft); }
+.catalog-image-placeholder svg { color: var(--primary); }
+.catalog-image-placeholder small { font-size: var(--text-xs); }
 .editor-basic-layout .image-url-field { margin-top: 10px; }
 .editor-basic-fields { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
 .editor-identifiers { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) minmax(160px, .7fr); gap:10px 14px; }
@@ -202,10 +208,31 @@
 .catalog-variants-table { min-width: 860px; }
 .catalog-variants-table th { white-space:nowrap; }
 .catalog-variants-table th, .catalog-variants-table td { vertical-align: top; }
-.catalog-variants-table .catalog-text-input { width: 140px; text-align:left; }
+.catalog-variants-table .catalog-text-input { width: clamp(154px, 14vw, 224px); text-align: left; font-weight: 600; }
+.catalog-variants-table :is(.catalog-text-input, .catalog-sku-input):not(:disabled) { background: var(--surface); border-color: var(--border); }
+.catalog-variants-table :is(.catalog-text-input, .catalog-sku-input):hover:not(:disabled) { border-color: var(--control-border); }
+.catalog-variants-table :is(.catalog-text-input, .catalog-sku-input):focus:not(:disabled) { border-color: var(--primary); box-shadow: 0 0 0 2px var(--focus-ring); }
+.catalog-variants-table :is(.catalog-text-input, .catalog-sku-input) { scroll-margin-top: calc(var(--topbar-height) + 64px); }
+.original-attribute { max-width: 244px; min-width: 0; margin-block-start: 3px; font-size: var(--text-xs); }
+.original-attribute summary { width: fit-content; padding: 3px 0; color: var(--primary); cursor: pointer; }
+.original-attribute summary:hover { text-decoration: underline; }
+.original-attribute p { display: grid; margin-top: 4px; padding: 5px 8px; border-radius: var(--radius-sm); background: var(--surface-soft); overflow-wrap: anywhere; }
+.original-attribute small { color: var(--text-muted); font-size: var(--text-xs); }
 .catalog-variants-table .catalog-sku-input { width: 150px; text-align:left; }
 .catalog-variants-table :is(th, td):nth-child(n+3):nth-child(-n+5) { text-align:right; }
-.catalog-variants-table .catalog-cost-cell { align-items:flex-end; }
+.catalog-variants-table .catalog-cost-cell { align-items: flex-end; gap: 4px; }
+.catalog-variants-table .catalog-accounting-value { margin-block: 1px; }
+.catalog-variants-table .catalog-extra-reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 1px 6px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.catalog-variants-table .catalog-extra-reference strong { font-size: inherit; font-weight: 600; }
 .variants-panel .table-wrap:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .sku-details { min-width: 88px; }
 .sku-detail-fields { display: flex; flex-direction: column; width: 250px; gap: 12px; padding-top: 8px; }
@@ -226,9 +253,17 @@
 .identity-conflicts > div > span { overflow-wrap: anywhere; }
 .identity-conflicts a { display: inline-block; margin-left: 8px; }
 .identity-conflicts .button { min-height: 32px; padding: 4px 8px; }
-.title-candidates { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.catalog-title-options { display: grid; gap: 6px; min-width: 0; }
+.catalog-title-options .inline-link { width: fit-content; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.catalog-title-evidence { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.catalog-title-evidence summary { color: var(--primary); cursor: pointer; padding-block: 3px; }
+.catalog-title-evidence > div { display: grid; gap: 3px; padding: 8px 10px; background: var(--surface-soft); border-radius: var(--radius-sm); margin-top: 4px; }
+.catalog-title-evidence strong { color: var(--text); font-size: var(--text-sm); }
+.catalog-title-evidence small { font: inherit; }
+.title-candidates { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--primary-soft); }
+.title-candidates button:hover { background: var(--surface); box-shadow: var(--shadow-sm); }
 .title-candidates > small { flex-basis: 100%; color: var(--text-muted); }
-.title-candidates button { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--primary); background: var(--surface-soft); }
+.title-candidates button { max-width: 100%; overflow-wrap: anywhere; text-align: left; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--primary); background: var(--surface-soft); }
 .title-candidates button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .editor-sales-tag { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .editor-sales-tag small { color: var(--text-muted); }
@@ -312,7 +347,7 @@
 
 .prestorage-editor-status {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 16px;
   padding: 12px 16px;
@@ -320,13 +355,20 @@
   overflow-wrap: anywhere;
 }
 .prestorage-editor-status p { color: var(--text-muted); margin: 0; }
-.prestorage-editor-status > p:first-child { flex-basis: 100%; }
+.prestorage-editor-status > strong { display: inline-flex; gap: 7px; align-items: center; color: var(--success); }
+.prestorage-editor-status:has(details) > strong { color: var(--text); }
+.prestorage-editor-status:has(details) > strong svg { color: var(--warning); }
+.prestorage-editor-status .prestorage-context { flex-basis: 100%; font-size: var(--text-xs); }
+.prestorage-editor-status details:not([open]) { margin-left: auto; }
+.prestorage-editor-status li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
 .prestorage-editor-status > strong + p { color: var(--warning); }
 .prestorage-editor-status details[open] { flex-basis: 100%; }
 .prestorage-editor-status summary { width: fit-content; padding-block: 6px; cursor: pointer; color: var(--primary); }
 .prestorage-editor-status summary:hover { text-decoration: underline; }
 .prestorage-editor-status ul { padding: 8px 12px 8px 28px; margin: 0; background: var(--surface-soft); border-radius: var(--radius-md); max-height: min(28vh, 240px); overflow:auto; }
 .prestorage-editor-status li + li { margin-top: 4px; }
-.attribute-source-choice { display: grid; gap: 6px; margin-top: 6px; max-width: 280px; }
-.attribute-source-choice small { color: var(--text-muted); overflow-wrap: anywhere; }
-.attribute-source-choice .button { justify-content: flex-start; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.attribute-source-choice { display: grid; gap: 5px; margin-top: 6px; max-width: 258px; padding: 8px; border-radius: var(--radius-md); background: var(--warning-bg); }
+.attribute-source-choice small { color: var(--warning); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.attribute-source-choice.is-confirmed { background: var(--success-bg); }
+.attribute-source-choice.is-confirmed small { color: var(--success); }
+.attribute-source-choice .button { justify-content: flex-start; padding: 4px 7px; min-height: 30px; background: var(--surface); font-size: var(--text-xs); white-space: normal; text-align: left; overflow-wrap: anywhere; }

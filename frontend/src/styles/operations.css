@@ -73,7 +73,7 @@
 .diagnostic-card > svg { position: absolute; top: 24px; left: 20px; }
 .diagnostic-card > div { display: flex; min-height: 52px; align-items: flex-start; justify-content: space-between; gap: 8px; padding-left: 34px; }
 .diagnostic-card h2 { max-width: 130px; font-size: 15px; line-height: 22px; font-weight: 600; }
-.diagnostic-card .badge { padding-inline: 4px; background: transparent; font-size: 12px; }
+.diagnostic-card .badge { padding-inline: 8px; font-size: 12px; }
 .diagnostic-card > strong { display: block; margin-top: 17px; font-size: 22px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .diagnostic-card > p { margin-top: 5px; color: var(--text-muted); }
 .diagnostic-card footer { position: static; margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 11px; }
@@ -150,9 +150,18 @@
 .system-page .system-check-note { margin: -4px 0 12px; }
 .system-page .system-local-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .system-page .system-local-cards .diagnostic-card { min-height: 0; padding: var(--space-4); }
-.system-page .system-local-cards .diagnostic-card > svg { top: 18px; left: 16px; }
-.system-page .system-local-cards .diagnostic-card > div { min-height: 28px; }
-.system-page .system-local-cards .diagnostic-card > strong { margin-top: 4px; font: 700 var(--text-xl)/var(--leading-xl) var(--font-sans); overflow-wrap: anywhere; }
+.system-page .system-local-cards .diagnostic-card > svg {
+  top: var(--space-4);
+  left: var(--space-4);
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-radius: var(--radius-md);
+}
+.system-page .system-local-cards .diagnostic-card > div { min-height: 30px; align-items: center; padding-left: 40px; }
+.system-page .system-local-cards .diagnostic-card > strong { margin-top: 8px; font: 700 var(--text-xl)/var(--leading-xl) var(--font-sans); overflow-wrap: anywhere; }
 .system-page .system-local-cards .diagnostic-card > p { margin-bottom: 0; font-size: 12px; line-height: 1.6; }
 .workspace-backup-tools { scroll-margin-top: calc(var(--topbar-height) + 18px); margin-bottom: 12px; }
 .backup-panel { overflow: hidden; margin-bottom: 12px; }

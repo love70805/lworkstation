@@ -1,12 +1,27 @@
 const labels = { catalog: "商品档案", erp: "ERP", ledger: "台账", profit: "历史报表" };
 
+export function OriginalAttribute({ value, evidence = [] }) {
+  const entries = [...(evidence ?? [])];
+  if (value && !entries.some(item => item.value === value)) entries.unshift({ value });
+  return <details className="original-attribute">
+    <summary>原始规格</summary>
+    {entries.filter(item => item.value).map(item => <p key={item.value}>
+      <small>{[...new Set(item.sources?.map(source => labels[source.kind]))].join(" / ") || "档案"}</small>
+      <span>{item.value}</span>
+    </p>)}
+  </details>;
+}
+
 export default function ReferenceIdentityEvidence({ variant }) {
-  const conflict = variant.platformSkcConflict || variant.attributeConflict || variant.erpCatalogRelationshipConflict;
+  const conflict = variant.platformSkcConflict || (variant.attributeConflict && !variant.manualAttribute) || variant.erpCatalogRelationshipConflict;
   const fromErp = variant.platformSkcSource === "erp" || variant.attributeSource === "erp";
   const projected = fromErp || variant.platformSkcSource === "ledger" || variant.attributeSource === "ledger";
-  if (!conflict && !projected) return null;
-  return <details className="reference-identity-evidence">
-    <summary>{conflict ? "资料来源待确认" : variant.attributeOrderEquivalent ? "属性内容一致 · 顺序不同" : fromErp ? "身份来自 ERP" : "身份来自台账"}</summary>
+  const shortened = variant.displayAttribute && variant.displayAttribute !== variant.attribute;
+  const confirmed = variant.attributeConflict && variant.manualAttribute;
+  if (!conflict && !projected && !shortened && !confirmed && !variant.attributeOrderEquivalent) return null;
+  return <details className={`reference-identity-evidence${conflict ? " is-conflicting" : confirmed ? " is-confirmed" : ""}`}>
+    <summary>{conflict ? "资料来源待确认" : confirmed ? "已确认规格" : variant.attributeOrderEquivalent ? "属性内容一致 · 顺序不同" : shortened ? "原始规格" : fromErp ? "身份来自 ERP" : "身份来自台账"}</summary>
+    {shortened && !variant.attributeEvidence?.some(item => item.value === variant.attribute) ? <p>原始规格 · {variant.attribute}</p> : null}
     {["platformSkc", "attribute"].map(field => (variant[`${field}Evidence`] ?? []).length ? <div key={field}>
       <strong>{field === "platformSkc" ? "平台 SKC" : "属性"} · {labels[variant[`${field}Source`]] ?? "待核对"}</strong>
       {variant[`${field}Evidence`].map(item => <p key={item.value}>

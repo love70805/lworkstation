@@ -179,6 +179,30 @@ it('keeps the first and final rows in order across paired pages, gaps and a shor
   expect(items.map(item => item.platformSku)).toEqual(['A', ...rows.map(row => row.platformSku)]);
 });
 
+it('reuses monthly sales columns after summary churn but not after a sale edit or rollback', async () => {
+  const sale = await db.salesRows.toCollection().first();
+  const columns = () => readPageSaleChunks('W', 'L').then(([part]) => part.columns.find(([key]) => key === 'platformSku')[1]);
+  expect(await columns()).toEqual(['A']);
+  for (let i = 0; i < 32; i++) await cachedDerived({ scope: ['W', i], formula: 'month-status', compute: () => i, persist: false });
+  const reads = vi.spyOn(db.salesRows, 'bulkGet');
+  try {
+    expect(await columns()).toEqual(['A']);
+    expect(reads).not.toHaveBeenCalled();
+    await expect(readPageSaleChunks('W2', 'L')).rejects.toThrow('账本不属于当前工作区');
+    await db.salesRows.update(sale.id, { platformSku: 'B' });
+    expect(await columns()).toEqual(['B']);
+    expect(reads).toHaveBeenCalledOnce();
+    await expect(db.transaction('rw', db.salesRows, db.ledgers, async () => {
+      await db.salesRows.update(sale.id, { platformSku: 'C' });
+      expect(await columns()).toEqual(['C']);
+      throw new Error('abort edit');
+    })).rejects.toThrow('abort edit');
+    expect(await columns()).toEqual(['B']);
+    clearDerivedMemory();
+    expect(await columns()).toEqual(['B']);
+  } finally { reads.mockRestore(); }
+});
+
 it('reuses identities from an actual page read and invalidates them after changing a sale in place', async () => {
   const ledger = await db.ledgers.get('L');
   await readPageSaleChunks('W','L');

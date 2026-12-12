@@ -22,7 +22,7 @@ function ObservationRow({ row, navigate }) {
       {row.minUnit == null ? '待核' : groupedCurrency(row.minUnit)}
       {range && <span className="reference-price-end">至 {groupedCurrency(row.maxUnit)}</span>}
     </span>
-    <span className={Number(row.profit) < 0 ? 'danger-text' : ''}>
+    <span className={pending ? 'is-pending' : Number(row.profit) < 0 ? 'danger-text' : ''}>
       {pending ? (row.minUnit == null ? '待核成本' : '部分待核') : groupedCurrency(row.profit)}
     </span>
   </button>;

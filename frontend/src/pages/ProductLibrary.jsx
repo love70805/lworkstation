@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, BarChart3, CheckCircle2, Copy, Download, GitMerge, Image, Inbox, Pencil, Plus, Search, Settings2, Tag, Trash2, WalletCards, Warehouse, X } from "lucide-react";
+import { AlertCircle, BarChart3, Boxes, CheckCircle2, RefreshCw, Copy, Download, GitMerge, Image, Inbox, Pencil, Plus, Search, Settings2, Tag, Trash2, WalletCards, Warehouse, X } from "lucide-react";
 import AppShell from "../components/AppShell";
 import DataTable from "../components/DataTable";
 import ProductCatalogRows from "./ProductCatalogRows";
@@ -18,17 +18,16 @@ import { Badge, Button, EmptyState, Modal, PageHeader, Panel, useToast } from ".
 import ProductCollectionTools from '../components/ProductCollectionTools';
 import { getActiveMemberContext, bulkUpdateProductCatalogSalesStatus, getSelectionPrestorageSnapshot, promoteSelectionPrestorageRecords, getSelectionStatusDefinitions, listPendingCaptureRecords, listProductCatalogRecords, mergeProductSkcRecords, previewProductSkcMerge, saveSelectionStatusDefinitions } from "../data/database";
 import { exportWorkbook } from "../lib/spreadsheetExport";
+import { catalogVariantLabels } from "../domain/catalogAttributes";
 import { groupSelectionReferenceRows } from "../lib/selectionReferences";
-import { createSelectionSearchIndex, normalizeSelectionSearchQuery } from "../lib/selectionSearch";
+import { createSelectionSearchIndex, matchesSelectionSearch, normalizeSelectionSearchQuery } from "../lib/selectionSearch";
 import { CaptureQueueView } from "./CaptureQueue";
 import { activeSelectionStatusDefinitions, canonicalProductStatusId, createCustomSelectionStatus, normalizeSelectionStatusDefinitions, resolveProductStatus, selectionStatusById } from "../domain/selectionStatuses";
 import { canonicalPlatformSkc } from "../domain/identifiers";
 import { createContinuousCatalogQueue, continuousCatalogPath } from "../domain/continuousCatalogQueue";
 import { selectionCatalogPlacement } from "../domain/selectionCatalogPlacement";
+import { money, percent } from "../lib/selectionFormat";
 
-
-const money = (value, fractionDigits = 2) => Number(value ?? 0).toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
-const percent = (value) => value == null ? "--" : `${Number(value).toFixed(1)}%`;
 const catalogSourceLabels = {
   ...referenceSourceLabels,
   erp_reference: "ERP 采购参考",
@@ -39,9 +38,32 @@ const PRODUCT_FILTERS_KEY = "shopeers-product-library-filters-v1";
 const EMPTY_ROWS = [];
 const catalogRowId = row => row.id;
 const SKU_PREVIEW_COUNT = 5;
+
+function withSkuLabels(rows, edits) {
+  const labels = catalogVariantLabels(rows, edits);
+  return rows.map((row, i) => labels[i] === row.attribute ? row : { ...row, displayAttribute: labels[i] });
+}
+const skuSearchFields = sku => [sku.platformSku, sku.warehouseSku, sku.attribute, sku.displayAttribute, sku.attributeAlternatives ?? []];
+
+// Surface a matching option even if it originally followed the five-row preview.
+// Keep the original order and all rows when expanding the product.
+function previewSkus(product, expanded, query) {
+  const rows = product.skuReferences;
+  if (expanded || rows.length <= SKU_PREVIEW_COUNT) return rows;
+  if (!query) return rows.slice(0, SKU_PREVIEW_COUNT);
+  const matched = [], other = [];
+  for (const sku of rows) {
+    if (matchesSelectionSearch(query, skuSearchFields(sku))) {
+      matched.push(sku);
+      if (matched.length === SKU_PREVIEW_COUNT) break;
+    } else if (other.length < SKU_PREVIEW_COUNT) other.push(sku);
+  }
+  return matched.concat(other.slice(0, SKU_PREVIEW_COUNT - matched.length));
+}
 const COMPACT_COLUMN_IDS = new Set(["selection", "image", "name", "cost", "salePrice", "referenceProfit", "store", "productStatus", "updatedAt", "suppliers"]);
 const matchesProductQuery = createSelectionSearchIndex((product) => [
   product.name, product.supplier, product.platformSkc, product.supplierNumbers ?? [],
+  (product.skuReferences ?? []).map(skuSearchFields),
   (product.supplierProfiles ?? []).map((supplier) => [supplier.supplierCode, supplier.supplierName]),
   (product.skus ?? []).map((sku) => [sku.platformSku, sku.warehouseSku]),
   (product.incomingReferences ?? []).map((sku) => [sku.platformSku, sku.warehouseSku]),
@@ -49,7 +71,7 @@ const matchesProductQuery = createSelectionSearchIndex((product) => [
 const matchesProductSupplier = createSelectionSearchIndex((product) => product.supplierNumbers ?? []);
 const matchesReferenceQuery = createSelectionSearchIndex((row) => [
   row.platformSku, row.platformSkc, row.productName, row.warehouseSku, row.supplierCode, row.supplierName,
-  row.supplierNumbers ?? [], row.storeNames ?? [],
+  row.supplierNumbers ?? [], row.storeNames ?? [], row.attribute, row.displayAttribute, row.attributeEvidence?.map(item => item.value) ?? [],
 ]);
 const matchesReferenceSupplier = createSelectionSearchIndex((row) => row.supplierNumbers ?? []);
 
@@ -83,9 +105,10 @@ function ProductThumb({ product }) {
   return <span className={`product-thumb product-placeholder ${product.status === "inactive" ? "danger" : ""}`}>{product.status === "inactive" ? <AlertCircle size={20} /> : <Image size={20} />}</span>;
 }
 
+const updatedAtFormat = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 function formatUpdatedAt(value) {
-  if (!value) return "--";
-  return new Date(value).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const date = value && new Date(value);
+  return date && Number.isFinite(date.getTime()) ? updatedAtFormat.format(date) : "--";
 }
 
 function SelectionDomainSearch({ value, onChange, label }) {
@@ -97,7 +120,7 @@ function SelectionDomainSearch({ value, onChange, label }) {
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder="搜索商品名、平台 SKC/SKU、仓库 SKU 或供应商"
+        placeholder="搜索商品名、规格、SKC/SKU、仓库 SKU 或供应商"
       />
       {value ? <button type="button" aria-label="清除搜索" title="清除搜索" onClick={() => onChange("")}><X size={16} /></button> : null}
     </span></label>
@@ -205,7 +228,16 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
     automaticSalesTag: row.automaticSalesTagsByStore?.[store] ?? null,
   })), [allReferenceRows, store]);
   const placement = useMemo(() => selectionCatalogPlacement({ products: catalogProductsRaw, rows: referenceRows, drafts: referenceSnapshot?.products ?? EMPTY_ROWS }), [catalogProductsRaw, referenceRows, referenceSnapshot]);
-  const pendingReferences = placement.pendingRows;
+  const pendingReferences = useMemo(() => {
+    if (view !== "reference") return placement.pendingRows;
+    // The name of a SKU must not change when a sibling is filtered out.
+    const labels = new Map();
+    for (const { variants } of groupSelectionReferenceRows(placement.pendingRows)) {
+      const names = catalogVariantLabels(variants);
+      variants.forEach((row, i) => { if (names[i] !== row.attribute) labels.set(row, names[i]); });
+    }
+    return placement.pendingRows.map(row => labels.has(row) ? { ...row, displayAttribute: labels.get(row) } : row);
+  }, [placement.pendingRows, view]);
   const prestorageProducts = placement.pendingDrafts;
   const prestorageById = useMemo(() => new Map(prestorageProducts.map(product => [product.id, product])), [prestorageProducts]);
   const prestorageBySkc = useMemo(() => {
@@ -221,6 +253,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   const catalogProducts = useMemo(() => {
     const tags = store !== "all" ? new Map(referenceRows.filter(row => row.platformSkc).map(row => [canonicalPlatformSkc(row.platformSkc), row.automaticSalesTag])) : null;
     return catalogProductsRaw.map(product => ({ ...product,
+      skuReferences: withSkuLabels(product.skuReferences ?? [], product.attributes?.fieldEdits?.variants),
       ...(store !== "all" && referenceSnapshot ? { automaticSalesTag: tags.get(canonicalPlatformSkc(product.platformSkc)) ?? null } : {}),
       incomingReferences: placement.incomingByProduct.get(product.id) ?? [],
       relatedDrafts: placement.draftsByProduct.get(product.id) ?? [],
@@ -310,9 +343,9 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   }), [catalogProducts, dataStatus, duplicateSkcProductIds, duplicatesOnly, missingOnly, productSort, recordStatus, salesStatusDefinitions, salesLabel, status, store, normalizedSupplierNumber]);
   const filteredProducts = useMemo(() => scopedProducts.filter((product) => matchesProductQuery(product, normalizedQuery)), [scopedProducts, normalizedQuery]);
   const tableProducts = useMemo(() => filteredProducts.map(product => ({ ...product,
-    displaySkuReferences: expandedProductIds.has(product.id) ? product.skuReferences : product.skuReferences.slice(0, SKU_PREVIEW_COUNT),
+    displaySkuReferences: previewSkus(product, expandedProductIds.has(product.id), normalizedQuery),
     skuExpanded: expandedProductIds.has(product.id),
-  })), [filteredProducts, expandedProductIds]);
+  })), [filteredProducts, expandedProductIds, normalizedQuery]);
   const filteredProductIds = useMemo(() => filteredProducts.map((product) => product.id), [filteredProducts]);
   const selectedProductIdSet = useMemo(() => new Set(selectedProductIds), [selectedProductIds]);
   const allFilteredSelected = filteredProductIds.length > 0 && filteredProductIds.every((id) => selectedProductIdSet.has(id));
@@ -729,12 +762,15 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
 
       {view === "reference" ? (
         <>
-          <Panel className="prestorage-flow"><strong>补齐预存资料，齐全后自动进入商品库</strong><p>资料可分次保存。每个 SKU 的属性、售价和参考成本，以及商品图片和供应商链接齐全后自动流转。</p><Button variant="ghost" loading={checkingPrestorage} disabled={referenceRead.status !== "ready" || checkingPrestorage || !pendingGroupCount} onClick={recheckPrestorage}>重新检查</Button></Panel>
+          <Panel className="prestorage-flow">
+            <p>草稿保存在本机，资料不全也可核算。名称、图片、供应商链接和各 SKU 的规格、售价、参考成本可分次补齐。</p>
+            <Button variant="ghost" icon={RefreshCw} loading={checkingPrestorage} disabled={referenceRead.status !== "ready" || checkingPrestorage || !pendingGroupCount} onClick={recheckPrestorage}>重新检查</Button>
+          </Panel>
           <div className="reference-summary" aria-label="预存参考摘要">
-            <span><small>当前待补商品</small><strong>{referenceRead.status === "ready" ? groupedReferences.length : "—"}</strong></span>
-            <span><small>平台 SKU</small><strong>{referenceRead.status === "ready" ? filteredReferences.length : "—"}</strong></span>
-            <span><small>资料已齐全</small><strong>{referenceRead.status === "ready" ? readyReferenceCount : "—"}</strong></span>
-            <span><small>缺参考成本 SKU</small><strong>{referenceRead.status === "ready" ? missingReferenceCostCount : "—"}</strong></span>
+            <span><small><Inbox size={16} aria-hidden="true" />当前待补商品</small><strong>{referenceRead.status === "ready" ? groupedReferences.length : "—"}</strong></span>
+            <span><small><Boxes size={16} aria-hidden="true" />平台 SKU</small><strong>{referenceRead.status === "ready" ? filteredReferences.length : "—"}</strong></span>
+            <span className="is-ready"><small><CheckCircle2 size={16} aria-hidden="true" />资料已齐全</small><strong>{referenceRead.status === "ready" ? readyReferenceCount : "—"}</strong></span>
+            <span className={missingReferenceCostCount > 0 ? "danger" : undefined}><small><AlertCircle size={16} aria-hidden="true" />缺参考成本 SKU</small><strong>{referenceRead.status === "ready" ? missingReferenceCostCount : "—"}</strong></span>
           </div>
           <LibraryFilterBar key="reference-filters"
             search={<SelectionDomainSearch value={query} onChange={setQuery} label="搜索预存资料" />}
@@ -747,7 +783,6 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
             actions={<Button id="continuous-catalog-start" variant="primary" icon={Plus} disabled={referenceRead.status !== "ready" || catalogState.status !== "ready" || !groupedReferences.length} onClick={startContinuousCatalog}>连续补齐</Button>}
             result={referenceRead.status === "ready" ? `匹配 ${groupedReferences.length} / ${pendingGroupCount} 个商品 · ${filteredReferences.length} 个 SKU` : "尚未取得预存资料"}
           />
-          <p className="product-draft-note">预存区包含已登记的商品草稿，已保存在本机。资料不全仍可核算，名称、属性和图片按需补齐。</p>
           <Panel className="product-table-panel">
             {referenceRead.status !== "ready" || catalogState.status !== "ready" ? <SelectionReadState read={referenceRead.status !== "ready" ? referenceRead : catalogState} label="预存区" /> : pendingGroupCount ? (
               <DataTable

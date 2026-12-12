@@ -1,3 +1,4 @@
+import { CheckCircle2, CircleAlert, Download } from "lucide-react";
 import { useCostEditingGuard } from '../hooks/useCostEditingGuard';
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -347,6 +348,7 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
   const missing=missingCostCount===undefined?data.ledger.costSummary?.missingCount:missingCostCount;
   const readiness=reportReadiness({...data,ledger:{...data.ledger,operationWorkflow:2},missingCount:missing});
   const nextKind=readiness.financialReady?'financial':'pre_deduction';
+  const financialReady = nextKind === 'financial' && !costGuard.blocked && missing === 0;
   let costStatus = nextKind === 'financial' ? '本次包含各店扣款' : '本次为未扣款利润';
   if (costGuard.blocked) costStatus = costGuard.title;
   else if (missing == null) costStatus = '正在核对成本';
@@ -393,7 +395,12 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
     canManage={data.canManageHistory} onDownload={downloadArchived} onChange={changeHistory}/>;
   return <Panel className="monthly-report-manager" id="monthly-reports" tabIndex={-1}>
     {!compact ? <div className="report-heading"><h2>本月报告 · {data.ledger.period}</h2></div> : null}
-    <div className="report-primary-actions"><p role="status">{costStatus}</p>{missing>0&&onOpenCosts?<Button onClick={onOpenCosts}>{costGuard.lastConfirmedFinished?'查看缺成本项':costGuard.blocked?'查看临时结果':'补齐成本'}</Button>:null}<Button variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button></div>
+    <div className="report-primary-actions">
+      <p role="status" className={financialReady ? 'report-ready' : 'report-notice'}>
+        {financialReady
+          ? <CheckCircle2 size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
+        {costStatus}
+      </p>{missing>0&&onOpenCosts?<Button onClick={onOpenCosts}>{costGuard.lastConfirmedFinished?'查看缺成本项':costGuard.blocked?'查看临时结果':'补齐成本'}</Button>:null}<Button icon={Download} variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button></div>
 
     {exportStage ? <div className="erp-collection-meter" role="status"><span>{exportStage}</span><progress aria-label="报告导出进度" /></div> : null}
     <details open={historyOpen} onToggle={event=>{if(event.target===event.currentTarget)setHistoryOpen(event.currentTarget.open);}}><summary>导出记录{historyOpen && state.reportsLoaded ? `（${currentReports.length}）` : ''}</summary>

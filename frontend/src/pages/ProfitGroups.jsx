@@ -59,7 +59,7 @@ function groupValue(group, field) {
     case 'profit': return group.finalizable
       ? <b className={Number(group.profitExact) < 0 ? 'profit-negative' : 'profit-positive'}>{money(group.profitExact)}</b> : pending;
     case 'costStatus': return group.finalizable
-      ? <span className="profit-positive">成本已齐</span>
+      ? <span className="profit-positive group-cost-state">成本已齐</span>
       : <span className="pending-text">{group.missingCount} 条待核对</span>;
     default: return null;
   }
@@ -76,7 +76,7 @@ function ProfitGroup({ group, columns, open, onToggle }) {
       <th scope="rowgroup" className="profit-group-label">
         <button type="button" className="profit-group-toggle" aria-expanded={open} onClick={() => onToggle(group.id)}>
           <ChevronRight size={15} aria-hidden="true" />
-          <strong id={headingId}>{group.store}{isProcurement(group.variants[0]) ? '代采' : ''} · {label}
+          <strong id={headingId}><span className="profit-store-label">{group.store}{isProcurement(group.variants[0]) ? '代采' : ''}</span> · {label}
             <small>{group.skuCount} 个 SKU{group.platformSkc && group.supplierNumber && ' · 供方货号 ' + group.supplierNumber}</small>
           </strong>
         </button>

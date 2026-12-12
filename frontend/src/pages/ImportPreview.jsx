@@ -186,6 +186,7 @@ export default function ImportPreview() {
   const [payload, setPayload] = useState(null);
   const [overwriteSignature, setOverwriteSignature] = useState(null);
   const [result, setResult] = useState(null);
+  const [dragging, setDragging] = useState(false);
   const [supplierDraft, setSupplierDraft] = useState(emptySupplierDraft);
   const [groupWorkspaceId, setGroupWorkspaceId] = useState(null);
   const [supplierDirty, setSupplierDirty] = useState(false);
@@ -558,9 +559,12 @@ export default function ImportPreview() {
   }, [configurationKey, ready, busy, result]);
   return <main className={`wizard-shell batch-import${files.length ? ' has-supplier-files' : ''}`}>
     <ImportLeaveGuard pending={!result && files.length > 0} committing={committing} />
-    <header className="wizard-topbar"><button disabled={busy} onClick={() => navigate(returnHref)}><X size={20} />{result ? returnLabel : "取消导入"}</button><h1>导入店铺台账</h1></header>
+    <header className="wizard-topbar">
+      <img src="/assets/brand/l7-app-icon-master.svg" width="30" height="30" alt="" draggable="false" />
+      <h1>导入店铺台账</h1>
+      <button disabled={busy} onClick={() => navigate(returnHref)}><X size={16} />{result ? returnLabel : "取消导入"}</button>
+    </header>
     <section className="wizard-content">
-      {!files.length && !result && <p className="batch-intro">选择同一个月的店铺文件，确认货号和店铺归属后批量导入。之后仍可补充、更换或重新导入。</p>}
       <section className="import-flow-guide" aria-label="月度核算流程">
         <div className="import-flow-guide-heading"><strong>月度核算流程</strong><span>正常 ERP 成本回传后自动采用；异常和最终报告仍需核对。</span></div>
         <div className="import-flow-guide-steps">
@@ -590,10 +594,21 @@ export default function ImportPreview() {
             {files.length ? <p id="batch-period-evidence" className={periodEvidence.conflictsExisting || periodEvidence.months.length > 1 || periodEvidence.missingCount || periodEvidence.invalidCount ? "batch-period-warning" : "batch-period-evidence"} role="status">
               {periodEvidence.awaitingEvidence ? "正在核对文件中的销售台账日期…" : <>{sourceMonthText(periodEvidence.months, period)}。{periodEvidence.missingCount ? `缺日期 ${periodEvidence.missingCount} 行。` : ""}{periodEvidence.invalidCount ? `无效日期 ${periodEvidence.invalidCount} 行。` : ""}{periodEvidence.errorCount ? `其他错误 ${periodEvidence.errorCount} 行。` : ""}{periodEvidence.conflictsExisting ? '来源月份与上方账本月份不一致，仍沿用账本月份。' : periodEvidence.months.length > 1 ? "请按月拆分文件后导入。" : !requestedLedgerId && !suggestedPeriod ? "文件日期不足，请核对后补充月份。" : ""}</>}
             </p> : null}
-            <div className="import-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); loadFiles(event.dataTransfer.files); }}>
+            <div className={`import-dropzone${dragging && !busy ? ' is-dragging' : ''}`}
+              onDragOver={event => { event.preventDefault(); setDragging(true); }}
+              onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
+              onDrop={event => { event.preventDefault(); setDragging(false); loadFiles(event.dataTransfer.files); }}>
               <input ref={inputRef} type="file" multiple aria-label="选择月度销售台账文件" accept=".csv,.tsv,.xlsx,.xls" onChange={(event) => { loadFiles(event.target.files); event.target.value = ""; }} />
-              <Upload size={26} /><div><strong>选择或拖入多个店铺文件</strong><p>CSV / TSV / XLSX / XLS，每文件最大 50 MB；自动识别实际明细页；多个候选时仅需为该文件选择。</p></div>
-              <Button onClick={() => inputRef.current?.click()}>添加文件</Button>{!files.length && <Button variant="ghost" onClick={() => loadFiles([sampleFile()])}>使用示例</Button>}
+              {files.length ? <Upload size={24} /> : <span className="batch-upload-icon" aria-hidden="true"><FileSpreadsheet size={36} /><Upload size={24} /></span>}
+              <div>
+                <strong>选择或拖入多个店铺文件</strong>
+                {!files.length && <p>选择同一个月的台账，核对货号和店铺后再导入。之后仍可补充或更换文件。</p>}
+                <p>CSV / TSV / XLSX / XLS，每个文件最大 50 MB。自动识别明细页，有多个候选时可手动选择。</p>
+              </div>
+              <div className="batch-upload-actions">
+                <Button variant={files.length ? "secondary" : "primary"} onClick={() => inputRef.current?.click()}>添加文件</Button>
+                {!files.length && <Button variant="ghost" onClick={() => loadFiles([sampleFile()])}>使用示例</Button>}
+              </div>
             </div>
             <ImportSupplierWorkbench key={groupWorkspaceId} files={files} workspaceId={groupWorkspaceId} period={period} draft={supplierDraft} onDraftChange={setSupplierDraft} initialRule={batchRuleRef.current} confirmed={supplierMatched} onApply={applySupplierDraft} onDirtyChange={setSupplierDirty} onMembers={readSupplierMembers} viewStore={supplierViewStore} onViewStore={setSupplierViewStore} disabled={busy || contextBlocked} />
           </fieldset>

@@ -2,9 +2,13 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.6.1 稳定版
+
+商品资料优先显示具体规格。同一 SKU 的属性仅顺序不同时，可展开核对原文。商品名称有分歧时可查看 ERP 来源再选择。常用面板突出关键金额，表头与数字对齐，支持深色外观。从账本进入商品资料时减少重复读取。[使用指南](USER_GUIDE.md) · [2.6.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.1)
+
 ## 2.6.0 稳定版
 
-月度账本支持卡片和对比表，利润明细按列对账，长表保留表头。商品编辑支持直达规格与成本，修复新增空规格导致的页面错误。加快跨月核对和首页切换。[2.6.0 使用指南](USER_GUIDE.md) · [2.6.0 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.0)
+月度账本支持卡片和对比表，利润明细按列对账，长表保留表头。商品编辑支持直达规格与成本，修复新增空规格导致的页面错误。加快跨月核对和首页切换。[2.6.0 使用指南](https://github.com/love70805/lworkstation/blob/914764fbd108bfa23826df7f4270b8e5a110d691/docs/USER_GUIDE.md) · [2.6.0 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.0)
 
 ## 2.5.12 稳定版
 

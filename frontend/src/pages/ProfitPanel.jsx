@@ -1,7 +1,7 @@
 import MetricAmount from '../components/MetricAmount';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { CalendarDays, CheckCircle2, PanelTopClose, PanelTopOpen, Plus, Warehouse } from "lucide-react";
+import { CalendarDays, CheckCircle2, CircleDollarSign, PackageCheck, PanelTopClose, PanelTopOpen, Plus, ShoppingCart, Warehouse } from "lucide-react";
 import AppShell from "../components/AppShell";
 import { CostMatchingContent } from "./CostMatching";
 import MonthlyReportManager from "./MonthlyReportManager";
@@ -368,13 +368,13 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, compactSummary = fals
       <section className="profit-product-summary" aria-label="商品利润小计">
       <p className="profit-subtotal-label">商品小计<span>当前筛选范围</span></p>
       <div className="profit-summary-strip profit-summary-products">
-        <div className="profit-summary-item"><span>销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small>
+        <div className="profit-summary-item"><span><ShoppingCart size={15} aria-hidden="true" />销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small>
           {procurementSubtotal && <small>其中代采 {currency(procurementSubtotal.exactTotals.revenue)} · {groupedAmount(procurementSubtotal.exactTotals.quantity)} 件</small>}</div>
-        <div className="profit-summary-item"><span>{missing ? "已确认采购成本" : "总采购成本"}</span><MetricAmount>{missing && !filteredSummary.hasConfirmedCosts ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</MetricAmount><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small>
+        <div className="profit-summary-item"><span><PackageCheck size={15} aria-hidden="true" />{missing ? "已确认采购成本" : "总采购成本"}</span><MetricAmount>{missing && !filteredSummary.hasConfirmedCosts ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</MetricAmount><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small>
           {procurementSubtotal && <small>其中代采 {procurementSubtotal.missing ? procurementSubtotal.hasConfirmedCosts ? '已确认 '+currency(procurementSubtotal.exactTotals.purchaseCost)+'，部分待补' : '待补成本' : currency(procurementSubtotal.exactTotals.purchaseCost)}</small>}</div>
-        <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span>仓储成本</span><MetricAmount>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</MetricAmount><small>每件 {displayMoney(warehouseRate)} 元 · 点击调整</small>
-          {procurementSubtotal && <small>其中代采 {currency(procurementSubtotal.exactTotals.warehouseCost)}</small>}<Warehouse size={18} /></button>
-        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span>商品利润</span><MetricAmount>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</MetricAmount><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small>
+        <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span><Warehouse size={15} aria-hidden="true" />仓储成本</span><MetricAmount>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</MetricAmount><small>每件 {displayMoney(warehouseRate)} 元 · 点击调整</small>
+          {procurementSubtotal && <small>其中代采 {currency(procurementSubtotal.exactTotals.warehouseCost)}</small>}</button>
+        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span><CircleDollarSign size={15} aria-hidden="true" />商品利润</span><MetricAmount>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</MetricAmount><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small>
           {procurementSubtotal && <small>其中代采 {procurementSubtotal.missing ? '待确认成本' : currency(procurementSubtotal.exactTotals.profit)}</small>}</div>
       </div>
 

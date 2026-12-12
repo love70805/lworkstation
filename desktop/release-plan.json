@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/workstation-ui-performance-2-6-0",
+  "integrationBranch": "codex/catalog-specs-and-workspace-2-6-1",
   "requiredCommits": [
     {
-      "module": "release-2.5.12",
-      "commit": "0eff539e611770a7628ae924a9f07fc7371a3840"
+      "module": "main-after-release-2.6.0",
+      "commit": "914764fbd108bfa23826df7f4270b8e5a110d691"
     }
   ]
 }

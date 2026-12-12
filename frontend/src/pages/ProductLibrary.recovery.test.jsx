@@ -166,6 +166,26 @@ it("searches all reference identities by supplier number and store, then clears 
   expect(await db.salesRows.count()).toBe(15);
 });
 
+it("finds a catalog option using either source order and keeps the full stored attribute", async () => {
+  const workspaceId = "workspace-default", ledgerId = "ALIASES-L", store = "甲店";
+  const variant = { ...draft.variants[0], attribute: "多色-杏色" };
+  await saveProductCatalogRecord({ draft: { ...draft, variants: [variant] } });
+  await db.ledgers.add({ id: ledgerId, workspaceId, period: "2026-08" });
+  await db.importBatches.add({ id: "ALIASES-B", workspaceId, ledgerId, store, status: "completed" });
+  await db.salesRows.add({ workspaceId, ledgerId, batchId: "ALIASES-B", store, platformSku: variant.platformSku,
+    platformSkc: draft.platformSkc, attribute: "杏色-多色", quantity: 1, amount: 30, sourceRow: 2 });
+  await mount();
+  await waitFor(() => container.querySelector('.product-sku-branch small')?.textContent === '杏色');
+  for (const query of ['杏色-多色', '多色-杏色', '杏色']) {
+    await change("搜索商品档案", "不存在的规格");
+    await waitFor(() => container.textContent.includes("匹配 0 / 1 条"));
+    await change("搜索商品档案", query);
+    await waitFor(() => container.textContent.includes("匹配 1 / 1 条"));
+    expect(container.querySelector('.product-sku-branch small').title).toBe("多色-杏色");
+  }
+  expect((await db.platformSkus.toCollection().first()).attribute).toBe("多色-杏色");
+});
+
 it("searches catalog SKUs inside the selected store and supplier range without losing other stores", async () => {
   await saveProductCatalogRecord({ draft });
   await saveProductCatalogRecord({ draft: { ...draft, name: "乙店商品", platformSkc: "SECOND-SKC", store: "乙店", variants: [{ ...draft.variants[0], platformSku: "SECOND-SKU" }] } });
@@ -328,6 +348,10 @@ it('previews five SKU branches per product, expands all columns together and sea
   await mount(); await waitFor(() => container.querySelector('.product-table .product-sku-toggle'));
   expect(container.querySelectorAll('.product-sku-branch')).toHaveLength(5);
   expect(container.querySelectorAll('.product-price-line')).toHaveLength(5);
+  await change('搜索商品档案', '规格39');
+  await waitFor(() => container.querySelector('.product-sku-branch strong')?.textContent === 'BRANCH-39');
+  expect(container.querySelector('.product-sku-branch small').textContent).toBe('规格39');
+  expect(container.querySelectorAll('.product-sku-branch')).toHaveLength(5);
   await change('搜索商品档案', 'BRANCH-39'); await waitFor(() => container.textContent.includes('匹配 1 / 1 条'));
   await act(async () => container.querySelector('.product-sku-toggle').click());
   expect(container.querySelectorAll('.product-sku-branch')).toHaveLength(40);

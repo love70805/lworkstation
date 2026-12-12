@@ -1,5 +1,18 @@
+import { titleFromOptionLabels } from "./catalogTitleVariants";
 import { describe, expect, it } from "vitest";
 import { erpProductTitle, suggestErpProductTitles } from "./erpProductTitles";
+
+describe("optional use of SKU descriptions in a blank title", () => {
+  it.each([
+    [["蓝色折叠收纳盒"], "蓝色折叠收纳盒"],
+    [["浅蓝色防水收纳包2pcs/1set", "粉色防水收纳包3pcs/1set"], "防水收纳包"],
+    [["浅蓝色", "深蓝色"], ""], [["多色", "黑色"], ""], [["深灰色大号", "浅灰色小号"], ""],
+    [["黑色车载支架", "黑色车载支架底座"], ""], [["浅灰色-白色"], ""], [["深绿色"], ""], [["灰黑色大号"], ""], [["黑色左手"], ""],
+    [["A-多色-红色"], ""], [["随机混色套装"], ""], [[""], ""], [[], ""],
+  ])("requires a specific name, preserving a unique descriptor %j", (values, title) => {
+    expect(titleFromOptionLabels(values)).toBe(title);
+  });
+});
 
 describe("bounded ERP Chinese title suggestions", () => {
   const specRow = (sku, name, spec, patch = {}) => ({ platformSku: sku, canonicalPlatformSku: sku, platformSkc: 'SKC',
@@ -95,6 +108,23 @@ describe("bounded ERP Chinese title suggestions", () => {
     expect(suggestErpProductTitles([missing,specRow('Y','未命名商品','')])).toMatchObject({name:'',candidates:[],needsChoice:false});
   });
 
+  it("retains the precise subject when a supplier uses its colour field for the product name", () => {
+    const siblings = ["M", "L", "XL"].map(size => ({
+      ...specRow(size, "1个黑色" + size + "加厚款护腕", "颜色:加厚款护腕;尺寸:" + size),
+      attribute: "多色-黑色" + size,
+    }));
+    expect(suggestErpProductTitles(siblings)).toMatchObject({ name: "加厚款护腕", needsChoice: false });
+    expect(suggestErpProductTitles([siblings[0]]).name).toBe("M加厚款护腕");
+    expect(suggestErpProductTitles([siblings[0], specRow("NEW", "护腕替换绳", "")]).needsChoice).toBe(true);
+  });
+  it("allows a bounded colour mix only with a matching sibling and retains set descriptors", () => {
+    const mix = specRow("A", "2白色+2黑色+2浅灰色窗帘夹", "");
+    expect(suggestErpProductTitles([mix]).name).toBe("2白色+2黑色+2浅灰色窗帘夹");
+    expect(suggestErpProductTitles([mix, specRow("B", "1个黑色窗帘夹", "")]).name).toBe("窗帘夹");
+    expect(suggestErpProductTitles([mix, specRow("B", "窗帘夹底座", "")]).needsChoice).toBe(true);
+    const rows = [specRow("A", "灰白灰整套(1米)拖把", "颜色:灰白灰整套"), specRow("B", "1个灰色整套(1米)拖把", "颜色:灰色整套")];
+    expect(suggestErpProductTitles(rows).name).toBe("整套(1米)拖把");
+  });
   it("requires distinct sibling SKUs and keeps model names, accessories and structure differences", () => {
     const a = specRow("A", "胡桃木色票据夹", "");
     const b = specRow("B", "原色原木色票据夹", "");

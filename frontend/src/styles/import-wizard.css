@@ -199,9 +199,10 @@
 /* Same-month multi-store import; keep all overrides local to this page. */
 .batch-import { color: var(--text); background: var(--surface-bg); }
 .batch-import .wizard-content { width: min(1080px, calc(100% - 48px)); margin: 32px auto; }
+.batch-import .wizard-topbar { gap: 10px; }
+.batch-import .wizard-topbar button { margin-left: auto; gap: 5px; font-size: 13px; }
 .batch-import .wizard-topbar button, .batch-import .button { min-height: 44px; }
 .batch-import .wizard-topbar h1 { font-size: 17px; font-weight: 650; color: var(--text); }
-.batch-import .batch-intro { margin-bottom: 12px; font-size: 13px; color: var(--text-muted); }
 .import-flow-guide { display: grid; gap: 8px; margin-bottom: 12px; }
 .import-flow-guide-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
 .import-flow-guide-heading strong { font-size: 13px; }
@@ -340,7 +341,7 @@ fieldset:disabled .import-supplier-option { cursor: default; opacity: .6; }
 .batch-import .batch-month-focus label { font-size: 12px; font-weight: 600; }
 .batch-import .batch-month-focus strong { font-size: 21px; line-height: 1.25; font-weight: 700; white-space: nowrap; }
 .batch-revenue { display: grid; gap: 2px; text-align: right; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
-.batch-revenue strong { color: var(--text); font-size: 19px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.batch-revenue strong { color: var(--primary); font-size: 21px; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .batch-import .batch-month-focus input { width: 205px; max-width: 100%; min-height: 40px; padding: 3px 6px; font-size: 24px; font-weight: 600; }
 .batch-import .batch-action-bar .batch-overwrite { flex: 1 1 320px; margin: 0; min-height: 44px; padding: 8px 10px; font-size: 13px; }
 .batch-import .batch-action-bar > .button { min-width: 94px; }
@@ -388,6 +389,54 @@ fieldset:disabled .import-supplier-option { cursor: default; opacity: .6; }
 
 /* Shared supplier table: page selection and draft changes stay visible. */
 .batch-import .wizard-content { width: min(1480px, calc(100% - 40px)); margin: 14px auto; }
+.batch-import:not(.has-supplier-files) .wizard-content { max-width: 1000px; margin-block: clamp(16px, 4vh, 40px); }
+.batch-import .wizard-card { box-shadow: var(--shadow-panel); }
+.batch-import .batch-files:empty { display: none; }
+.batch-import .import-dropzone > .batch-upload-actions { display: flex; flex: none; align-items: center; gap: 10px; }
+.batch-import:not(.has-supplier-files) .import-dropzone {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  margin: clamp(14px, 2.2vw, 24px);
+  padding: clamp(20px, 4.5vh, 42px) 14px;
+  text-align: center;
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--border));
+  background: linear-gradient(165deg, var(--primary-soft), var(--surface-soft) 65%);
+}
+.batch-upload-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 68px;
+  margin-bottom: 2px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: -5px 4px 0 var(--primary-soft), -6px 5px 0 var(--focus-ring), var(--shadow-panel);
+  color: var(--primary);
+}
+.batch-upload-icon svg:last-child { position: absolute; bottom: -6px; right: -9px; padding: 5px; width: 28px; height: 28px; border-radius: 50%; color: var(--on-primary); background: var(--primary); }
+.batch-import:not(.has-supplier-files) .import-dropzone strong { font-size: 20px; line-height: 1.4; }
+.batch-import:not(.has-supplier-files) .import-dropzone p { line-height: 1.6; }
+.batch-import:not(.has-supplier-files) .import-dropzone p:first-of-type { margin-top: 9px; font-size: 14px; color: var(--text); }
+.batch-import:not(.has-supplier-files) .batch-upload-actions .button { min-width: 112px; min-height: 40px; }
+.batch-import .import-dropzone.is-dragging { outline: 2px solid var(--primary); outline-offset: -2px; background: var(--primary-soft); }
+.batch-import .supplier-preset { display: block; margin: 0 clamp(14px, 2.2vw, 24px); padding: 18px 0 22px; }
+.supplier-preset h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.supplier-preset small { padding: 2px 7px; border-radius: var(--radius-xs); color: var(--text-muted); background: var(--surface-muted); font-size: 12px; font-weight: 500; }
+.supplier-preset p { margin-top: 4px; color: var(--text-muted); font-size: 13px; }
+.supplier-preset .supplier-rule-fields { border: 0; padding-top: 4px; }
+.supplier-preset .supplier-rule-fields input { flex: 1; min-width: 180px; }
+.supplier-preset .supplier-rule-fields span { display: block; width: 100%; }
+@media (max-width: 680px) {
+  .supplier-preset .supplier-rule-fields input { flex-basis: 100%; min-width: 0; }
+  .batch-upload-icon { width: 52px; height: 56px; }
+  .batch-import .batch-upload-actions { justify-content: center; flex-wrap: wrap; }
+  .batch-import:not(.has-supplier-files) .batch-upload-actions .button { width: auto; }
+}
+
 .has-supplier-files .import-flow-guide-heading { display: none; }
 .has-supplier-files .import-flow-guide-steps span { padding: 6px 10px; background: var(--surface); }
 .has-supplier-files .import-flow-guide-steps .active { background: var(--primary-soft); }
@@ -418,7 +467,7 @@ fieldset:disabled .import-supplier-option { cursor: default; opacity: .6; }
   .supplier-stats > div { grid-template-columns: 1fr auto; align-items: center; }
   .supplier-stats strong { grid-area: 1 / 2 / 3; }
 }
-.supplier-stats > div:nth-child(3) { border-color: var(--primary); }
+.supplier-stats > div:nth-child(3) { border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); background: var(--primary-soft); }
 .supplier-stats > div:nth-child(3) strong { color: var(--primary); }
 .supplier-rules { padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 6px; }
 .supplier-group-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }

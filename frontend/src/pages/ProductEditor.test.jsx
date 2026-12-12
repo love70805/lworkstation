@@ -334,6 +334,59 @@ describe("product editing workflow", () => {
     expect(await db.salesRows.count()).toBe(0);
   });
 
+  it("shows a short option while keeping the full attribute on an unrelated save", async () => {
+    const raw = "多色-桌面固定夹-A";
+    const { product } = await saveProductCatalogRecord({ draft: { ...draft, variants: [{ ...draft.variants[0], attribute: raw }] } });
+    await mount("/products/edit?product=" + product.id);
+    expect(input("第 1 个规格名称").value).toBe("桌面固定夹");
+    expect(container.querySelector(".original-attribute")?.textContent).toContain(raw);
+    await change(input("商品名称"), "新名称");
+    await click("保存修改");
+    await waitFor(async () => (await db.products.get(product.id)).name === "新名称");
+    expect(delayedWrite.input.draft.variants[0].attribute).toBe(raw);
+    expect(delayedWrite.input.draft.fieldEdits.variants?.["SKU-A"]?.attribute).toBeFalsy();
+  });
+
+  it("keeps a manually entered option when the SKU is filled in last, without marking partial keys", async () => {
+    const { product } = await saveProductCatalogRecord({ draft: { ...draft, variants: [draft.variants[0]] } });
+    await mount("/products/edit?product=" + product.id);
+    await click("添加规格");
+    await change(input("第 2 个规格名称"), "多色-粉色");
+    await change(input("第 2 个平台 SKU"), "NEW");
+    await change(input("第 2 个平台 SKU"), "NEW-01");
+    expect(input("第 2 个规格名称").value).toBe("多色-粉色");
+    await click("保存修改");
+    await waitFor(async () => (await db.platformSkus.count()) === 2);
+    const edits = (await db.products.get(product.id)).attributes.fieldEdits.variants;
+    expect(edits["NEW-01"]?.attribute).toBe(true);
+    expect(edits.NEW).toBeUndefined();
+  });
+
+  it("offers a specific option only on request when ERP did not supply a name", async () => {
+    editorSnapshotOverride.value = { mode: "new", draft: {
+      ...draft, name: "", variants: [{ platformSku: "SKU-A", attribute: "A-多色-蓝色折叠收纳盒" }],
+    }, prefill: { source: "erp", skuCount: 1, warnings: [], sources: [], purchases: [] } };
+    await mount("/products/edit?sku=SKU-A");
+    expect(input("商品名称").value).toBe("");
+    await click("用规格作名称「蓝色折叠收纳盒」");
+    expect(input("商品名称").value).toBe("蓝色折叠收纳盒");
+    expect(delayedWrite.input).toBeNull();
+  });
+
+  it("keeps manual options intact and offers a choice for an older automatic name", async () => {
+    editorSnapshotOverride.value = { mode: "new", draft: { ...draft, name: "旧名称" }, prefill: {
+      source: "erp", skuCount: 1, warnings: [], sources: [], purchases: [], needsTitleChoice: true,
+      titleCandidates: [{ name: "配件" }, { name: "商品主体", rawNames: ["2个黑色商品主体"], platformSkus: ["SKU-A"] }],
+    } };
+    await mount("/products/edit?sku=SKU-A");
+    expect(container.querySelector(".catalog-title-evidence")?.textContent).toContain("2个黑色商品主体");
+    expect(container.querySelector(".catalog-title-evidence")?.textContent).toContain("SKU-A");
+    await click("商品主体");
+    expect(input("商品名称").value).toBe("商品主体");
+    await change(input("第 1 个规格名称"), "多色-粉色");
+    expect(input("第 1 个规格名称").value).toBe("多色-粉色");
+  });
+
   it("preserves hidden historical fees and quotations during a metadata-only edit", async () => {
     const { product } = await saveProductCatalogRecord({ draft: { ...draft, imageUrl: "https://images.example.invalid/old.png", shippingAmount: 8, handlingFee: 2, packageWeight: 0.8, englishTitle: "Legacy", supplierCode: "OLD", sourceProductId: "123" } });
     const offers = await db.supplierOffers.toArray();
@@ -430,10 +483,20 @@ describe("product editing workflow", () => {
     await mount('/products/edit?product='+product.id);
     const cells=()=>container.querySelectorAll('.catalog-variants-table tbody tr:first-child td');
     await waitFor(()=>cells()[2]?.textContent.includes('人工更正'));
-    expect(cells()[2].textContent).toContain('¥0');
-    expect(cells()[3].textContent).toContain('¥6.5');expect(cells()[3].querySelector('input,button')).toBeNull();
+    expect(cells()[2].textContent).toContain('¥0.00');
+    expect(cells()[3].querySelector('strong').textContent).toBe('¥6.50');
+    expect(cells()[3].querySelector('strong').title).toBe('6.5');
+    expect(cells()[3].querySelector('input,button')).toBeNull();
     expect(cells()[4].textContent).toContain('¥6.05');
   });
+  it("pads short prices without hiding precise or very small costs", async () => {
+    const costs = ['3.5', '0.9347', '0.0000000198'].map((unit, i) => ({ store: String(i), period: '2026-11', unit }));
+    await act(async () => root.render(<AccountingCosts costs={costs} reference={{}} />));
+    expect([...container.querySelectorAll('strong')].map(el => [el.textContent, el.title])).toEqual([
+      ['¥3.50', '3.5'], ['¥0.9347', '0.9347'], ['¥0.0000000198', '0.0000000198'],
+    ]);
+  });
+
   it("shows an adopted ERP fallback once and never applies it to a different shop or month", async () => {
     const reference = {referenceKind:'adopted_erp', unitCost:'1.07', sourceLabel:'台账已采用 ERP',
       historical:{referenceStore:'627', referencePeriod:'2026-11', referenceLedgerId:'NOV'}};

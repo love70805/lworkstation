@@ -44,6 +44,22 @@ beforeEach(async()=>{
 });
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
 
+it('shows only usable controls before upload and keeps the preset through file selection', async () => {
+  expect(container.querySelector('.supplier-stats, .supplier-apply-preview, .supplier-filter-table')).toBeNull();
+  expect(button('使用示例')).toBeTruthy();
+  await act(async () => Simulate.change(container.querySelector('#supplier-match-mode'), { target: { value: 'exact' } }));
+  await act(async () => Simulate.change(container.querySelector('#batch-supplier-suffix'), { target: { value: 'KPX' } }));
+  mocks.parse.mockResolvedValueOnce({ headers: ['SKU', 'SKC', '数量', '金额'], suggestedMapping: mapping,
+    rowCount: 2, previewRows: [], preset: 'generic', facets: { supplierNumbers: ['KPX', 'KPX-1'] } });
+  await click('使用示例');
+  await act(async () => { await vi.waitFor(() => expect(mocks.inspectPeriod).toHaveBeenCalledOnce()); });
+  expect(mocks.inspectPeriod.mock.calls[0][2].supplierNumbers).toEqual(['KPX']);
+  expect(container.querySelector('#batch-supplier-suffix').value).toBe('KPX');
+  expect(container.querySelector('.supplier-apply-preview').textContent).toContain('本批已选1');
+  expect(button('确认所选货号').disabled).toBe(false);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
 it('shows the projected month total, jumps to the comparison and keeps the replacement check intact', async()=>{
   const preview = mocks.preview.getMockImplementation();
   mocks.preview.mockImplementationOnce(async input=>({ ...await preview(input), finalSummary:{quantity:3,revenue:12.34,penalty:0} }));
