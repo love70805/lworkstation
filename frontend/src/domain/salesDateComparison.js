@@ -1,3 +1,4 @@
+import { salesMarginFraction } from './shopProfitBreakdown';
 import { CostFraction, Exact, groupedAmount, groupAmountText, displayMoneyToCents } from './profitAmounts';
 
 const iso = date => date.toISOString().slice(0,10);
@@ -13,6 +14,7 @@ export function comparisonDates(value) {
 
 export function trendAmount(amount, metric) {
   if (amount == null) return metric === 'profitExact' ? '待核' : '待查';
+  if (metric === 'marginExact') return new Exact(amount).toFixed(2, Exact.ROUND_HALF_UP) + '%';
   if (metric === 'quantityExact') return groupedAmount(amount) + ' 件';
   const absolute = new Exact(amount).abs();
   const number = absolute.gt(0) && absolute.lt('0.005') ? '<¥0.01' : '¥' + groupAmountText(displayMoneyToCents(absolute));
@@ -28,6 +30,12 @@ function amountAt(month, date, metric) {
   if (!day || !['data','known_zero'].includes(day.status)) {
     return { reason: ({future:'尚未发生',unobserved:'尚未统计',uncovered:'日期未覆盖',absent_store:'店铺无记录'})[day?.status] ?? '数据待查' };
   }
+  if (metric === 'marginExact') {
+    if (day.revenueExact == null) return { reason: '数据待查' };
+    if (new Exact(day.revenueExact).isZero()) return { reason: '销售原额为零' };
+    const value = salesMarginFraction(day);
+    return value ? { value } : { reason: '成本待核' };
+  }
   if (day[metric] == null) return { reason: metric === 'profitExact' ? '成本待核' : '数据待查' };
   return { value: CostFraction.from(metric === 'profitExact' ? day.profitFraction ?? day[metric] : day[metric]) };
 }
@@ -37,12 +45,15 @@ export function compareSalesDates(current, date, previous, reference, metric) {
   const now = amountAt(current, date, metric);
   const then = amountAt(previous, reference, metric);
   if (now.reason || then.reason) return { reason: now.reason ? '当日' + now.reason : then.reason };
-  if (metric === 'profitExact') {
-    if (current.accountingMode !== previous.accountingMode) return { reason: '核算方式不同' };
-    if (Boolean(current.hasDispatch) !== Boolean(previous.hasDispatch)) return { reason: '代发登记范围不同' };
-  }
+  if (['profitExact','marginExact'].includes(metric) && current.accountingMode !== previous.accountingMode) return { reason: '核算方式不同' };
+  if (metric === 'profitExact' && Boolean(current.hasDispatch) !== Boolean(previous.hasDispatch)) return { reason: '代发登记范围不同' };
   const difference = now.value.minus(then.value);
   const direction = difference.n > 0n ? 'up' : difference.n < 0n ? 'down' : 'flat';
+  if (metric === 'marginExact') {
+    const magnitude = new Exact(difference.decimal()).abs();
+    const points = direction !== 'flat' && magnitude.lt('0.005') ? '<0.01' : magnitude.toFixed(2, Exact.ROUND_HALF_UP);
+    return { direction, points, previous: then.value.decimal(), partial: [current, previous].some(month => month.coverage === 'partial') };
+  }
   const percentage = then.value.n > 0n ? new Exact(difference.times(100).dividedBy(then.value).decimal()).abs() : null;
   const rate = percentage == null ? (then.value.n === 0n ? '基数为零' : '基数为负')
     : !percentage.isZero() && percentage.lt('0.05') ? '<0.1%' : percentage.toFixed(1, Exact.ROUND_HALF_UP) + '%';

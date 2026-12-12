@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProductLibrary from "./ProductLibrary";
+import { saveProductLibraryViewState } from "../components/productLibraryViewState";
 import AppRouteError from "../components/AppRouteError";
 import { ToastProvider } from "../components/UI";
 import { db, saveProductCatalogRecord, createManualCaptureRecord } from "../data/database";
@@ -258,6 +259,29 @@ it("keeps imported basic drafts in prestorage, shows complete missing fields and
   await act(async () => button("连续补齐").click());
   await waitFor(() => router.state.location.pathname === "/products/edit");
   expect(new URLSearchParams(router.state.location.search).get("product")).toBe(first.product.id);
+});
+
+it("filters whole drafts by gap, updates the count and keeps the next edit inside that filter", async () => {
+  const blank = await saveProductCatalogRecord({ status: "draft", draft: { name: "", platformSkc: "EMPTY", store: "甲店", prestorage: true,
+    variants: [{ platformSku: "EMPTY-A", attribute:"青" }, { platformSku: "EMPTY-B", attribute:"蓝" }] } });
+  await saveProductCatalogRecord({ status: "draft", draft: { name: "收纳架", platformSkc: "NAMED", store: "甲店", prestorage: true,
+    variants: [{ platformSku: "NAMED-A", attribute:"小" }] } });
+  await mount("/products?view=reference");
+  await waitFor(() => field("按待补资料筛选"));
+  const chip = label => [...field("按待补资料筛选").querySelectorAll("button")].find(item => item.textContent.startsWith(label));
+  expect(chip("商品名称").textContent).toBe("商品名称 1");
+  expect(chip("商品图片").textContent).toBe("商品图片 2");
+  await act(async () => chip("商品名称").click());
+  await waitFor(() => container.textContent.includes("匹配 1 / 2 个商品 · 2 个 SKU"));
+  expect(container.textContent).not.toContain("NAMED-A");
+  expect(container.textContent).toContain("EMPTY-B");
+  await act(async () => chip("全部").click());
+  await waitFor(() => container.textContent.includes("NAMED-A"));
+  await act(async () => chip("商品名称").click());
+  await act(async () => button("连续补齐").click());
+  await waitFor(() => router.state.location.pathname === "/products/edit");
+  expect(new URLSearchParams(router.state.location.search).get("product")).toBe(blank.product.id);
+  saveProductLibraryViewState(blank.product.workspaceId, "reference", null);
 });
 
 it('reuses the sole existing SKC draft when its SKU evidence arrives before saved ownership', async () => {

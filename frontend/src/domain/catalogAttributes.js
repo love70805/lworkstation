@@ -21,20 +21,29 @@ function role(part) {
 // A platform may place the specific colour in its "size" field and export
 // the parent label 多色 before or after that field.
 function dimensions(raw) {
-  const parts = raw.split(/\s*[-;|]\s*/).map(text);
+  let parts = raw.split(/\s*[-;|]\s*/).map(text);
+  // An empty option can sit between a colour and a style, or at the end.
+  // Never collapse numeric ranges, model punctuation or repeated axes.
+  if (parts.length === 3 && parts.includes('') && !raw.startsWith('-') && !/[;|]/.test(raw)) {
+    const filled = parts.filter(Boolean);
+    if (filled.length === 2 && filled.some(part => role(part) === 'color') && filled.some(value => isStyle({ value }))) parts = filled;
+  }
   if (parts.length < 2 || parts.length > 4 || !parts.every(Boolean)) return null;
   const fields = parts.map(part => named.exec(part));
   if (fields.some(Boolean)) {
     if (!fields.every(Boolean) || new Set(fields.map(field => field[1])).size !== parts.length) return null;
     return fields.map(([, key, value]) => ({ key, value: value.trim() }));
   }
-  if (parts.length > 3 || parts.some(part => part.includes(':'))) return null;
+  if (parts.some(part => part.includes(':'))) return null;
   const roles = parts.map(role);
   if (!roles.every(Boolean) || new Set(roles).size !== parts.length) return null;
+  if (parts.length === 4 && !(parts.includes('均码') && roles.includes('pack')
+    && parts.some(value => isStyle({ value })) && roles.some(key => ['color', 'palette', 'description'].includes(key)))) return null;
   const hasDefault = parts.some(part => generic.test(part));
   const numeric = parts.some(part => /^\d+$/.test(part));
   if (numeric && (parts.length === 3 || parts.every(part => /^\d/.test(part)))) return null;
-  if (roles.includes('description') && !hasDefault && !parts.some(part => letterCode.test(part))) return null;
+  const packLabel = parts.length === 2 && roles.includes('pack');
+  if (roles.includes('description') && !hasDefault && !packLabel && !parts.some(part => letterCode.test(part))) return null;
   if (parts.length === 3 && !hasDefault && !roles.includes('color')) return null;
   return parts.map(value => ({ key: '', value }));
 }
@@ -43,7 +52,13 @@ export function catalogAttributeKey(value) {
   const raw = text(value);
   const fields = dimensions(raw);
   if (!fields) return JSON.stringify(['literal', raw]);
-  return JSON.stringify(['dimensions', ...fields.map(field => field.key ? field.key + ':' + field.value : field.value).sort()]);
+  // A bare 默认 is an optional placeholder after the same pack. An
+  // explicitly labelled field, a size or a second colour remains material.
+  const comparable = fields.length === 3 && fields.every(field => !field.key)
+    && fields.some(field => role(field.value) === 'pack')
+    && fields.some(field => ['color', 'description'].includes(role(field.value)))
+    ? fields.filter(field => field.value !== '默认') : fields;
+  return JSON.stringify(['dimensions', ...comparable.map(field => field.key ? field.key + ':' + field.value : field.value).sort()]);
 }
 
 function isStyle({ key, value }) {

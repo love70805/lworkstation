@@ -117,6 +117,7 @@ describe("independent trusted catalog lifecycle", () => {
       expect(request).toMatchObject({ledgerPeriod:ledger.period,ledgerId:null,sourceRequestId:null});
       expect(request.sourceProductIds.toSorted()).toEqual(products.map(p=>p.id).toSorted());
       expect(request.confirmedSkus).toHaveLength(116);
+      const deliveries = [];
       for (let offset=0;offset<56;offset+=20) {
         const skcs=request.platformSkcs.slice(offset,offset+20);
         const rows=request.confirmedSkus.filter(row=>skcs.includes(row.platformSkc)).map(row=>{
@@ -129,6 +130,7 @@ describe("independent trusted catalog lifecycle", () => {
           query:{unit:'platform_skc',platformSkcs:skcs},platformScopePolicy:'ledger_platform_pair',
           rows,coverage:Object.fromEntries(ERP_CATALOG_GROUPS.map(group=>[group,{state:'partial',reasons:['query_scope_subset']}])),
           warehouseEvidence:rows.map(row=>({warehouseSku:row.warehouseSku,evidenceComplete:true,purchaseRecords:[]}))}},{request});
+        deliveries.push(envelope);
         await receiveErpCatalogInboxEnvelope({envelope});
       }
       const drafts=await getSelectionPrestorageSnapshot();
@@ -153,6 +155,28 @@ describe("independent trusted catalog lifecycle", () => {
       await expect(requestPrestorageCatalog({workspaceId:'OTHER',groups})).rejects.toThrow('工作区');
       db.close(); await db.open();
       await prepareProductArchiveCollection({catalogOnly:true,requestId:request.id,workspaceId,ledgerId:null});
+      // Model a promotion between deliveries. The next receipt is still pending
+      // when a variant drops out of the second batch. Other SKCs stay usable.
+      const [firstBatch,middle,last] = deliveries;
+      const changed = middle.catalog.rows.find(row=>row.platformSkc !== 'SKC-1');
+      const lost = await db.platformSkus.filter(s=>s.platformSku === changed.platformSku).first();
+      const received = await db.settings.filter(s=>s.kind==='erp_catalog_result').toArray();
+      await db.settings.delete(received.find(row=>row.deliveryId===last.deliveryId).key);
+      await db.platformSkus.delete(lost.id);
+      expect(await receiveErpCatalogInboxEnvelope({envelope:firstBatch})).toMatchObject({idempotent:true});
+      await expect(receiveErpCatalogInboxEnvelope({envelope:middle})).rejects.toThrow('对应关系已变化');
+      expect(await receiveErpCatalogInboxEnvelope({envelope:last})).toMatchObject({idempotent:false});
+      expect(await receiveErpCatalogInboxEnvelope({envelope:last})).toMatchObject({idempotent:true});
+      db.close(); await db.open();
+      const remaining=await getSelectionPrestorageSnapshot();
+      expect(remaining.products.filter(product=>product.name==='收纳挂钩')).toHaveLength(54);
+      expect(remaining.products.find(product=>product.id===products[1].id).name).toBe('人工名称');
+      expect(remaining.products.find(product=>product.id===lost.productId).name).not.toBe('收纳挂钩');
+      // Historical evidence is intact and reappears only after exact ownership returns.
+      const kept = await db.settings.get(received.find(row=>row.deliveryId===middle.deliveryId).key);
+      expect(kept.envelope).toEqual(middle);
+      await db.platformSkus.add(lost);
+      expect((await getSelectionPrestorageSnapshot()).products.filter(p=>p.name==='收纳挂钩')).toHaveLength(55);
       expect(await db.erpCostRows.count()).toBe(0);
       expect(await db.erpCostRequests.count()).toBe(0);
     } finally { spy.mockRestore(); }

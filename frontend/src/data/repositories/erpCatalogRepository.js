@@ -31,9 +31,14 @@ async function confirmedIdentities(context, snapshot = null) {
     const identity = { platformSku: item.platformSku, platformSkc: item.platformSkc, productId: item.productId };
     byIdentity.set(JSON.stringify([pair(identity), identity.productId]), identity);
   };
-  for (const item of skus) if (item.workspaceId === context.workspaceId && productIds.has(item.productId)) add(item);
+  for (const item of skus) {
+    if (item.workspaceId === context.workspaceId && productIds.has(item.productId) && selectionRecordVisible(item, context)) add(item);
+  }
   const addSale = row => {
-    if (row.workspaceId === context.workspaceId && ledgerIds.has(row.ledgerId) && batchById.get(row.batchId)?.ledgerId === row.ledgerId) add(row);
+    if (row.workspaceId === context.workspaceId && ledgerIds.has(row.ledgerId) && batchById.get(row.batchId)?.ledgerId === row.ledgerId) {
+      // A ledger can confirm the pair, never current ownership of a product variant.
+      add({ platformSku:row.platformSku, platformSkc:row.platformSkc });
+    }
   };
   if (snapshot) snapshot.salesRows.forEach(addSale);
   else await db.salesRows.where('workspaceId').equals(context.workspaceId).each(addSale);
@@ -234,6 +239,47 @@ export async function requestErpProductCatalog({ platformSkcs = [], productId = 
   return { request, registered: registration?.accepted === true, status: existing?.status ?? "waiting", registration };
 }
 
+// One prestorage request may span many deliveries. Promotion can exclude a
+// traffic-only SKU while the next delivery is still in flight. Check the full
+// original scope first, then require current ownership for every returned SKC.
+// For historical evidence keep the valid parents, without rewriting receipts.
+function currentPrestorageCatalog(request, catalog, local, reading) {
+  const sources = new Set(request.sourceProductIds);
+  const byParent = new Map();
+  for (const product of local.products) {
+    if (!sources.has(product.id) || !product.platformSkc) continue;
+    const key = skc(product);
+    byParent.set(key, byParent.has(key) ? null : local.productPairs.get(product.id));
+  }
+  const allowed = new Set(request.platformSkcs.map(skc));
+  for (const item of request.confirmedSkus) {
+    const key = skc(item), parents = local.parents.get(canonicalPlatformSku(item.platformSku));
+    if (parents?.size !== 1 || !parents.has(key) || !byParent.get(key)?.has(pair(item))) allowed.delete(key);
+  }
+  // Do not trim an ambiguous mapping into a seemingly unique match.
+  const included = key => allowed.has(skc(key));
+  const blocked = new Set(catalog.rows.filter(row => !row.catalogMappings.every(included)).map(skc));
+  const eligible = item => included(item) && !blocked.has(skc(item));
+  const platformSkcs = catalog.query.platformSkcs.filter(eligible);
+  if (platformSkcs.length === catalog.query.platformSkcs.length) return catalog;
+  if (!reading || !platformSkcs.length) throw new Error('预存区商品与 SKU 的对应关系已变化，请重新补取。');
+  const rows = catalog.rows.filter(eligible);
+  const warehouses = new Set(rows.map(row => row.canonicalWarehouseSku));
+  return { ...catalog, rows, query: { ...catalog.query, platformSkcs },
+    warehouseEvidence: catalog.warehouseEvidence.filter(item => warehouses.has(item.canonicalWarehouseSku)) };
+}
+
+async function verifiedReceipt(request, envelope, context, { local, reading = false } = {}) {
+  const result = validateErpCatalogInboxEnvelope(envelope, { request, expectedWorkspaceId: context.workspaceId });
+  if (request.idempotencyKey.startsWith('prestorage:') && !request.sourceRequestId && !request.ledgerId
+    && result.catalog.platformScopePolicy === 'ledger_platform_pair') {
+    const catalog = currentPrestorageCatalog(request, result.catalog, local ?? await confirmedIdentities(context), reading);
+    return { ...result, catalog, rows:catalog.rows, warehouseEvidence:catalog.warehouseEvidence, envelope:{ ...result.envelope, catalog } };
+  }
+  await assertConfirmedRequest(request, context, local);
+  return result;
+}
+
 export async function receiveErpCatalogInboxEnvelope({ envelope } = {}) {
   const context = await getActiveMemberContext();
   return db.transaction("rw", db.settings, db.products, db.platformSkus, db.salesRows, db.importBatches, db.ledgers, db.erpCostRequests, db.auditEvents, async () => {
@@ -241,8 +287,7 @@ export async function receiveErpCatalogInboxEnvelope({ envelope } = {}) {
     if (!stored?.request) throw new Error("ERP 资料返回没有匹配的本机请求。");
     if (stored.status === "superseded") throw new Error("ERP 资料请求已被新的补取请求替代，请使用当前请求。");
     const request = validateErpCatalogRequest(stored.request);
-    await assertConfirmedRequest(request, context);
-    const validated = validateErpCatalogInboxEnvelope(envelope, { request, expectedWorkspaceId: context.workspaceId });
+    const validated = await verifiedReceipt(request, envelope, context);
     const key = resultKey(context.workspaceId, validated.catalog.batchId), previous = await db.settings.get(key);
     const delivery = (await db.settings.toArray()).find(item => item.kind === "erp_catalog_result" && item.deliveryId === validated.deliveryId);
     if (delivery && delivery.key !== key) throw new Error("ERP 资料投递标识已被其它批次使用。");
@@ -261,16 +306,17 @@ export async function receiveErpCatalogInboxEnvelope({ envelope } = {}) {
 export async function readTrustedErpCatalogRecords(context, snapshot = null) {
   const settings = await db.settings.toArray(), records = [];
   const catalogAllowed = await readErpCatalogPublicationGate(context.workspaceId);
+  const byKey = new Map(settings.map(record => [record.key, record]));
   let local;
   for (const record of settings.filter(item => item.kind === "erp_catalog_result" && item.workspaceId === context.workspaceId)) {
-    const stored = settings.find(item => item.key === requestKey(context.workspaceId, record.requestId));
+    const stored = byKey.get(requestKey(context.workspaceId, record.requestId));
     if (!stored?.request) continue;
     if (stored.request.sourceRequestId && !catalogAllowed({ requestId: stored.request.sourceRequestId, ledgerId: stored.request.ledgerId })) continue;
     try {
       local ??= await confirmedIdentities(context, snapshot);
-      await assertConfirmedRequest(stored.request, context, local);
-      const result = validateErpCatalogInboxEnvelope(record.envelope, { request: stored.request, expectedWorkspaceId: context.workspaceId });
-      if (result.catalog.batchId && record.key === resultKey(context.workspaceId, result.catalog.batchId)) records.push({ ...record, catalog: result.catalog, request: stored.request });
+      const request = validateErpCatalogRequest(stored.request);
+      const result = await verifiedReceipt(request, record.envelope, context, { local, reading: true });
+      if (result.catalog.batchId && record.key === resultKey(context.workspaceId, result.catalog.batchId)) records.push({ receivedAt:record.receivedAt, catalog:result.catalog });
     } catch { /* Preserve invalid source history but exclude it from trusted display. */ }
   }
   return records;

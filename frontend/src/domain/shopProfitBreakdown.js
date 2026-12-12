@@ -19,11 +19,24 @@ export function salesProductProfit(row) {
   return row?.dispatchAmountExact == null ? row?.profitExact : row.salesProfitExact;
 }
 
+// Product margins exclude dispatch savings. Preserve a weighted cost fraction
+// until division and keep the original sign when revenue is negative.
+export function salesMarginFraction(row) {
+  const profit = salesProductProfit(row);
+  if (profit == null || row.revenueExact == null) return null;
+  const revenue = CostFraction.from(row.revenueExact);
+  if (revenue.n === 0n) return null;
+  const pair = row.dispatchAmountExact == null ? row.profitFraction : row.salesProfitFraction;
+  const amount = CostFraction.from(pair ?? profit);
+  const sign = revenue.n < 0n ? -1n : 1n;
+  return new CostFraction(sign * amount.n * 100n * revenue.d, sign * amount.d * revenue.n);
+}
+
 export function salesMarginText(row) {
   if (row?.revenueExact == null) return '待查';
   if (new Exact(row.revenueExact).isZero()) return '—';
-  const profit = salesProductProfit(row);
-  return profit == null ? '待核' : shopProfitRate(profit, row.revenueExact);
+  const margin = salesMarginFraction(row);
+  return margin == null ? '待核' : new Exact(margin.decimal()).toFixed(2, Exact.ROUND_HALF_UP) + '%';
 }
 
 function shopSection(store, label, kind, lines, deduction) {

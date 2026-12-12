@@ -118,6 +118,18 @@ it('honours the home period, selected shops and metric without writing back to t
   expect(readTrendCheckpoint(entry+':charts',scope).pinnedDate).toBe('2025-11-12');
 });
 
+it('resumes the saved chart only for an unscoped sidebar visit and keeps a selected product across tabs',async()=>{
+  const saved = {view:'daily',monthFilter:'2025-10',pinnedDate:'2025-10-15',platformSkc:'SKC-A',preferredMetric:'margin',includedStores:['27']};
+  saveTrendCheckpoint('home-trend:' + scope,scope,saved);
+  await mount();
+  await click(button('趋势图表'));
+  expect(readTrendCheckpoint(entry+':charts',scope)).toMatchObject(saved);
+  await click(button('商品追踪'));
+  expect(readTrendCheckpoint(entry,scope).movement).toMatchObject({target:'2025-10-15',keys:['27'],query:'SKC-A'});
+  await click(button('趋势图表'));
+  expect(readTrendCheckpoint(entry+':charts',scope)).toMatchObject(saved);
+});
+
 it('offers recovery after a read failure and does not show comparisons for a missing month',async()=>{
   api.read.mockRejectedValueOnce(new Error('来源已变更')).mockResolvedValueOnce({
     current:side(true),prior:{value:'2025-10',unavailable:'未导入账本'},

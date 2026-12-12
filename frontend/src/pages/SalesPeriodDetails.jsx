@@ -6,6 +6,7 @@ import { salesStoreColor, salesStoreKey } from '../domain/salesChartModel';
 import { revealListStart } from '../lib/pageListScroll';
 import { combinedProfit, skuProfitBreakdown } from '../domain/salesProfitAnalysis';
 import { amountText, groupedAmount, sumCostAmounts, trendMoney as money } from '../domain/profitAmounts';
+import { linkTrendRow } from '../domain/trendCatalog';
 import ProfitableSkcs from './ProfitableSkcs';
 import ShopProfitTable from '../components/ShopProfitTable';
 import { profitRateValue, salesMarginText, salesProductProfit, shopProfitRate, shopTotalLabel } from '../domain/shopProfitBreakdown';
@@ -83,7 +84,7 @@ function StoreComposition({ rows, total, status, metric, chosenStore, skuView, a
   const ranked = useMemo(() => dense && showRanking ? [...slices].sort((a,b) =>
     new Exact(b.row[metric]).abs().cmp(new Exact(a.row[metric]).abs()) || tieKey(a.row,b.row)
   ).slice(0,6) : [], [slices, dense, showRanking, metric]);
-  const label = item => products ? (skuView ? item.platformSku || 'SKU 待查' : item.platformSkc || item.platformSkus?.join('、') || 'SKC 待补充') : item.store;
+  const label = item => products ? [item.productName, skuView && item.specifications, skuView ? item.platformSku || 'SKU 待查' : item.platformSkc || item.platformSkus?.join('、') || 'SKC 待补充'].filter(Boolean).join(' · ') : item.store;
   const choose = item => products ? highlightRow(item.key) : activateStore(item);
   const selected = rows.find(row => row.key === highlighted);
   const selectedSlice = slices.find(slice => slice.row.key === highlighted);
@@ -245,8 +246,12 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
   const searchId = useId(), sortId = useId(), searchRef = useRef(null), tableRef = useRef(null);
   const previousPage = useRef(page);
   const [highlighted, setHighlighted] = useState(null);
-  const storeRows = useMemo(() => skuView ? (selectedTotals?.skuRows ?? []).filter(row => matchesProductView(row, productView))
-    : chosenStore ? data.rows.filter(row => salesStoreKey(row.store) === chosenStore) : data.stores ?? [], [data.rows, data.stores, chosenStore, skuView, selectedTotals, productView]);
+  const storeRows = useMemo(() => {
+    if (!chosenStore) return data.stores ?? [];
+    const rows = skuView ? (selectedTotals?.skuRows ?? []).filter(row => matchesProductView(row, productView))
+      : data.rows.filter(row => salesStoreKey(row.store) === chosenStore);
+    return rows.map(row => linkTrendRow(row, catalog));
+  }, [data.rows, data.stores, chosenStore, skuView, selectedTotals, productView, catalog]);
   const scopeBreakdown = useMemo(() => comparison && storeRows.every(row => row.breakdown)
     ? skuProfitBreakdown(storeRows.flatMap(row => row.skuRows)) : null, [comparison, storeRows]);
   const subsetAmounts = useMemo(() => {
@@ -272,7 +277,7 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
   const filtered = useMemo(() => {
     const search = query.trim().normalize('NFKC').toLocaleLowerCase();
     const rows = lossOnly ? sortedRows.filter(loss) : sortedRows;
-    return search ? rows.filter(row => [row.platformSkc || 'SKC 待补充', row.platformSku, row.store, ...(row.platformSkus ?? [])].some(value => value && String(value).normalize('NFKC').toLocaleLowerCase().includes(search))) : rows;
+    return search ? rows.filter(row => [row.platformSkc || 'SKC 待补充', row.platformSku, row.store, row.archiveSearch, ...(row.platformSkus ?? [])].some(value => value && String(value).normalize('NFKC').toLocaleLowerCase().includes(search))) : rows;
   }, [sortedRows, query, lossOnly]);
   const pageSize = chosenStore ? 5 : 8;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize)), current = Math.min(page, pages - 1);
@@ -337,7 +342,7 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
           <div className="sales-details-controls">
             <div className="sales-detail-search">
               <label htmlFor={searchId}>{chosenStore ? '查找商品' : '查找店铺'}</label>
-              <input id={searchId} ref={searchRef} value={query} placeholder={chosenStore ? 'SKC 或 SKU' : '店铺名称'} onChange={event => onStateChange({ query: event.target.value, page: 0, scrollLeft: 0 })} />
+              <input id={searchId} ref={searchRef} value={query} placeholder={chosenStore ? '商品名、规格、SKC 或 SKU' : '店铺名称'} onChange={event => onStateChange({ query: event.target.value, page: 0, scrollLeft: 0 })} />
               {query && <button type="button" className="icon-button" aria-label="清空搜索" title="清空搜索" onClick={() => {
                 onStateChange({ query: '', page: 0, scrollLeft: 0 });
                 searchRef.current?.focus({ preventScroll: true });
@@ -361,10 +366,17 @@ function SalesDetailList({ data, metric, marginView, chosenStore, selectedTotals
               <tbody>{pageRows.map(row => <tr key={row.key} onClick={event => selectRow(event, row)} data-highlighted={highlighted === row.key || undefined}
                 onKeyDown={event => { if (!chosenStore && event.key === 'Enter' && event.repeat) event.preventDefault(); }}>
                 <td>{chosenStore
-                  ? <button className="sales-product-entry" type="button" aria-pressed={highlighted === row.key}>
-                    <strong><i className="sales-row-swatch" style={{ background: skcColor(row.key) }} /><span>{skuView ? row.platformSku || 'SKU 待查' : row.platformSkc || 'SKC 待补充'}</span></strong>
+                  ? <><button className="sales-product-entry" type="button" aria-pressed={highlighted === row.key}>
+                    <strong><i className="sales-row-swatch" style={{ background: skcColor(row.key) }} /><span>{row.productName || (skuView ? row.platformSku || 'SKU 待查' : row.platformSkc || 'SKC 待补充')}</span></strong>
+                    {row.specifications && <small className="trend-specs" title={row.specifications}>{row.specifications}</small>}
+                    {row.productName && <small>{skuView ? row.platformSku : row.platformSkc}</small>}
                     <small>{skuView ? row.platformSkc || 'SKC 待补充' : row.platformSkus?.join('、') || (row.dispatchOnly ? '仅有代发记录' : 'SKU 待查')}</small>
                   </button>
+                  {row.productId && onOpenProduct && <span data-skc={row.platformSkc}>
+                    <button type="button" data-trend-action="archive" className="inline-link trend-archive-link"
+                      aria-label={'查看商品档案 ' + (skuView ? row.platformSku : row.platformSkc)}
+                      onClick={event => { event.stopPropagation(); onOpenProduct(row.productId,[row.store],row.platformSkc,'archive'); }}>商品档案 ↗</button>
+                  </span>}</>
                   : <button className="sales-store-entry" type="button" data-store-key={salesStoreKey(row.store)} aria-pressed={highlighted === row.key}>
                     <i className="sales-row-swatch" style={{ background: salesStoreColor(row.store) }} />{row.store} ›
                   </button>}{comparison && <small>{groupedSalesValue(row.quantityExact)} 件 · {money(row.revenueExact)}</small>}</td>

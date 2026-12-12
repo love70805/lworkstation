@@ -189,6 +189,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   const [missingOnly, setMissingOnly] = useState(initialFilters.missingOnly);
   const [duplicatesOnly, setDuplicatesOnly] = useState(initialFilters.duplicatesOnly);
   const [productSort, setProductSort] = useState(initialFilters.productSort);
+  const [gap, setGap] = useState(initialFilters.gap || "");
   const [referenceSource, setReferenceSource] = useState(initialFilters.referenceSource);
   const [negativeOnly, setNegativeOnly] = useState(initialFilters.negativeOnly);
   const [salesLabel, setSalesLabel] = useState(initialFilters.salesLabel ?? "all");
@@ -282,7 +283,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
   const duplicateSkcCountByProductId = useMemo(() => new Map(duplicateSkcGroups.flatMap((group) => group.map((product) => [product.id, group.length]))), [duplicateSkcGroups]);
   const selectedMergeGroup = useMemo(() => duplicateSkcGroups.find((group) => canonicalPlatformSkc(group[0]?.platformSkc) === mergeSkc) ?? [], [duplicateSkcGroups, mergeSkc]);
   const mergeSourceIds = useMemo(() => selectedMergeGroup.filter((product) => product.id !== mergePrimaryId).map((product) => product.id), [mergePrimaryId, selectedMergeGroup]);
-  navigationSnapshotRef.current = { query, queueFilter, filters: { store, status, recordStatus, dataStatus, missingOnly, duplicatesOnly, productSort, columnView, referenceSource, negativeOnly, salesLabel, supplierNumber } };
+  navigationSnapshotRef.current = { query, queueFilter, filters: { store, status, recordStatus, dataStatus, missingOnly, duplicatesOnly, productSort, columnView, referenceSource, negativeOnly, salesLabel, supplierNumber, gap } };
 
   useEffect(() => {
     localStorage.setItem(productFiltersKey(workspaceId, view), JSON.stringify({
@@ -357,10 +358,10 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       && (salesLabel === "all" || row.automaticSalesTag?.label === salesLabel)
       && matchesReferenceSupplier(row, normalizedSupplierNumber);
   }), [negativeOnly, pendingReferences, referenceSource, salesLabel, store, normalizedSupplierNumber]);
-  const filteredReferences = useMemo(() => scopedReferences.filter((row) => matchesReferenceQuery(row, normalizedQuery)), [scopedReferences, normalizedQuery]);
-  const groupedReferences = useMemo(() => {
+  const matchingReferences = useMemo(() => scopedReferences.filter((row) => matchesReferenceQuery(row, normalizedQuery)), [scopedReferences, normalizedQuery]);
+  const matchingGroups = useMemo(() => {
     if (view !== 'reference') return EMPTY_ROWS;
-    const groups = groupSelectionReferenceRows(filteredReferences).map(group => {
+    const groups = groupSelectionReferenceRows(matchingReferences).map(group => {
       const first = group.variants[0];
       const skc = first.platformSkc && canonicalPlatformSkc(first.platformSkc);
       const draft = prestorageById.get(group.productId) ?? (!group.productId && skc && group.variants.every(row => !row.platformSkcConflict)
@@ -378,12 +379,27 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
     const groupedIds = new Set(groups.map(group => group.productId));
     for (const product of prestorageProducts) {
         if (product.draft.variants.some(variant => variant.platformSku) || groupedIds.has(product.id)) continue;
-        if (store !== "all" && product.store !== store || negativeOnly || referenceSource !== "all") continue;
+        if (store !== "all" && product.store !== store || negativeOnly || referenceSource !== "all" || salesLabel !== "all") continue;
         if (!matchesProductQuery({ ...product, skus: [] }, normalizedQuery) || !matchesProductSupplier(product, normalizedSupplierNumber)) continue;
-        groups.push({ id: `prestorage-${product.id}`, productId: product.id, productStatus: "draft", platformSkc: product.platformSkc || "未填写平台 SKC", productName: product.name || "未命名商品", skuCount: 0, variants: [], prestorageReadiness: product.readiness });
+        groups.push({ id: `prestorage-${product.id}`, productId: product.id, productStatus: "draft", platformSkc: product.platformSkc || "未填写平台 SKC", productName: product.name || "未命名商品", skuCount: 0, variants: [], onlyExcluded:Boolean(product.draft.excludedVariants?.length), prestorageReadiness: product.readiness });
     }
     return groups;
-  }, [view, filteredReferences, prestorageById, prestorageBySkc, prestorageProducts, referenceSnapshot, store, negativeOnly, referenceSource, normalizedQuery, normalizedSupplierNumber]);
+  }, [view, matchingReferences, prestorageById, prestorageBySkc, prestorageProducts, referenceSnapshot, store, negativeOnly, referenceSource, normalizedQuery, normalizedSupplierNumber]);
+  // Count each parent once per missing field. Keep all matched variants of
+  // that parent together for the table, export, collection and edit queue.
+  const gaps = useMemo(() => {
+    const counts = new Map();
+    for (const group of matchingGroups) {
+      for (const label of group.onlyExcluded ? ["已排除全部规格"] : new Set(group.prestorageReadiness?.labels ?? [])) {
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [matchingGroups]);
+  const groupedReferences = useMemo(() => gap
+    ? matchingGroups.filter(group => group.onlyExcluded ? gap === "已排除全部规格" : group.prestorageReadiness?.labels?.includes(gap)) : matchingGroups, [gap, matchingGroups]);
+  const filteredReferences = useMemo(() => gap
+    ? groupedReferences.flatMap(group => group.variants) : matchingReferences, [gap, groupedReferences, matchingReferences]);
   const pendingGroupCount = useMemo(() => new Set([...pendingReferences.map(row => row.platformSkc ? canonicalPlatformSkc(row.platformSkc) : `SKU:${row.canonicalPlatformSku}`),
     ...prestorageProducts.map(product => product.platformSkc ? canonicalPlatformSkc(product.platformSkc) : `PRODUCT:${product.id}`)]).size, [pendingReferences, prestorageProducts]);
   const recheckPrestorage = async () => {
@@ -585,6 +601,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
         商品档案: row.productName,
         当前参考成本: row.referenceUnitCost ?? "缺失",
         登记售价: row.catalogSalePrice ?? "缺失",
+        售价来源: ({ procurement:"代采结算价", ledger:"台账", catalog:"档案" })[row.catalogPriceSource] ?? "",
         参考成本来源: referenceSourceLabels[row.referenceKind] ?? "缺失",
         参考成本事实ID: row.referenceCostId ?? "",
         参考来源账本: row.referenceLedgerId ?? "",
@@ -720,11 +737,12 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
     duplicatesOnly && { key: "duplicates", label: "重复 SKC", clear: () => setDuplicatesOnly(false) },
   ].filter(Boolean);
   const referenceActiveFilters = [...commonActiveFilters,
+    gap && { key:"gap", label:`待补：${gap}`, clear:() => setGap("") },
     referenceSource !== "all" && { key: "source", label: `成本：${referenceSourceLabels[referenceSource] ?? referenceSource}`, clear: () => setReferenceSource("all") },
     negativeOnly && { key: "negative", label: "只看负利润", clear: () => setNegativeOnly(false) },
   ].filter(Boolean);
   const resetOfficialFilters = () => { setQuery(""); setSupplierNumber(""); setStore("all"); setStatus("all"); setRecordStatus("all"); setDataStatus("all"); setSalesLabel("all"); setMissingOnly(false); setDuplicatesOnly(false); };
-  const resetReferenceFilters = () => { setQuery(""); setStore("all"); setSupplierNumber(""); setReferenceSource("all"); setNegativeOnly(false); setSalesLabel("all"); };
+  const resetReferenceFilters = () => { setGap(""); setQuery(""); setStore("all"); setSupplierNumber(""); setReferenceSource("all"); setNegativeOnly(false); setSalesLabel("all"); };
   const visibleProductColumns = useMemo(() => columnView === "all" ? productColumns : productColumns.filter(column => COMPACT_COLUMN_IDS.has(column.id ?? column.accessorKey)), [columnView, productColumns]);
 
   const pageTitle = view === "reference" ? "预存区" : view === "pending" ? "历史采集资料" : "商品资料";
@@ -765,7 +783,14 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       {view === "reference" ? (
         <>
           <Panel className="prestorage-flow">
-            <p>草稿保存在本机，资料不全也可核算。名称、图片、供应商链接和各 SKU 的规格、售价、参考成本可分次补齐。</p>
+            {referenceRead.status === "ready" && (gaps.size > 0 || gap) ?
+              <div className="prestorage-gaps" role="group" aria-label="按待补资料筛选">
+                <span title="同款有多项待补时，每项各计一次">按缺项筛选</span>
+                <button type="button" aria-pressed={!gap} onClick={() => setGap("")}>全部 <b>{matchingGroups.length}</b></button>
+                {[...gaps].map(([label, count]) =>
+                  <button key={label} type="button" aria-pressed={gap === label}
+                    onClick={() => setGap(gap === label ? "" : label)}>{label} <b>{count}</b></button>)}
+              </div> : <p>草稿保存在本机，资料不全也可核算。可按需分次补齐。</p>}
             <Button variant="ghost" icon={RefreshCw} loading={checkingPrestorage} disabled={referenceRead.status !== "ready" || checkingPrestorage || !pendingGroupCount} onClick={recheckPrestorage}>重新检查</Button>
           </Panel>
           <div className="reference-summary" aria-label="预存参考摘要">
@@ -794,7 +819,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
                 ref={tableRef}
                 initialViewState={savedView?.table}
                 dataReady={referenceSnapshot !== undefined}
-                paginationResetKey={JSON.stringify([query, referenceSource, negativeOnly, salesLabel, store, supplierNumber])}
+                paginationResetKey={JSON.stringify([query, referenceSource, negativeOnly, salesLabel, store, supplierNumber, gap])}
                 columns={referenceColumns}
                 data={groupedReferences}
                 getRowId={(row) => row.id}

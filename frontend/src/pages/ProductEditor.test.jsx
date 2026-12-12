@@ -489,6 +489,35 @@ describe("product editing workflow", () => {
     expect(cells()[3].querySelector('input,button')).toBeNull();
     expect(cells()[4].textContent).toContain('¥6.05');
   });
+  it("shows the source ratio, leaves a settlement tie for manual choice and saves only the archive price", async () => {
+    const { product } = await saveProductCatalogRecord({ status:"draft",draft:{...draft,store:"甲",prestorage:true,
+      variants:[{platformSku:"SKU-A",attribute:"红色"},{platformSku:"SKU-B",attribute:"蓝色"}]} });
+    const scope = {workspaceId:product.workspaceId,ledgerId:'BILL',store:'甲',sourceKind:'store_procurement'};
+    await db.ledgers.put({id:scope.ledgerId,workspaceId:scope.workspaceId,period:'2026-08',status:'ready',warehouseRate:'0.50'});
+    await db.importBatches.put({...scope,id:'BATCH',period:'2026-08',status:'completed',fileHash:'H',validRowCount:3});
+    const row = {...scope,batchId:'BATCH',platformSkc:'SKC-A',platformSku:'SKU-A',quantityExact:'2',quantity:2,unitPriceRaw:'',
+      rawAddedAt:'2026-08-17 11:00:00',sourceAddedDate:'2026-08-17',amount:11,amountExact:'11'};
+    await db.salesRows.bulkAdd([{...row,sourceRow:1},{...row,sourceRow:2,amount:18,amountExact:'18'},{...row,sourceRow:3,platformSku:'SKU-B'}]);
+    const original=await db.salesRows.toArray();
+    await mount('/products/edit?product='+product.id);
+    const pick = value => input('采用结算单价 ¥'+value+' 为档案售价');
+    await waitFor(()=>pick('5.50') && pick('9.00'));
+    expect(container.textContent).toContain('多价待核');
+    expect(container.textContent).toContain('代采货款 ¥18 ÷ 2 件');
+    expect(container.textContent).toContain('代采结算价');
+    await act(async()=>pick('9.00').click());
+    await waitFor(()=>container.textContent.includes('档案价 ¥9.00'));
+    await act(async()=>pick('5.50').click());
+    await waitFor(()=>container.textContent.includes('档案价 ¥5.50'));
+    await click("保存预存资料");
+    const stored=()=>db.platformSkus.where('productId').equals(product.id).toArray();
+    await waitFor(async()=> (await stored()).some(sku=>sku.salePriceSource?.kind==='manual'));
+    const skus=await stored();
+    expect(skus.find(sku=>sku.platformSku==='SKU-A')).toMatchObject({ salePrice:5.5,salePriceSource:{kind:'manual'} });
+    expect(skus.find(sku=>sku.platformSku==='SKU-B')).toMatchObject({ salePrice:5.5,salePriceSource:{kind:'ledger',basis:'procurement'} });
+    expect(await db.salesRows.toArray()).toEqual(original);
+  });
+
   it("pads short prices without hiding precise or very small costs", async () => {
     const costs = ['3.5', '0.9347', '0.0000000198'].map((unit, i) => ({ store: String(i), period: '2026-11', unit }));
     await act(async () => root.render(<AccountingCosts costs={costs} reference={{}} />));

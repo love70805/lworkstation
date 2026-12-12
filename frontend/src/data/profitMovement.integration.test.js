@@ -45,6 +45,17 @@ beforeEach(async () => {
 });
 afterEach(async () => db.delete());
 
+it('keeps an empty comparison month unavailable and picks up its first sale after import', async () => {
+  await shop(current, '甲', [sale('A', 2, 24)], {A:3});
+  const empty = await pair();
+  expect(empty.prior.unavailable).toContain('暂无销售明细');
+  expect(empty.current.sales[0].profit.decimal()).toBe('14');
+  await shop(prior, '甲', [sale('A', 2, 18)], {A:4});
+  const loaded = await pair();
+  expect(loaded.prior.unavailable).toBeUndefined();
+  expect(loaded.prior.sales[0].profit.decimal()).toBe('8');
+});
+
 it('explains each store and every sale including disappeared variants, refreshes after corrections and never mutates ledgers', async () => {
   await shop(prior,'甲',[sale('A',10,100),sale('B',5,25)],{A:4,B:1});
   await shop(current,'甲',[sale('A',6,72),sale('C',2,30)],{A:3,C:5});

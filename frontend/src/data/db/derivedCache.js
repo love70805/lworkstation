@@ -30,6 +30,10 @@ const MAX_SHARED_INPUTS = MAX_CACHE_ENTRIES / 2;
 const MAX_SHARED_BYTES = 12 * 1024 * 1024;
 const recentSummaries = new Set();
 const MAX_SUMMARY_INPUTS = 8;
+// Keep two comparisons (current and prior) through a long chart read.
+// Both the entry count and byte ceiling still come out of the shared pool.
+const recentComparisons = new Set();
+const MAX_COMPARISON_INPUTS = 4;
 const MAX_SUMMARY_BYTES = MAX_SHARED_BYTES / 3;
 const MAX_NAVIGATION_ENTRIES = 4;
 const MAX_NAVIGATION_BYTES = 512 * 1024;
@@ -124,8 +128,8 @@ export function selectionFactsRevision() {
 }
 // Reusable summaries share the same budget as the sales columns. A six-month
 // history can read more shards than there are protected slots and evict both
-// comparison months. Prefer at most two compared months and six history
-// inputs within that budget, leaving room for sales on the other pages.
+// comparison months. The preferred sets and sales columns all count toward
+// the same shared entry and byte limits.
 function trimInputs(inputs, count, limit, preferred) {
   let bytes = 0;
   for (const input of inputs) bytes += memoryBytes.get(input);
@@ -143,14 +147,20 @@ function preferSharedInput(key, kind) {
     recentSummaries.add(key);
     trimInputs(recentSummaries, MAX_SUMMARY_INPUTS, MAX_SUMMARY_BYTES);
   }
+  if (kind === 'comparison' && memoryBytes.get(key) <= MAX_SUMMARY_BYTES) {
+    recentComparisons.delete(key);
+    recentComparisons.add(key);
+    trimInputs(recentComparisons, MAX_COMPARISON_INPUTS, MAX_SUMMARY_BYTES);
+  }
+  sharedInputs.delete(key);
   sharedInputs.add(key);
-  trimInputs(sharedInputs, MAX_SHARED_INPUTS, MAX_SHARED_BYTES, recentSummaries);
+  trimInputs(sharedInputs, MAX_SHARED_INPUTS, MAX_SHARED_BYTES, new Set([...recentSummaries, ...recentComparisons]));
 }
 function oldestDisposableKey() {
   for (const key of memory.keys()) if (!sharedInputs.has(key)) return key;
   return memory.keys().next().value;
 }
-function removeMemory(key) { recentSummaries.delete(key); sharedInputs.delete(key); memory.delete(key); memoryReaders.delete(key); memoryBytes.delete(key); memoryNamespaces.delete(key); }
+function removeMemory(key) { recentComparisons.delete(key); recentSummaries.delete(key); sharedInputs.delete(key); memory.delete(key); memoryReaders.delete(key); memoryBytes.delete(key); memoryNamespaces.delete(key); }
 function clearMemoryFor(reader) {
   for (const [key, entryReader] of memoryReaders) if (entryReader === reader) removeMemory(key);
 }
@@ -284,7 +294,7 @@ export function installDerivedInvalidation(database) {
   } });
 }
 
-export function clearDerivedMemory() { recentSummaries.clear(); sharedInputs.clear(); memory.clear(); memoryReaders.clear(); memoryBytes.clear(); memoryNamespaces.clear(); pending.clear(); }
+export function clearDerivedMemory() { recentComparisons.clear(); recentSummaries.clear(); sharedInputs.clear(); memory.clear(); memoryReaders.clear(); memoryBytes.clear(); memoryNamespaces.clear(); pending.clear(); }
 
 function readPersistedEntry(key) {
   // Cache insertions/evictions are not business changes. Observing these reads
@@ -313,12 +323,16 @@ function persistEntry(entry, revision, revisionReader) {
           // Keep a bounded set of recent chart results ahead of those entries.
           // Both groups still share the original count and byte limits.
           const charts = new Set();
+          const chartCounts = { sales: 0, profit: 0 };
           let chartBytes = 0;
           for (const item of entries) {
-            if (charts.size >= 6) break;
+            // Sales and priced summaries are separate entries for each month.
+            if (charts.size >= MAX_SHARED_INPUTS) break;
             const [formula] = JSON.parse(item.key);
-            if (typeof formula !== 'string' || !(formula.startsWith('daily-sales@') || formula.endsWith(':monthly-trend'))) continue;
-            if (chartBytes + item.bytes > 12 * 1024 * 1024) continue;
+            if (typeof formula !== 'string') continue;
+            const kind = formula.startsWith('daily-sales@') ? 'sales' : formula.endsWith(':monthly-trend') ? 'profit' : null;
+            if (!kind || chartCounts[kind] >= MAX_SHARED_INPUTS / 2 || chartBytes + item.bytes > MAX_SHARED_BYTES) continue;
+            chartCounts[kind]++;
             charts.add(item.key);
             chartBytes += item.bytes;
           }
@@ -348,13 +362,32 @@ function persistEntry(entry, revision, revisionReader) {
   });
 }
 
+// Touch hot inputs on reads as well as writes. Otherwise a background scan
+// can evict the very sales columns needed by the next stage of a comparison.
+function touchMemory(key, sharedInput) {
+  const value = memory.get(key);
+  memory.delete(key);
+  memory.set(key, value);
+  if (sharedInput) preferSharedInput(key, sharedInput);
+  return value;
+}
+
+// A narrower view can project a fully versioned superset already in memory.
+// Never load another entry from disk or share uncommitted transaction data.
+export function peekDerived({ scope, formula, revisionReader, revision, sharedInput }) {
+  if (Dexie.currentTransaction) return;
+  assertSourceRevision(revision, revisionReader);
+  const key = JSON.stringify([formula, scope, revision]);
+  if (memory.has(key)) return touchMemory(key, sharedInput);
+}
+
 export async function cachedDerived({ scope, formula, revisionReader = sourceRevision, revision = revisionReader(), compute, persist = true, navigation = false, sharedInput = false, boundedMemory = false, measure = derivedValueBytes, onStatus = () => {} }) {
   assertSourceRevision(revision, revisionReader);
   const key = JSON.stringify([formula, scope, revision]);
   if (memory.has(key)) {
-    if (sharedInput === 'summary') preferSharedInput(key, sharedInput);
+    const value = touchMemory(key, sharedInput);
     onStatus('ready');
-    return memory.get(key);
+    return value;
   }
   onStatus('reading');
   if (pending.has(key)) { const value = await pending.get(key); assertSourceRevision(revision, revisionReader); onStatus('ready'); return value; }

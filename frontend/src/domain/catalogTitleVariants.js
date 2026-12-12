@@ -123,6 +123,15 @@ function segments(title, evidence, keepCommonWords) {
     for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle,at+needle.length)) {
       const end = at+needle.length;
       if (/^[a-z\d]/i.test(token) && /[a-z\d]/i.test(title[at-1] ?? '')) continue;
+      // Some ERP titles attach a single-piece marker directly to a size.
+      // Treat it as one trailing option only with same-SKU evidence. The
+      // caller still requires matching votes from different sibling SKUs.
+      if (axis === SIZE && /^(?:X{0,4}[SL]|M|mini)$/i.test(token)
+        && /^1(?:个|件|pc)$/i.test(title.slice(end)) && /\p{Script=Han}$/u.test(title.slice(0,at))
+        && !protectedValue.test(title.slice(0,at))) {
+        spans.push({start:at, end:title.length, axis, attested:true});
+        continue;
+      }
       if (/[a-z\d]$/i.test(token) && /[a-z\d]/i.test(title[end] ?? '')) continue;
       if (axis === SIZE && /^(?:型|形|系列)/u.test(title.slice(end))) continue;
       if (token.length === 1 && axis === COLOR && at > 0 && !edgeSeparator.test(title[at-1])) continue;

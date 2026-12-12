@@ -81,6 +81,16 @@ describe("bounded ERP Chinese title suggestions", () => {
     expect(rows).toEqual(saved);
   });
 
+  it("recognizes attested sibling sizes attached to a trailing single-piece label without trimming model codes", () => {
+    const family = ["L", "M", "XL"].map(size=>({...specRow(size, "加厚挂衣袋"+size+"1个", ""),attribute:"多色-"+size}));
+    expect(suggestErpProductTitles(family)).toMatchObject({name:"加厚挂衣袋",needsChoice:false});
+    expect(suggestErpProductTitles([family[0]]).name).toBe("加厚挂衣袋L1个");
+    expect(suggestErpProductTitles(family.map(row=>({...row,attributeConflict:true})))).toMatchObject({needsChoice:true});
+    for (const model of ["型号滤筒","方形支架X","配件盒"]) {
+      expect(suggestErpProductTitles(["L","M"].map(size=>({...specRow(size,model+size+"1个",""),attribute:size})))).toMatchObject({needsChoice:true});
+    }
+  });
+
   it("keeps a choice for competing subjects even when a majority of variants shares one title", () => {
     const rows = ['A','B','C','D'].map((sku,i) => ({...specRow(sku,i===3?'香料架底座':'香料架（'+(i+2)+'0cm）',''),attribute:i===3?'颜色:底座':'规格:长度'}));
     expect(suggestErpProductTitles(rows)).toMatchObject({name:'',suggestedName:'香料架',needsChoice:true,

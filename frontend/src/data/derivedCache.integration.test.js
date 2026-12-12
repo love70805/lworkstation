@@ -200,6 +200,32 @@ it('keeps recent month summaries through sales shard churn and retires them on s
   expect(await derivedCacheDb.entries.count()).toBe(0);
 });
 
+it('keeps the sales shard just reused for comparison ahead of untouched background reads', async () => {
+  const compute = vi.fn(index => index);
+  const shard = index => cachedDerived({ scope:['W', index], formula:'sales-shard', persist:false,
+    sharedInput:true, compute:()=>compute(index) });
+  for (let i=0; i<12; i++) await shard(i);
+  await shard(0);
+  await shard(12);
+  for (let i=0; i<12; i++) await cachedDerived({scope:[i],formula:'detail',persist:false,compute:()=>i});
+  expect(await shard(0)).toBe(0);
+  expect(compute).toHaveBeenCalledTimes(13);
+  await shard(1);
+  expect(compute).toHaveBeenCalledTimes(14);
+});
+
+it('keeps two pairs of movement results across a six-month chart and evicts comparison results after a source edit', async () => {
+  const compute = vi.fn(async()=> (await db.salesRows.toCollection().first()).amount);
+  const side = i=>cachedDerived({scope:['W', i], formula:'side',sharedInput:'comparison',persist:false,compute});
+  for (let i=0;i<4;i++) await side(i);
+  for (let i=0;i<36;i++) await cachedDerived({scope:['W', i],formula:'graph',sharedInput:i%6===0?'summary':true,persist:false,compute:()=>i});
+  for (let i=0;i<4;i++) expect(await side(i)).toEqual(0.009);
+  expect(compute).toHaveBeenCalledTimes(4);
+  await db.salesRows.toCollection().modify({amount:7});
+  expect(await side(0)).toBe(7);
+  expect(compute).toHaveBeenCalledTimes(5);
+});
+
 it('shares the existing byte allowance between monthly summaries and sales columns', async () => {
   const calculate = vi.fn(index => index);
   const read = (index, summary) => cachedDerived({ scope: ['W', index], formula: 'shared-byte-budget',

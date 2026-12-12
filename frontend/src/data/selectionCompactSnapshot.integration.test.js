@@ -93,6 +93,46 @@ it('reuses after process cache clear, then invalidates same-count edit, replacem
   expect((await getSelectionReferenceSnapshot({ compact: true })).computedReferenceRows).toHaveLength(0);
 });
 
+it('keeps unique settlement evidence through compact reads and promotion and blocks tied prices', async () => {
+  const workspaceId='W', ledgerId='L', platformSku='SKU-A', platformSkc='SKC-A', store='甲';
+  const scope={workspaceId,ledgerId,platformSku,platformSkc}, sourceKind='store_procurement';
+  await db.products.add({id:'P',workspaceId,platformSkc,store,name:'合成鞋架',status:'draft',productStatus:'on_sale',
+    imageUrl:'https://example.com/image.png', sourceUrl:'https://example.com/supplier', attributes:{catalogOrigin:'ledger_import'}});
+  await db.platformSkus.add({...scope,id:'S',productId:'P',canonicalPlatformSku:platformSku,attribute:'多色-杏色'});
+  await db.importBatches.update('B',{sourceKind});
+  await db.salesRows.where('platformSku').equals(platformSku).modify(row=>{
+    row.sourceKind=sourceKind; row.amountExact=String(5*row.quantity); delete row.unitPrice;
+  });
+  await db.erpCostBatches.add({id:'C', workspaceId, ledgerId, status:'published',
+    sourceContract:{sourceMeta:{catalogPublication:{mode:'on_demand'}}}});
+  const record = {recordId:'C', warehouseSku:'WH', purchaseDate:'2026-08-01', quantity:2, unitPrice:2};
+  await db.erpCostRows.add({...scope,batchId:'C',warehouseSku:'WH',unitCost:2,publishedAt:'2026-08-01',
+    resolutionStatus:'resolved',purchaseRecords:[record],selectedRecordIds:[record.recordId]});
+  const immutable = async()=>Promise.all([db.salesRows.toArray(),db.erpCostRows.toArray(),db.ledgers.toArray(),db.costApprovals.toArray()]);
+  const before = await immutable();
+  const full = buildSelectionReferenceRows(await getSelectionReferenceSnapshot()).find(row=>row.platformSku===platformSku);
+  expect(full).toMatchObject({referenceKind:'adopted_erp',referenceUnitCost:2,catalogSalePrice:5,settlementPrice:true,
+    ledgerSalePrice:{status:'ready',basis:'procurement',settlementQuotes:[{priceExact:'5'}]}});
+  for (let pass=0; pass<2; pass++) {
+    const compact = (await getSelectionPrestorageSnapshot()).rows.find(row=>row.platformSku===platformSku);
+    expect(compact.currentPrices[0]).toMatchObject({status:'ready',value:'5',basis:'procurement',settlementQuotes:[{priceExact:'5'}]});
+    expect(compact.referenceUnitCost).toBe(2);
+    expect((await getSelectionPrestorageAutomationSnapshot()).products[0].readiness.ready).toBe(true);
+    clearDerivedMemory();
+  }
+  const bill = before[0].find(row=>row.platformSku===platformSku);
+  await db.salesRows.update(bill.id,{amountExact:'29'});
+  expect((await getSelectionPrestorageAutomationSnapshot()).products[0].readiness.ready).toBe(false);
+  expect((await getProductEditorSnapshot({productId:'P'})).draft.variants[0].salePrice).toBe('');
+  await db.salesRows.update(bill.id,{amountExact:bill.amountExact});
+  const {promoteSelectionPrestorageRecord} = await import('./repositories/selectionRepository');
+  await promoteSelectionPrestorageRecord({productId:'P',expectedWorkspaceId:workspaceId});
+  const reopened = await getProductEditorSnapshot({productId:'P'});
+  expect(reopened.product.status).toBe('active');
+  expect(reopened.draft.variants[0]).toMatchObject({salePrice:5,salePriceSource:{kind:'ledger',basis:'procurement'}});
+  expect(await immutable()).toEqual(before);
+});
+
 it('projects only the current owned ERP adoption into full, compact and transactional catalog reads', async () => {
   const workspaceId = 'W', ledgerId = 'L', platformSku = 'SKU-A', platformSkc = 'SKC-A', store = '甲';
   const scope = {workspaceId, ledgerId, platformSku, platformSkc};
@@ -278,8 +318,8 @@ it('reuses immutable ledger facts after a real product save, including after pro
     await getSelectionReferenceSnapshot({ compact: true });
   }
   const keys = await derivedCacheDb.entries.toCollection().primaryKeys();
-  expect(keys.filter(key => key.includes('selection-reference@11-attribute-order'))).toHaveLength(1);
-  expect(keys.filter(key => key.includes('selection-ledger-facts@7-cost-identity'))).toHaveLength(1);
+  expect(keys.filter(key => key.includes('selection-reference@12-prestorage-coverage'))).toHaveLength(1);
+  expect(keys.filter(key => key.includes('selection-ledger-facts@8-settlement-hints'))).toHaveLength(1);
   expect(read).not.toHaveBeenCalled();
 });
 
