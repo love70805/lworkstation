@@ -1,3 +1,4 @@
+import { matchingShops } from './salesChartModel';
 import { salesMarginFraction } from './shopProfitBreakdown';
 import { CostFraction, Exact, groupedAmount, groupAmountText, displayMoneyToCents } from './profitAmounts';
 
@@ -45,6 +46,7 @@ export function compareSalesDates(current, date, previous, reference, metric) {
   const now = amountAt(current, date, metric);
   const then = amountAt(previous, reference, metric);
   if (now.reason || then.reason) return { reason: now.reason ? '当日' + now.reason : then.reason };
+  if (current !== previous && !matchingShops(current,previous)) return { reason:'两期店铺范围不同' };
   if (['profitExact','marginExact'].includes(metric) && current.accountingMode !== previous.accountingMode) return { reason: '核算方式不同' };
   if (metric === 'profitExact' && Boolean(current.hasDispatch) !== Boolean(previous.hasDispatch)) return { reason: '代发登记范围不同' };
   const difference = now.value.minus(then.value);

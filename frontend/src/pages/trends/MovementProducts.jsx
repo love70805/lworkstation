@@ -1,20 +1,29 @@
 import { useMemo } from 'react';
 import { ArrowUpRight, ChevronRight, Search, X, Package } from 'lucide-react';
 import { factors } from '../../domain/profitDrivers';
-import { activityText, canShowRate, findProducts, matchMovement, movementFilters, productActivity, sortMovements, sortOptions } from '../../domain/productMovement';
-import { Change, money, Pager, percent, rowName, shopName, sign, units } from './presentation';
+import { activityText, alertFilters, canShowRate, findProducts, matchMovement, movementFilters, productActivity, sortMovements, sortOptions } from '../../domain/productMovement';
+import { Change, marginText, money, Pager, percent, periodLabel, rowName, shopName, sign, units } from './presentation';
 
 const pageSize = 10;
 function TrackerFilters({ rows, result, patch, filter }) {
-  return <div className="mv-activity" role="group" aria-label="商品变化筛选">
-    {Object.entries(movementFilters).map(([id, title]) => {
-      const count = rows.filter(row => matchMovement(row, result, id)).length;
+  const counts = useMemo(()=>Object.fromEntries(Object.keys(movementFilters).map(id=>
+    [id,rows.filter(row=>matchMovement(row,result,id)).length])),[rows,result]);
+  function choice(id) {
+      const unavailable = id !== 'all' && (!!result.access || (!!result.reason && (id === 'alerts' || id === 'losses' || Object.hasOwn(alertFilters,id))));
       return <button key={id} type="button" aria-pressed={filter===id}
-        disabled={id !== 'all' && !!result.access} onClick={()=>patch({ filter:id, page:0 })}>
-        {title}<b>{result.access && id !== 'all' ? '—' : count}</b>
+        disabled={unavailable} onClick={()=>patch({ filter:id, page:0 })}>
+        {movementFilters[id]}<b>{unavailable ? '—' : counts[id]}</b>
       </button>;
-    })}
-  </div>;
+  }
+  return <>
+    <div className="mv-activity" role="group" aria-label="商品变化筛选">
+      {Object.keys(movementFilters).filter(id=>id!=='alerts' && !Object.hasOwn(alertFilters,id)).map(choice)}
+    </div>
+    <div className="mv-activity mv-alerts" role="group" aria-label="异常商品汇总">
+      {['alerts',...Object.keys(alertFilters)].map(choice)}
+      <small>{result.pending.length ? '成本待核的款暂不计入异常' : '按款去重，同款可有多项异常'}</small>
+    </div>
+  </>;
 }
 
 function Identity({ row, catalog, inspect }) {
@@ -45,11 +54,19 @@ export function MetricPair({ row, result, metric }) {
 
 function TrackingRow({ row, result, catalog, inspect }) {
   const activity = productActivity(row,result);
+  const alerts = Object.keys(alertFilters).filter(id=>matchMovement(row,result,id));
+  const points = result.reason ? null : row.margin?.change;
+  const label = key => row[key].recorded && row[key].profit == null ? '待核' : marginText(row.margin?.[key]);
   return <>
     <Identity {...{row,catalog,inspect}}/>
     <td><span className="mv-tag" data-activity={activity}>{activityText(activity,result)}</span>
-      {!!row.shops.length && <small>{row.shops.length === 1 ? shopName(row.shops[0].store) : row.shops.length + ' 家店铺'}</small>}</td>
+      {!!row.shops.length && <small>{row.shops.length === 1 ? shopName(row.shops[0].store) : row.shops.length + ' 家店铺'}</small>}
+      {!!alerts.length && <small className="mv-alert-names">{alerts.map(id=><span key={id}>{alertFilters[id]}</span>)}</small>}</td>
     {['qty','revenue','profit'].map(metric=><MetricPair key={metric} {...{row,result,metric}}/>)}
+    <td className="mv-metric mv-margin">
+      <strong data-sign={sign(points)} title={points?.decimal()}>{marginText(points,true)}</strong>
+      <small>{label('prior')} → {label('current')}</small>
+    </td>
   </>;
 }
 function ImpactRow({ row, result, catalog, inspect, factor }) {
@@ -68,22 +85,22 @@ function ImpactRow({ row, result, catalog, inspect, factor }) {
 export default function MovementProducts({ result, options, patch, catalog, inspect, products, openChart, tracked }) {
   const { query='', sort='impact', direction='all', factor=null } = options;
   const filter = result.access ? 'all' : options.filter || 'all';
+  const candidates = useMemo(()=>findProducts(products ? tracked : result.products,query,catalog),[products,tracked,result.products,query,catalog]);
   const matched = useMemo(() => {
-    const candidates = findProducts(products ? tracked : result.products,query,catalog);
     const visible = candidates.filter(row => {
       if (products) return matchMovement(row,result,filter);
       if (factor && !row.effects[factor]?.n) return false;
       return direction === 'all' || sign(factor ? row.effects[factor] : row.delta) === direction;
     });
     return sortMovements(visible,sort,factor,result);
-  }, [result,tracked,catalog,products,query,sort,factor,filter,direction]);
+  }, [result,candidates,products,sort,factor,filter,direction]);
   const page = Math.max(0,Math.min(options.page || 0,Math.ceil(matched.length/pageSize)-1));
   const setPage = page => patch({page});
   const reset = () => patch({factor:null,filter:'all',direction:'all',query:'',sort:'impact',page:0,fromProduct:null});
   const impactHead = ['商品 / 其他项目','店铺','对比期利润','本期利润','利润变动',factor ? '所选因素' : '主要因素'];
-  const headers = products ? ['商品 / 平台 SKC','销售情况','净销量变化','销售额变化','商品利润变化'] : impactHead;
+  const headers = products ? ['商品 / 平台 SKC','销售情况','净销量变化','销售额变化','商品利润变化','商品利润率变化'] : impactHead;
   return <section className="mv-card mv-products" id="mv-products" tabIndex={-1} aria-label={products ? '商品追踪列表' : '商品影响'}>
-    {products && <TrackerFilters rows={tracked} {...{result,patch,filter}}/>}
+    {products && <TrackerFilters rows={candidates} {...{result,patch,filter}}/>}
     <div className="mv-products-title">
       <h2><Package size={17}/>{products ? '商品追踪' : '商品影响'}<small>{matched.length} 项</small></h2>
       {factor && <button type="button" className="mv-filter" onClick={()=>patch({factor:null,page:0,direction:'all'})}>{factors[factor]} <X size={14}/></button>}
@@ -100,7 +117,7 @@ export default function MovementProducts({ result, options, patch, catalog, insp
         </select>}
       </div>
     </div>
-    {products && <p className="mv-legend">对比期 {result.prior.value || '—'} → 本期 {result.current.value} · 按净销量判断有售，利润仅含商品。{result.partial && '未见销售不代表整期未售。'}</p>}
+    {products && <p className="mv-legend">对比期 {periodLabel(result.prior)} → 本期 {periodLabel(result.current)} · 利润率按整款商品利润除以销售原额计算。{result.partial && '未见销售不代表整期未售。'}</p>}
     {!products && factor && <p className="mv-legend">按「{factors[factor]}」影响的绝对值排序，利润变动列仍包含该项的全部因素。</p>}
     {matched.length ? <div className="mv-table-wrap" tabIndex={0} role="region" aria-label="商品对比数据">
       <table className={products?'mv-track-table':'mv-impact-table'}>
@@ -115,7 +132,7 @@ export default function MovementProducts({ result, options, patch, catalog, insp
     </div> : <p className="mv-empty">{query || factor || direction !== 'all' || filter !== 'all'
       ? <>没有匹配的商品。<button type="button" className="mv-action" onClick={reset}>清除列表筛选</button></> : '该范围没有商品明细。'}</p>}
     <footer>{result.current.unavailable ? <span/> :
-      <button type="button" className="mv-action" onClick={openChart}>查看本期趋势明细 <ArrowUpRight size={15}/></button>}
+      <button type="button" className="mv-action" onClick={openChart}>{result.ranged?'查看整月趋势明细':'查看本期趋势明细'} <ArrowUpRight size={15}/></button>}
       <Pager count={matched.length} {...{page,setPage}} size={pageSize} label={products ? '商品追踪' : '商品影响'}/></footer>
   </section>;
 }

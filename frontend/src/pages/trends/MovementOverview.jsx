@@ -76,7 +76,7 @@ function FactorPanel({ result, options, patch, catalog, inspect }) {
 // The factor bridge compares SKUs within a shop. This second view deliberately
 // tests the whole parent across the selected shops, even if a variant moved.
 function Cohorts({ result, patch }) {
-  const links = ['stopped','started','squeezed'].map(filter=>{
+  const links = ['stopped','started','squeezed','alerts'].map(filter=>{
     const items = result.products.filter(group=>group.type==='sale' && matchMovement(group,result,filter));
     const delta = items.reduce((value,item)=>sum(value,item.delta),zero);
     return {filter,count:items.length,delta};
@@ -89,7 +89,7 @@ function Cohorts({ result, patch }) {
   return <div className="mv-cohorts" role="group" aria-label="整款商品利润影响">
     {links.map(({filter,count,delta})=>
       <button key={filter} type="button" onClick={()=>choose(filter)}>
-        <span>{movementFilters[filter]}<ChevronRight size={14}/></span>
+        <span>{filter === 'alerts' ? '异常商品' : movementFilters[filter]}<ChevronRight size={14}/></span>
         <b>{count} 款 <Change value={delta}/></b>
       </button>)}
   </div>;

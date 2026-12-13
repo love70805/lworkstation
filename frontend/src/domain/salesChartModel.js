@@ -261,15 +261,33 @@ export function salesDayDifference(a, b, metric) {
   return a?.[metric] == null || b?.[metric] == null ? null : new Exact(a[metric]).minus(b[metric]).toFixed();
 }
 
+export function matchingShops(month, previous, keys) {
+  const shops = item => new Set((item.monthlySegments ?? [])
+    .filter(row => !row.dispatchOnly).map(row => salesStoreKey(row.store)));
+  const a = shops(month), b = shops(previous);
+  return a.size === b.size && [...a].every(key=>b.has(key)) && (!keys || keys.every(key=>a.has(key)));
+}
+
+// Only include days covered by every selected store and present in both months.
+export function matchingDayEnd(month, referencePeriod) {
+  const last = month.isCurrent ? month.zeroThrough || month.cutoff : month.period + '-' + month.daily.length;
+  if (!last || !referencePeriod) return null;
+  const [year, number] = referencePeriod.split('-').map(Number);
+  return Math.min(Number(last.slice(-2)), new Date(Date.UTC(year,number,0)).getUTCDate());
+}
+
 // Compare the same calendar days in adjacent ledgers. Monthly deductions have no daily allocation.
-export function salesMonthToDateChange(month, previous, metric) {
-  if (!month.isCurrent || !month.cutoff || !previous || previous.missingLedger || previous.missingStore) return null;
+export function salesMonthToDateChange(month, previous, metric, keys) {
+  if (!month.isCurrent || !month.cutoff || !previous || previous.missingLedger) return null;
   const prior = new Date(month.period + '-01T00:00:00Z');
   prior.setUTCMonth(prior.getUTCMonth()-1);
   if (prior.toISOString().slice(0,7) !== previous.period) return null;
-  const end = Math.min(Number(month.cutoff.slice(-2)),previous.daily.length);
+  const end = matchingDayEnd(month,previous.period);
   if (!end) return null;
   const result = {end, change:null};
+  if (previous.missingStore || !matchingShops(month,previous,keys))
+    return {...result,reason:'两期店铺范围不同'};
+  if (metric === 'profitExact' && month.accountingMode !== previous.accountingMode) return {...result,reason:'两期成本口径不同'};
   if (metric === 'profitExact' && (!!month.hasDispatch !== !!previous.hasDispatch || Number(month.undatedDispatchQuantity) > 0 || Number(previous.undatedDispatchQuantity) > 0)) return result;
   function subtotal(item) {
     if (item.coverage !== 'complete') return null;

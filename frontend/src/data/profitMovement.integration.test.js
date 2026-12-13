@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, afterEach, it, expect } from 'vitest';
+import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { db, DEFAULT_WORKSPACE_ID, createOrGetMonthlyLedger, setActiveMemberContext,
   previewSalesImports, saveSalesImports, saveManualCostOverride, updateLedgerWarehouseRate } from './database';
 import { previewMonthlySupplement, adoptMonthlySupplement } from './repositories/profitReportRepository';
@@ -7,7 +7,7 @@ import { toggleAccountingMode } from './repositories/inventoryAccountingReposito
 import { readProfitMovement, readProductHistory } from './repositories/profitMovementRepository';
 import { readSalesCatalogLinks } from './repositories/selectionRepository';
 import { createSalesSourceCoverage } from '../domain/selectionSalesLabels';
-import { compareProfits } from '../domain/profitComparison';
+import { compareProfits, defaultComparison } from '../domain/profitComparison';
 import { productActivity, trackedProducts } from '../domain/productMovement';
 
 const workspaceId = DEFAULT_WORKSPACE_ID;
@@ -44,6 +44,53 @@ beforeEach(async () => {
   for (const ledger of ledgers) await updateLedgerWarehouseRate(ledger.id,ledger.period === prior ? 1 : 2);
 });
 afterEach(async () => db.delete());
+
+it('pairs exact month-to-date values, follows store cutoffs, and keeps whole-month charges separate',async()=>{
+  vi.setSystemTime(new Date('2025-11-13T08:00:00Z'));
+  try {
+    await shop(prior,'甲',[sale('A',1,15,'04'),sale('A',9,135,'20')],{A:4});
+    await shop(current,'甲',[sale('A',1,31,'04')],{A:4});
+    expect(defaultComparison(current)).toBe('mtd');
+    expect(defaultComparison(prior)).toBe('previous');
+    expect(compareProfits(await pair()).total.delta.decimal()).toBe('-75');
+    const mtd = async keys=>compareProfits(await pair(current,{mode:'mtd',keys}),keys);
+    const result=await mtd();
+    expect(result.total.delta.decimal()).toBe('15');
+    expect(result.prior.range.through).toBe('2025-10-04');
+    await supplements(ledgers[0],'7.15',0);
+    await supplements(ledgers[1],'2',0);
+    expect((await mtd()).net).toBe(false);
+    expect((await mtd()).total.delta.decimal()).toBe('15');
+    expect(compareProfits(await pair()).net).toBe(true);
+    await shop(prior,'乙',[sale('B',1,15,'06')],{B:4});
+    await shop(current,'乙',[sale('B',1,42,'08')],{B:4});
+    expect((await mtd()).current.range.through).toBe('2025-11-04');
+    const second=await mtd(['乙']);
+    expect(second.current.range.through).toBe('2025-11-08');
+    expect(second.total.delta.decimal()).toBe('26');
+    await saveManualCostOverride({ledgerId:ledgers[1].id,store:'乙',platformSku:'B',unitCost:0,reason:'修正'});
+    expect((await mtd(['乙'])).total.delta.decimal()).toBe('30');
+    await toggleAccountingMode(workspaceId);
+    expect((await mtd(['乙'])).total.delta.decimal()).toBe('30');
+  } finally { vi.useRealTimers(); }
+});
+
+it('restricts both custom intervals to their own ledger and preserves gaps and known zeros',async()=>{
+  await shop(current,'甲',[sale('A',1,15,'01'),sale('A',2,30,'08'),sale('B',7,90,'15')],{A:3});
+  const range = (from,through)=>({from:current+'-'+from,through:current+'-'+through});
+  const scoped=(first,second)=>pair(current,{mode:'range',custom:current,ranges:{current:second,prior:first}});
+  const week1=range('01','07'),week2=range('08','14');
+  const result=compareProfits(await scoped(week1,week2));
+  expect(result.total.delta.decimal()).toBe('10');
+  expect(result.products).toHaveLength(1);
+  expect(compareProfits(await scoped(week2,week2)).comparable).toBe(false);
+  expect(compareProfits(await scoped(range('02','07'),week2)).total.prior.profit.n).toBe(0n);
+  expect(compareProfits(await scoped(week1,range('15','20'))).pending).toHaveLength(1);
+  await expect(scoped(week1,range('15','11'))).rejects.toThrow('日期');
+  await expect(scoped(week1,{...week2,through:'2025-12-01'})).rejects.toThrow('日期');
+  await shop(prior,'甲',[sale('A',1,15,'01')],{A:3},'partial');
+  expect(compareProfits(await pair(current,{mode:'mtd'})).comparable).toBe(false);
+});
 
 it('keeps an empty comparison month unavailable and picks up its first sale after import', async () => {
   await shop(current, '甲', [sale('A', 2, 24)], {A:3});

@@ -3,9 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowUpRight, BookOpen } from 'lucide-react';
 import { Button, Modal } from '../../components/UI';
 import { readProductHistory } from '../../data/repositories/profitMovementRepository';
-import { canShowRate } from '../../domain/productMovement';
+import { canShowRate, productMargins } from '../../domain/productMovement';
+import { salesMarginFraction } from '../../domain/shopProfitBreakdown';
 import { byMagnitude, factors, zero } from '../../domain/profitDrivers';
-import { Change, money, Pager, Rate, rowName, shopName, sign, units } from './presentation';
+import { Change, money, Pager, Rate, rowName, shopName, sign, units, marginText, periodLabel } from './presentation';
 
 function History({workspaceId,ledgers,skc,end,keys,metric='qty',patch}) {
   const scope = JSON.stringify([workspaceId,ledgers.map(l=>[l.period,l.id]),skc,end,keys]);
@@ -13,9 +14,10 @@ function History({workspaceId,ledgers,skc,end,keys,metric='qty',patch}) {
     try { return {scope,rows:await readProductHistory({workspaceId,ledgers,skc,end,keys})}; }
     catch (error) { return {scope,error:error.message}; }
   },[scope]);
-  const values = {qty:'净销量', revenue:'销售额',profit:'商品利润'};
-  const rows = loaded?.scope === scope && loaded.rows;
-  const format = metric === 'qty' ? units : money;
+  const values = {qty:'净销量', revenue:'销售额',profit:'商品利润',margin:'商品利润率'};
+  const rows = loaded?.scope === scope && loaded.rows?.map(row=>metric !== 'margin' || row.gap ? row :
+    {...row, margin:salesMarginFraction({profitExact:row.profit,revenueExact:row.revenue}), gap:!row.revenue.n ? '原额为零' : null});
+  const format = metric === 'qty' ? units : metric === 'margin' ? marginText : money;
   const valuesInView = rows ? rows.map(row=>Number(row[metric]?.decimal() ?? 0)) : [];
   const positive = Math.max(0, ...valuesInView);
   const negative = Math.abs(Math.min(0, ...valuesInView));
@@ -151,7 +153,8 @@ export default function ProductBreakdown({ group, catalog, result, options, patc
   const identified = catalog?.get(group.productKey);
   const name = rowName(group,catalog);
   const selectedSide = data.current.recorded || !data.prior.recorded ? result.current : result.prior;
-  const description = [name!==group.skc && group.skc, (result.prior.value || '无同日') + ' → ' + result.current.value].filter(Boolean).join('  ·  ');
+  const description = [name!==group.skc && group.skc, periodLabel(result.prior) + ' → ' + periodLabel(result.current)].filter(Boolean).join('  ·  ');
+  const margin = group.type === 'sale' && !group.archiveOnly ? productMargins(data) : null;
   const keys = selected ? [selected.key] : options.keys;
   return <Modal open size="large" title={name} description={description} onClose={onClose} className="mv-dialog"
     footer={<>
@@ -172,11 +175,16 @@ export default function ProductBreakdown({ group, catalog, result, options, patc
           {canShowRate(data,result) && <Rate value={data[change]} base={data.prior[key]}/>}</>}</div>)}
       <div><span>利润变动</span>{result.reason ? '—' : <><Change value={data.delta}/>
         {canShowRate(data,result) && <Rate value={data.delta} base={data.prior.profit}/>}</>}</div>
+      {margin && <div><span>商品利润率变化</span>
+        <strong className="mv-change" data-sign={sign(result.reason ? null : margin.change)}>{result.reason?'—':marginText(margin.change,true)}</strong>
+        <small>{marginText(margin.prior)} → {marginText(margin.current)}</small>
+      </div>}
     </div>}
     {!result.reason && <ProductReason data={data} factor={options.factor}/>}
     {result.reason && <p className="mv-note">{result.reason}，仅展示已有记录。</p>}
     {!result.reason && result.partial && <p className="mv-note">仅按已录记录计算。缺少记录的期间不能据此判定实际停售。</p>}
-    <Lines group={data} query={options.query} focusLine={options.focusLine} factor={options.factor} {...{result,catalog,openProfit,patch}}/>
+    <Lines group={data} query={options.query} focusLine={options.focusLine}
+      factor={options.filter === 'costRise' ? 'cost' : options.factor} {...{result,catalog,openProfit,patch}}/>
     {group.type==='sale' && group.skc && <History {...{workspaceId,ledgers,keys,patch}} metric={options.historyMetric} skc={group.skc} end={result.current.period ?? result.current.value.slice(0,7)}/>}
   </Modal>;
 }

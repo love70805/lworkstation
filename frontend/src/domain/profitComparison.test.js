@@ -78,6 +78,41 @@ describe('profit movements', () => {
     expect(growth(a.profit,zero)).toBeNull();
     expect(growth(a.profit,zero.minus(5))).toBeNull();
   });
+  it('uses summed margin fractions, ranks percentage points and preserves unavailable values',()=>{
+    const rows=trackedProducts(explainProfit([
+      sale('A',1,10,2),sale('B',1,90,78),sale('C',1,5,2,'27','C'),sale('D',1,12,1,'20','D'),
+    ],[
+      sale('A',3,30,2),sale('B',1,90,80),sale('C',1,5,5,'27','C'),sale('D',1,0,1,'20','D'),
+      sale('E',1,7,null,'20','E'),
+    ]).products);
+    const a=rows.find(r=>r.productKey==='SH-A');
+    expect(a.margin.prior.decimal()).toBe('20');
+    expect(a.margin.change.pair()).toEqual(['25','3']);
+    expect(matchMovement(a,complete,'costRise')).toBe(true);
+    expect(matchMovement(a,complete,'marginDrop')).toBe(false);
+    expect(rows.find(r=>r.sku==='C').margin.current.n).toBe(0n);
+    for(const row of rows.filter(r=>['D','E'].includes(r.sku))) expect(row.margin.change).toBeNull();
+    expect(sortMovements(rows,'marginDown',null,complete).slice(0,2).map(r=>r.productKey)).toEqual(['C','SH-A']);
+    expect(sortMovements(rows,'marginUp',null,complete)[0]).toBe(a);
+  });
+
+  it('counts overlapping alerts once and excludes missing comparisons or a change in variant mix alone',()=>{
+    const old = [sale('X',1,10,4),sale('C',5,30,2,'20','C'),sale('D',1,9,6,'20','C')];
+    const now = [sale('X',2,10,6),sale('C',1,6,2,'20','C'),sale('D',5,45,6,'20','C')];
+    const rows=trackedProducts(explainProfit(old,now).products);
+    const item=rows.find(r=>r.sku==='X');
+    for (const filter of ['turnedLoss','squeezed','marginDrop','costRise','alerts']) {
+      expect(matchMovement(item,complete,filter)).toBe(true);
+      expect(matchMovement(item,{...complete,reason:'两期成本口径不同'},filter)).toBe(false);
+    }
+    const mixed=rows.find(r=>r.productKey==='C');
+    expect(matchMovement(mixed,complete,'costRise')).toBe(false);
+    expect(matchMovement(mixed,complete,'marginDrop')).toBe(true);
+    expect(rows.filter(r=>matchMovement(r,complete,'alerts'))).toHaveLength(2);
+    const pending=trackedProducts(explainProfit(old,[sale('X',3,10,null)]).products);
+    expect(pending.filter(r=>matchMovement(r,complete,'alerts'))).toHaveLength(0);
+  });
+
   it('uses calendar boundaries and does not substitute a different day', () => {
     expect(previousPeriod('2026-01')).toBe('2025-12');
     expect(previousPeriod('2026-01-01')).toBe('2025-12-31');

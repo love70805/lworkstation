@@ -7,7 +7,7 @@ import { productProfitHref, readTrendCheckpoint, saveTrendCheckpoint } from '../
 import AppShell from '../components/AppShell';
 import SalesAnalytics from './SalesAnalytics';
 import MovementPage, { MovementGuide } from './trends/MovementPage';
-import { previousPeriod } from '../domain/profitComparison';
+import { defaultComparison, previousPeriod } from '../domain/profitComparison';
 import '../styles/profitMovement.css';
 
 export default function TrendAnalysis() {
@@ -41,12 +41,13 @@ function initialView(snapshot, selected, ledgers, product) {
   const comingFromHome = !!snapshot.view;
   const target = date || selected.period;
   const hasPrevious = ledgers.some(l => l.period === previousPeriod(selected.period));
+  const autoDay = !product && !date && (comingFromHome || !hasPrevious);
   return {
     view: product || metric === 'revenue' || metric === 'units' ? 'products' : metric === 'margin' ? 'charts' : 'change',
-    target, autoDay: !product && !date && (comingFromHome || !hasPrevious),
+    target, autoDay,
     keys: snapshot.selection?.storeKeys ?? snapshot.includedStores ?? null,
     sort: metric === 'revenue' ? 'income' : metric === 'units' ? 'volume' : 'impact',
-    mode: 'previous', basis: 'auto', query: product?.skc || '', fromProduct: product,
+    mode: autoDay ? 'previous' : defaultComparison(target), basis: 'auto', query: product?.skc || '', fromProduct: product,
   };
 }
 
@@ -65,20 +66,49 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
   const [guide, setGuide] = useState(false);
   const chartRef = useRef(null);
   const chartKey = entry + ':charts';
+  const tabs = useRef({...snapshot.tabs});
+  const pendingScroll = useRef(null);
+  const remember = () => {
+    if (options.view === 'charts') chartRef.current?.();
+    tabs.current[options.view] = {
+      options:options.autoDay && options.target.length > 7 ? {...options,autoDay:false} : options,
+      y:window.scrollY, left:document.querySelector('.mv-products .mv-table-wrap')?.scrollLeft,
+    };
+  };
+  function restorePosition() {
+    const saved = pendingScroll.current;
+    if (!saved) return;
+    pendingScroll.current = null;
+    const table = document.querySelector('.mv-products .mv-table-wrap');
+    if (table && saved.left) table.scrollLeft = saved.left;
+    window.scrollTo({ top:saved.y, behavior:'instant' });
+  }
   // Only a plain sidebar visit can resume the last chart preference. A
   // handoff from Home, a product or an explicit period has its own scope.
   const resumeContext = useRef(!snapshot.view && !product && !snapshot.movement ? chartContext(options) : null);
-  const patch = changes => setOptions(old => {
-    const values = typeof changes === 'function' ? changes(old) : changes;
-    return values ? { ...old, ...values } : old;
-  });
+  const patch = changes => {
+    // An explicit cohort shortcut carries its filter to the tracker.
+    if (changes?.view && changes.view !== options.view) remember();
+    setOptions(old => {
+      const values = typeof changes === 'function' ? changes(old) : changes;
+      return values ? { ...old, ...values } : old;
+    });
+  };
   const trendOrigin = { entry, href:'/trends?' + new URLSearchParams({ledger:selected.id}), workspaceId };
   useLayoutEffect(() => {
     const resolved = options.autoDay && options.target.length > 7;
-    saveTrendCheckpoint(entry, scope, { movement: resolved ? {...options,autoDay:false} : options });
+    saveTrendCheckpoint(entry, scope, { movement: resolved ? {...options,autoDay:false} : options, tabs:{...tabs.current} });
   }, [entry, scope, options]);
   function switchView(view, showDetails = false) {
     if (view === options.view) return;
+    remember();
+    const saved = tabs.current[view];
+    pendingScroll.current = null;
+    if (!showDetails && saved && (view !== 'charts' || readTrendCheckpoint(chartKey,scope))) {
+      pendingScroll.current = saved;
+      setOptions(saved.options);
+      return;
+    }
     if (view === 'charts') {
       const date = options.target.length > 7 ? options.target : null;
       const month = options.target.slice(0,7);
@@ -91,7 +121,6 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
           directStore:options.keys?.length === 1 ? options.keys[0] : null } : null });
     }
     if (options.view === 'charts') {
-      chartRef.current?.();
       const chart = readTrendCheckpoint(chartKey,scope);
       const month = chart?.selection?.period ?? chart?.monthFilter;
       const target = chart?.selection?.date || chart?.pinnedDate || (ledgers.some(l => l.period === month) ? month : options.target);
@@ -99,9 +128,9 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
       const next = { target, autoDay:chart?.view === 'daily' && target.length === 7,
         keys:keys ? [keys] : chart?.includedStores ?? null };
       resumeContext.current = chartContext(next);
-      patch({ view, ...next, mode:'previous', page:0, factor:null, filter:'all', direction:'all',
+      setOptions({ ...options, view, ...next, mode:next.autoDay ? 'previous' : defaultComparison(target), custom:null, ranges:null, page:0, factor:null, filter:'all', direction:'all',
         query:view === 'products' ? chart?.platformSkc ?? '' : '', fromProduct:null });
-    } else patch({ view, page:0, factor:null, filter:'all', direction:'all', sort:'impact', query:'', fromProduct:null });
+    } else setOptions({ ...options, view, page:0, factor:null, filter:'all', direction:'all', sort:'impact', query:'', fromProduct:null });
   }
   function openProduct(product, scope) {
     const params = new URLSearchParams({product,ledger:scope.ledgerId});
@@ -120,8 +149,8 @@ function TrendWorkspace({ entry, selected, ledgers, workspaceId, stores, store, 
     </header>
     {options.view === 'charts'
       ? <SalesAnalytics {...{workspaceId,ledgers,stores,store}} ledgerId={selected.id} historyEntry={chartKey}
-          checkpointRef={chartRef} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})} onOpenProduct={openProduct}/>
-      : <MovementPage {...{workspaceId, ledgers, options, patch, openProduct}} openChart={() => switchView('charts', true)}
+          checkpointRef={chartRef} onViewReady={restorePosition} onOpenProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})} onOpenProduct={openProduct}/>
+      : <MovementPage {...{workspaceId, ledgers, options, patch, openProduct, restorePosition}} openChart={() => switchView('charts', true)}
           openProfit={scope => navigate(productProfitHref(scope),{state:{trendOrigin}})}/>}
     {guide && <MovementGuide onClose={() => setGuide(false)}/>}
   </section>;

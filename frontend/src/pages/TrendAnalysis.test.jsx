@@ -170,6 +170,40 @@ it('does not let an automatic day override a later month choice', async()=>{
   }
 });
 
+
+it('preserves custom reference, search and filter on returning from charts',async()=>{
+  api.context.ledgers=[...ledgers,{id:'0',period:'2025-09'}];
+  await mount({movement:{view:'products',mode:'custom',custom:'2025-09',target:'2025-11',query:'棉麻收纳袋',sort:'drag',filter:'stopped',keys:['27']}});
+  const state=()=>({mode:el('[aria-label="对比方式"]').value,reference:el('.mv-reference')?.querySelector('time')?.textContent||el('[aria-label="对比期间"]')?.value,query:el('.mv-search input').value,filter:el('.mv-activity button[aria-pressed="true"]').textContent});
+  const original=state();
+  await click(button('趋势图表'));await click(button('商品追踪'));
+  expect(state()).toEqual(original);
+});
+
+it('shows deduplicated alerts, margin points and searchable counts with the same detail amounts',async()=>{
+  await mount();
+  await click(button('商品追踪'));
+  const filter = name=>[...document.querySelectorAll('.mv-alerts button')].find(el=>el.textContent.startsWith(name));
+  expect(filter('全部异常').textContent).toBe('全部异常1');
+  expect(filter('采购涨价').textContent).toBe('采购涨价1');
+  expect(filter('量增利降').textContent).toBe('量增利降1');
+  await click(filter('利润率下降'));
+  expect(el('.mv-margin small').textContent).toBe('50.00% → 31.43%');
+  expect(el('.mv-margin strong').textContent).toBe('−18.57 个百分点');
+  await click(el('.mv-product-name'));
+  expect(el('.mv-detail-totals').textContent).toContain('−18.57 个百分点');
+  await click(button('商品利润率'));
+  expect(el('.mv-history').textContent).toContain('未见记录');
+  await click(button('返回分析'));
+  const input = el('.mv-search input');
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'棉麻');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  expect(filter('全部异常').textContent).toBe('全部异常0');
+  expect(el('.mv-empty').textContent).toContain('没有匹配');
+});
+
 it('ignores archive links from another workspace',async()=>{
   await mount(null,{fromProduct:{id:'a',skc:'skc-a',workspaceId:'another'}});
   expect(el('.mv-impact-table')).toBeTruthy();

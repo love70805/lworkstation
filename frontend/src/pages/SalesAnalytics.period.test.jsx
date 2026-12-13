@@ -218,6 +218,41 @@ it('opens the selected source for the same SKU and restores its period list on r
   expect(byLabel('店铺 27 代采，75.00%')).toBeNull();
 });
 
+
+it('keeps an explicit shop selection for all four year-month comparisons when only that shop exists in view', async()=>{
+  const rows= (period,stores)=>stores.map((store)=>({store,batchId:store,platformSku:'SKU'+store,platformSkc:'SKC'+store,supplierNumber:'SUP', sourceAddedDate:period+'-04',quantityExact:store==='甲'?'1':'2',amountExact:store==='甲'?'100':'200'}));
+  const sales = {L:rows('2026-09',['甲']),P:rows('2026-08',['甲','乙'])};
+  const build = (id,period)=>({...buildSalesMonth({period,sourceRows:sales[id]},{today:'2026-09-13',fullBatches:sales[id].map(({store})=>({id:store,storeKey:store,count:1}))}),ledgerId:id});
+  const price = (id,period) => buildSalesProfitAnalysis({
+    ledger:{id,workspaceId:'auditCheck',period,accountingMode:'weighted',warehouseRate:1},
+    rows:sales[id],identities:sales[id],groups:groupReportSales(sales[id]),approvals:[],
+    costs:sales[id].map(row=>({...row,unitCost:row.store==='甲'?59:89,checkedPeriod:period,withinPeriod:true,resolutionStatus:'resolved',currency:'CNY'})),
+  });
+  mocks.month.mockResolvedValue({period:'2026-09',chartMonth:build('L','2026-09')});
+  mocks.months.mockResolvedValue([build('P','2026-08')]);
+  mocks.profit.mockImplementation(async ({ledgerId})=>price(ledgerId,ledgerId==='L'?'2026-09':'2026-08'));
+  mocks.detail.mockResolvedValue(aggregatePeriodSalesDetails(sales.L,{period:'2026-09',date:'2026-09-04'}));
+  await act(async()=>root.render(<SalesAnalytics {...props} workspaceId="auditCheck" ledgers={[{id:'L',period:'2026-09'},{id:'P',period:'2026-08'}]}/>));
+  const read=()=>[...container.querySelectorAll('.sales-date-comparison .sales-change:nth-child(2)')].map(n=>n.textContent).join(',');
+  const pick=async()=>{const b=container.querySelector('[data-date="2026-09-04"]'); if(b.getAttribute('aria-pressed')!=='true')await click(b);};
+  await change(byLabel('趋势月份'),'all');
+  await click(button('清空店铺'));await click(button('甲'));await pick();
+  const initial={};
+  for (const metric of ['amount','units','revenue','margin']) {
+    await change(byLabel('趋势指标'),metric);initial[metric]=read();
+  }
+  await change(byLabel('趋势月份'),'2026-09');await pick();
+  for(const metric of ['amount','units','revenue','margin']){
+    await change(byLabel('趋势指标'),metric);
+    const onChart=read();
+    await click(button('查看明细'));
+    const detail=read();
+    expect(onChart).toBe(initial[metric]);
+    expect(detail).toBe(initial[metric]);expect(detail).toContain('持平');
+    await click(button('返回趋势'));
+  }
+});
+
 it('uses the visible shop cutoff, coverage and prior matching days for a single selected month',async()=>{
   const row = (store,batchId,date,amount) => ({store,batchId,sourceAddedDate:date,amountExact:String(amount),quantityExact:'1'});
   const current = [row('甲','A','2026-09-04',25),row('乙','B',null,30),row('乙','B','2026-09-12',2)];

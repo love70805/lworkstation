@@ -2,8 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Search, X } from 'lucide-react';
 import { findTrendProducts } from '../domain/trendCatalog';
 
-export default function TrendProductPicker({ products, value, onChange, onOpen, loading, error }) {
-  const [query, setQuery] = useState('');
+export default function TrendProductPicker({ products, value, onChange, onOpen, loading, error, query, setQuery }) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const id = useId();
