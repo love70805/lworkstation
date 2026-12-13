@@ -290,12 +290,12 @@ function hoveredMonthColumn(event) {
   return event.target.closest('[data-chart-store]') ?? event.currentTarget;
 }
 
-export function SalesMonthComparison({ month, previous, metric }) {
-  const comparison = salesMonthToDateChange(month, previous, metric);
+export function SalesMonthComparison({ month, previous, metric, keys }) {
+  const comparison = salesMonthToDateChange(month, previous, metric, keys);
   if (!comparison) return null;
   const unit = metric === 'quantityExact' ? ' 件' : ' 元';
   const name = metric === 'profitExact' && month.hasDispatch ? '利润贡献' : metricLabel[metric];
-  const change = comparison.change == null ? '数据不足' : (Number(comparison.change)>0?' +':' ')+groupedAmount(comparison.change)+unit;
+  const change = comparison.change == null ? comparison.reason || '数据不足' : (Number(comparison.change)>0?' +':' ')+groupedAmount(comparison.change)+unit;
   return ' · '+name+'较上月同期（1–'+comparison.end+'日）'+change;
 }
 

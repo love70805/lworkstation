@@ -94,7 +94,7 @@ async function applyDateCoverage(scope, detail) {
   return {...detail,status:'unknown',availability:status,totalsExact:{...detail.totalsExact,revenueExact:null,quantityExact:null},rows:[],stores:[],skuRows:[]};
 }
 
-export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, store = 'all', date = null, saleSource, platformSkc }) {
+export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, store = 'all', date = null, range, saleSource, platformSkc }) {
   const scope = { workspaceId, ledgerId, store, date };
   return retrySourceRead(async () => {
     const revision = sourceRevision();
@@ -103,11 +103,12 @@ export async function readLedgerPeriodSalesDetails({ workspaceId, ledgerId, stor
     if (!await observeSourceRevision()) await db.salesRows.count();
     const { period } = ledger;
     const detail = await cachedSales(ledgerId, {
-      scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), period, date, saleSource ?? 'all', platformSkc ?? null],
+      scope: [workspaceId, ledgerId, store === 'all' ? null : canonicalStore(store), period, date, saleSource ?? 'all', platformSkc ?? null,
+        ...(range ? [range.from,range.through] : [])],
       formula: 'period-sku-details@4',
       compute: async () => {
         const chunks = await readPageSaleChunks(workspaceId, ledgerId, { parent: ledger });
-        return runDerivedComputation('period-detail', { detailChunks: chunks.map(periodDetailColumns), workspaceId, store, period, date, saleSource, platformSkc });
+        return runDerivedComputation('period-detail', { detailChunks: chunks.map(periodDetailColumns), workspaceId, store, period, date, range, saleSource, platformSkc });
       },
     });
     const covered = await applyDateCoverage({...scope,saleSource,platformSkc}, detail);

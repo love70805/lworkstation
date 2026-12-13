@@ -1,4 +1,5 @@
-import { byMagnitude, emptyGroup, zero } from './profitDrivers';
+import { byMagnitude, difference, emptyGroup, zero } from './profitDrivers';
+import { salesMarginFraction } from './shopProfitBreakdown';
 
 // Absence is an observation within the two selected ledgers. It does not
 // establish delisting, first-ever sales, stock status or demand.
@@ -23,7 +24,9 @@ export function activityText(activity, comparison) {
 // Archives with no activity in either period stay searchable without creating
 // a sale or affecting any profit subtotal.
 export function trackedProducts(rows, catalog) {
-  const products = rows.filter(group => group.type === 'sale');
+  const products = rows.filter(group => group.type === 'sale').map(group => ({
+    ...group, margin:productMargins(group),
+  }));
   const known = new Set(products.map(group => group.productKey));
   if (catalog) for (const [skc, record] of catalog) {
     if (known.has(skc)) continue;
@@ -56,14 +59,33 @@ export function growth(change, base) {
   return change.times(100).dividedBy(base);
 }
 
+// Compare ratios of the summed, already-priced amounts. A true zero profit
+// has a margin, an empty side or zero denominator does not.
+export function productMargins(row) {
+  const rate = side => side.recorded ? salesMarginFraction({profitExact:side.profit,revenueExact:side.revenue}) : null;
+  const prior = rate(row.prior), current = rate(row.current);
+  return {prior,current,change:difference(current,prior)};
+}
+
+export const alertFilters = {
+  turnedLoss:'由盈转亏', squeezed:'量增利降', costRise:'采购涨价', marginDrop:'利润率下降',
+};
+
 export const movementFilters = {
   all: '全部', stopped: '上期有售，本期未见', started: '仅本期有售',
-  rising: '销量上升', falling: '销量下降', losses: '利润下降', squeezed: '量增利降',
+  rising: '销量上升', falling: '销量下降', losses: '利润下降',
+  alerts:'全部异常', ...alertFilters,
 };
 
 export function matchMovement(product, comparison, filter) {
   if (!filter || filter === 'all') return true;
-  if (comparison.access) return false;
+  if (comparison.access || product.archiveOnly) return false;
+  if (filter === 'alerts') return Object.keys(alertFilters).some(id=>matchMovement(product,comparison,id));
+  if (Object.hasOwn(alertFilters,filter) && (comparison.reason || !product.delta || product.type !== 'sale')) return false;
+  if (filter === 'turnedLoss') return product.prior.profit.n > 0n && product.current.profit.n < 0n;
+  if (filter === 'marginDrop') return (product.margin ?? productMargins(product)).change?.n < 0n;
+  // Compare the same variant in the same store, independently of changes in mix.
+  if (filter === 'costRise') return product.lines.some(line => line.effects.cost?.n < 0n);
   if (filter === 'squeezed') return !comparison.reason && productActivity(product, comparison) === 'both' &&
     product.unitsChange.n > 0n && product.delta?.n < 0n;
   if (filter === 'losses') return !comparison.reason && product.delta?.n < 0n;
@@ -79,6 +101,7 @@ export function canShowRate(row, comparison) {
 
 export const sortOptions = {
   impact: '影响金额最大', drag: '利润下降最多', lift: '利润增长最多',
+  marginDown:'利润率下降最多', marginUp:'利润率上升最多',
   volume: '销量增加最多', decline: '销量下降最多', growth: '销量涨幅最高',
   volumeFall: '销量跌幅最大', income: '销售额增加最多', revenueRate: '销售额涨幅最高',
   revenueFall: '销售额跌幅最大', profitRate: '利润涨幅最高', profitFall: '利润跌幅最大',
@@ -89,6 +112,7 @@ export function sortMovements(rows, sort, factor, comparison) {
     if (row.archiveOnly) return null;
     const rate = (change, base) => canShowRate(row, comparison) ? growth(change, base) : null;
     switch (sort) {
+      case 'marginDown': case 'marginUp': return comparison.reason ? null : (row.margin ?? productMargins(row)).change;
       case 'growth': case 'volumeFall': return rate(row.unitsChange, row.prior.qty);
       case 'revenueRate': case 'revenueFall': return rate(row.revenueChange, row.prior.revenue);
       case 'profitRate': case 'profitFall': return rate(row.delta, row.prior.profit);
@@ -97,7 +121,7 @@ export function sortMovements(rows, sort, factor, comparison) {
       default: return row.delta;
     }
   };
-  const multiplier = ['drag', 'decline', 'volumeFall', 'revenueFall', 'profitFall'].includes(sort) ? -1 : 1;
+  const multiplier = ['drag', 'decline', 'volumeFall', 'revenueFall', 'profitFall','marginDown'].includes(sort) ? -1 : 1;
   return rows.map(row => ({ row, value: value(row) })).sort(({ value: a }, { value: b }) => {
     if (!a || !b || factor || sort === 'impact') return byMagnitude(a, b);
     const diff = a.n * b.d - b.n * a.d;

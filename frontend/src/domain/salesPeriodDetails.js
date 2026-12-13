@@ -61,6 +61,7 @@ function inPeriod(coverage, day, selectedDay, store) {
     const key = salesStoreKey(store || '店铺待查');
     coverage.byStore.set(key, (coverage.byStore.get(key) ?? 0) + 1);
   }
+  if (coverage.range) return !!day && day >= coverage.range.from && day <= coverage.range.through;
   return !selectedDay || day === selectedDay;
 }
 
@@ -75,11 +76,15 @@ function* rawPeriodRows(rows, { period, date, store, saleSource, platformSkc }, 
 }
 
 // Monthly detail includes unlocated dates; daily detail cannot assign them to a day.
-export function aggregatePeriodSalesDetails(rows, { period, date = null, store = 'all', saleSource, detailChunks, platformSkc }) {
+export function aggregatePeriodSalesDetails(rows, { period, date = null, range, store = 'all', saleSource, detailChunks, platformSkc }) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period ?? '')) throw new Error('分析月份无效。');
   if (date !== null && parseSalesAddedDate(date, { period }).dateStatus !== 'valid') throw new Error('请选择账本月份内的有效日期。');
   const totalsExact = empty(), stores = new Map(), groups = new Map(), skus = new Map();
-  const coverage = { sourceCount: 0, unlocatedCount: 0, byStore: new Map() };
+  if (range && (date || range.from > range.through || [range.from,range.through].some(value => {
+    const parsed = parseSalesAddedDate(value,{period});
+    return parsed.dateStatus !== 'valid' || parsed.sourceAddedDate !== value;
+  }))) throw new Error('请选择同一账本月内有效的起止日期。');
+  const coverage = { sourceCount: 0, unlocatedCount: 0, byStore: new Map(), range };
   const scope = { period, date, store, saleSource, platformSkc };
   const selected = detailChunks ? packedPeriodRows(detailChunks, scope, coverage) : rawPeriodRows(rows, scope, coverage);
   for (const row of selected) {

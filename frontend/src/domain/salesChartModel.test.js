@@ -52,6 +52,21 @@ describe('sales chart semantic model', () => {
     expect(salesMonthToDateChange(thisMonth,{...previous,period:'2026-07'},'revenueExact')).toBeNull();
     expect(salesMonthToDateChange({...thisMonth,hasDispatch:true},previous,'profitExact')).toEqual({end:4,change:null});
   });
+  it('limits matched dates to the shorter month and the slowest selected shop',()=>{
+    const march=buildSalesMonth({period:'2024-03',sourceRows:['甲','乙'].map((store,i)=>({
+      ...row(store,'2024-03-'+(31-i),'5'),batchId:store,
+    }))},{today:'2024-03-31',fullBatches:['甲','乙'].map(id=>({id,storeKey:id,count:1}))});
+    const feb=model([row('甲','2024-02-29','15'),row('乙','2024-02-01','10')],'2024-02');
+    expect(salesMonthToDateChange(march,feb,'revenueExact')).toEqual({end:29,change:'-25'});
+    expect(salesMonthToDateChange({...march,zeroThrough:'2024-03-25'},feb,'revenueExact')).toEqual({end:25,change:'-10'});
+  });
+  it('does not compare mismatched shops or different cost bases across months', () => {
+    const now = model([row('甲','2026-09-04','100'),row('乙','2026-09-04','200')],'2026-09');
+    const prior = model([row('甲','2026-08-04','100')]);
+    expect(salesMonthToDateChange(now,prior,'revenueExact')).toMatchObject({change:null,reason:'两期店铺范围不同'});
+    const priced = (month,accountingMode)=>({...month,accountingMode,daily:month.daily.map(day=>({...day,profitExact:day.revenueExact}))});
+    expect(salesMonthToDateChange(priced(model([row('甲','2026-09-04','100')],'2026-09'),'a'),priced(prior,'b'),'profitExact').change).toBeNull();
+  });
   it('includes undated and out-of-period rows in exact per-store monthly totals', () => {
     const month = model([row('甲', '2026-08-01', '0.009', '0.1'), row('甲', null, '0.001', '0.2'), row('乙', '2026-07-31', '5'), { ...row('乙', null, '100'), isDeduction: true }]);
     expect(month.monthlySegments.find(item => item.store === '甲')).toMatchObject({ revenueExact: '0.01', quantityExact: '0.3' });

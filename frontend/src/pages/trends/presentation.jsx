@@ -3,6 +3,20 @@ import { Exact, groupAmountText, groupedAmount } from '../../domain/profitAmount
 import { factors } from '../../domain/profitDrivers';
 import { growth } from '../../domain/productMovement';
 
+export function periodLabel(side) {
+  if (!side.range) return side.value || '—';
+  const {from,through} = side.range;
+  return from === through ? from : from + ' 至 ' + through.slice(5);
+}
+
+export function marginText(value, points = false) {
+  if (value == null) return '—';
+  const amount = new Exact(value.decimal()).abs();
+  const number = value.n && amount.lt('0.005') ? '<0.01' : amount.toFixed(2,Exact.ROUND_HALF_UP);
+  const prefix = value.n < 0n ? '−' : value.n > 0n && points ? '+' : '';
+  return prefix + number + (points ? ' 个百分点' : '%');
+}
+
 export const sign = value => value?.n > 0n ? 'up' : value?.n < 0n ? 'down' : 'flat';
 export const shopName = name => !name || /店(?:铺)?$|未分配|待查/.test(name) ? name : name + ' 店';
 export function money(value, signed = false, digits = 2) {

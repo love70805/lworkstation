@@ -7,7 +7,8 @@ import { readTrendDeductions } from './trendDeductions';
 import { withChartProfit } from '../../domain/salesProfitAnalysis';
 import { saleFacts, sum, zero } from '../../domain/profitDrivers';
 import { CostFraction } from '../../domain/profitAmounts';
-import { salesStoreKey } from '../../domain/salesChartModel';
+import { matchingDayEnd, salesStoreKey } from '../../domain/salesChartModel';
+import { selectedDayScope } from '../../domain/salesChartScope';
 import { canonicalPlatformSkc } from '../../domain/identifiers';
 import { dispatchFacts, previousPeriod } from '../../domain/profitComparison';
 
@@ -37,7 +38,7 @@ function productMonth(scope, period, revision, reusable, analysis) {
 
 // A visit from the sidebar may have just one ledger. Start on the latest
 // recorded day rather than a future day or a trailing zero of an older month.
-export function readProfitMovement({ workspaceId, ledgers, target, mode, custom, autoDay = false }) {
+export function readProfitMovement({ workspaceId, ledgers, target, mode, custom, autoDay = false, keys, ranges }) {
   return retrySourceRead(async () => {
     const revision = sourceRevision();
     const reusable = await canReuse(workspaceId);
@@ -52,35 +53,45 @@ export function readProfitMovement({ workspaceId, ledgers, target, mode, custom,
     if (autoDay && byPeriod.has(target)) {
       const { chartMonth } = await loadMonth(byPeriod.get(target));
       assertPeriod(chartMonth.period, byPeriod.get(target));
-      value = chartMonth.daily.findLast(day => day.status === 'data')?.date ?? target + '-01';
+      value = selectedDayScope(chartMonth,keys).daily.findLast(day => day.status === 'data')?.date ?? target + '-01';
     }
     const monthly = value.length === 7;
     const reference = previousPeriod(value, mode, custom);
+    const ranged = monthly && (mode === 'mtd' || mode === 'range');
+    let end;
+    if (monthly && mode === 'mtd' && byPeriod.has(value)) {
+      const { chartMonth } = await loadMonth(byPeriod.get(value));
+      end = matchingDayEnd(selectedDayScope(chartMonth,keys), reference);
+    }
     const ids = new Set([reference, value].filter(Boolean).map(date => byPeriod.get(date.slice(0, 7))?.id).filter(Boolean));
 
-    async function readSide(stamp) {
+    async function readSide(stamp, side) {
       const period = stamp?.slice(0, 7);
       const ledger = byPeriod.get(period);
       if (!ledger) return { value: stamp, unavailable: !stamp ? '上月无同日' : stamp + ' 未导入账本' };
       const date = monthly ? null : stamp;
       const scope = { workspaceId, ledgerId: ledger.id };
-      const compute = () => collect(ledger, stamp, scope, date);
+      const range = !ranged ? null : mode === 'range' ? ranges?.[side] : end ? {
+        from:period + '-01', through:period + '-' + String(end).padStart(2,'0'),
+      } : null;
+      if (ranged && !range) return { ...scope, period, value:stamp, unavailable:'尚无可比较的销售日期' };
+      const compute = () => collect(ledger, stamp, scope, date, range);
       if (!reusable) return compute();
       return cachedDerived({
-        formula:'movement-side@2', scope:[workspaceId, ledger.id, stamp, today],
+        formula:'movement-side@3', scope:[workspaceId, ledger.id, stamp, today, range?.from,range?.through],
         revision, compute, persist:false, sharedInput:'comparison',
       });
     }
 
-    async function collect(ledger, stamp, scope, date) {
+    async function collect(ledger, stamp, scope, date, range) {
       const { period } = ledger;
       // Read the three projections together while their sales shards are hot.
       // An empty ledger is still a gap, even if it has no cost snapshot yet.
-      if (!profits.has(ledger.id)) profits.set(ledger.id, readSalesProfitAnalysis({ ...scope, daily: !monthly }));
+      if (!profits.has(ledger.id)) profits.set(ledger.id, readSalesProfitAnalysis({ ...scope, daily: !monthly || ranged }));
       const [salesResult, profitResult, detailResult] = await Promise.allSettled([
         loadMonth(ledger),
         profits.get(ledger.id),
-        readLedgerPeriodSalesDetails({ ...scope, date }),
+        readLedgerPeriodSalesDetails({ ...scope, date, range }),
       ]);
       if (salesResult.status === 'rejected') throw salesResult.reason;
       const { chartMonth } = salesResult.value;
@@ -92,20 +103,36 @@ export function readProfitMovement({ workspaceId, ledgers, target, mode, custom,
       for (const source of [analysis, detail]) assertPeriod(source.period, ledger);
       // The history chart can reuse both months' sales without pricing them again.
       if (reusable) await productMonth(scope, period, revision, true, analysis);
-      const month = withChartProfit(monthly ? { ...chartMonth, daily: [] } : chartMonth, analysis);
+      const month = withChartProfit(monthly && !ranged ? { ...chartMonth, daily: [] } : chartMonth, analysis);
       const dispatch = date ? analysis.dispatch?.days[date] : analysis.dispatch?.month;
-      return { ...scope, value: stamp, period, date, month,
+      return { ...scope, value: stamp, period, date, month, range,
         sales: detail.skuRows.map(row => saleFacts(row, analysis)),
-        dispatch: dispatch?.products.map(dispatchFacts) ?? [] };
+        dispatch: range ? dispatchInRange(analysis.dispatch, range) : dispatch?.products.map(dispatchFacts) ?? [] };
     }
     const [prior, current, deductions] = await Promise.all([
-      readSide(reference), readSide(value),
-      monthly && ids.size ? readTrendDeductions(workspaceId, [...ids]) : null,
+      readSide(reference,'prior'), readSide(value,'current'),
+      monthly && !ranged && ids.size ? readTrendDeductions(workspaceId, [...ids]) : null,
     ]);
     assertSourceRevision(revision);
     const withDeductions = side => ({ ...side, deduction:deductions?.get(side.ledgerId) });
-    return { current:withDeductions(current), prior:withDeductions(prior) };
+    return { current:withDeductions(current), prior:withDeductions(prior), ranged };
   });
+}
+
+// Summing daily contributions preserves dated dispatch even when a shop
+// reports the same parent on several days. Never distribute undated rows.
+function dispatchInRange(dispatch, {from,through}) {
+  const groups = new Map();
+  for (const [date,day] of Object.entries(dispatch?.days ?? {})) {
+    if (date < from || date > through) continue;
+    for (const row of day.products) {
+      const fact = dispatchFacts(row);
+      const id = JSON.stringify([salesStoreKey(fact.store),fact.productKey]);
+      const old = groups.get(id);
+      groups.set(id,old ? {...old,qty:old.qty.plus(fact.qty),profit:old.profit.plus(fact.profit)} : fact);
+    }
+  }
+  return [...groups.values()];
 }
 
 // Load at most six compact monthly aggregates when a product is opened.
