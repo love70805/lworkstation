@@ -1,4 +1,4 @@
-import { buildSalesMonth, marginChartMonths, salesScale, salesGroupedScale, salesStoreKey, salesStoreColor, salesMonthRange, salesOverviewMonths, assignSalesStoreColors, compareSalesStores } from '../domain/salesChartModel';
+import { buildSalesMonth, marginChartMonths, salesBarMetric, salesScale, salesGroupedScale, salesStoreKey, salesStoreColor, salesMonthRange, salesOverviewMonths, assignSalesStoreColors, compareSalesStores } from '../domain/salesChartModel';
 import { SalesMonthChart, SalesGroupedMonthChart, SalesMonthComparison } from './SalesMonthChart';
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -381,8 +381,9 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const metric = {units:'quantityExact',revenue:'revenueExact',amount:'profitExact',margin:'profitExact'}[selectedMetric];
   const plotMetric = marginView ? 'marginExact' : metric;
   const series = useMemo(() => marginView ? marginChartMonths(plottedMonths, daily) : plottedMonths, [marginView, plottedMonths, daily]);
-  const scale = useMemo(() => daily ? salesScale(series, plotMetric)
-    : salesGroupedScale(series, plotMetric, { monthly: true }), [daily, series, plotMetric]);
+  const barMetric = salesBarMetric(plotMetric);
+  const scale = useMemo(() => daily ? salesScale(series, barMetric)
+    : salesGroupedScale(series, barMetric, { monthly: true }), [daily, series, barMetric]);
   const totals = useMemo(() => storeTotals(chartAmounts), [chartAmounts]);
   const undated = knownMonths.reduce((sum, item) => sum.plus(item.undatedDispatchQuantity ?? 0), new Exact(0)).toFixed();
   const hasDispatch = actualMonths.some(item=>item.hasDispatch);
@@ -459,7 +460,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
           <div className="sales-metric-choices" role="group" aria-label={selection ? '图表指标' : '趋势指标'}>{metrics.map(item=>
             <button type="button" key={item.id} value={item.id} aria-pressed={selectedMetric===item.id} disabled={noStores || item.disabled}
               onClick={()=>setPreferredMetric(item.id)}><span>{item.label}</span><b className={!noStores && (item.id === 'margin' || item.id === 'amount') && /^¥?-/.test(item.value) ? 'is-negative' : undefined} title={!noStores && item.raw != null ? String(item.raw) : undefined}>{noStores ? '—' : item.value}</b></button>)}</div>
-          {!noStores && marginView && <p className="sales-profit-caption sales-margin-hint">商品利润 ÷ 销售原额，不含代发节省和独立扣款。{daily ? '每日按所选店铺合计，悬停查看各店。' : '销售原额为零时不计算利润率。'}</p>}
+          {!noStores && marginView && <p className="sales-profit-caption sales-margin-hint">商品利润率 = 商品利润 ÷ 销售原额，不含代发节省和独立扣款。{daily ? '悬停查看各店。' : '销售原额为零时不计算利润率。'}</p>}
           {!noStores && !marginView && hasDispatch && knownMonths.length > 0 && <DispatchSummary totals={totals} undated={undated} multiple={actualMonths.length > 1} grouped
             recordedMonths={knownMonths.filter(month=>month.hasDispatch).length} totalMonths={knownMonths.length} />}
         </div>

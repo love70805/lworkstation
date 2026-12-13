@@ -1,4 +1,4 @@
-import { salesMarginFraction } from './shopProfitBreakdown';
+import { salesMarginFraction, salesProductProfit } from './shopProfitBreakdown';
 import Decimal from 'decimal.js';
 import { canonicalStore } from './batchSalesImport';
 import { parseSalesAddedDate, SALES_TIMEZONE } from './salesAnalytics';
@@ -182,10 +182,16 @@ function nice(value) {
   // Keep the same headroom across metrics without coarse power-of-ten jumps.
   return new Exact(value).times('1.08').toSignificantDigits(3, Decimal.ROUND_CEIL).toNumber();
 }
-// Daily percentages describe the selected stores together, never stacked
-// percentages. Keep the individual stores for the hover and keyboard summary.
+// Both series must describe the same product sales. Profit contribution may
+// also include dispatch savings, which never belong in the margin numerator.
+export const salesBarMetric = metric => metric === 'marginExact' ? 'productProfitExact' : metric;
+
 export function marginChartMonths(months, daily) {
-  const withRate = row => ({ ...row, marginExact: salesMarginFraction(row)?.decimal() ?? null });
+  const withRate = row => ({
+    ...row,
+    productProfitExact: row?.revenueExact == null ? null : salesProductProfit(row) ?? null,
+    marginExact: salesMarginFraction(row)?.decimal() ?? null,
+  });
   return months.map(month => ({
     ...month,
     monthTotalsExact: withRate(month.monthTotalsExact),
@@ -193,7 +199,7 @@ export function marginChartMonths(months, daily) {
     daily: daily ? month.daily.map(day => {
       const total = withRate(day);
       return { ...total, marginStores: day.segments,
-        segments: total.marginExact == null ? [] : [{ key: 'margin', store: '所选合计', marginExact: total.marginExact }] };
+        segments: total.productProfitExact == null ? [] : [{ key: 'margin', store: '所选合计', productProfitExact: total.productProfitExact }] };
     }) : month.daily,
   }));
 }
@@ -215,7 +221,7 @@ export function salesScale(months, metric) {
 }
 export function salesSegments(day, metric, scale) {
   let positive = 0, negative = 0;
-  const validPercent = metric !== 'marginExact' && day[metric] != null && new Exact(day[metric]).gt(0) && day.segments.every(segment => segment[metric] != null && new Exact(segment[metric]).gte(0));
+  const validPercent = metric !== 'productProfitExact' && day[metric] != null && new Exact(day[metric]).gt(0) && day.segments.every(segment => segment[metric] != null && new Exact(segment[metric]).gte(0));
   return day.segments.filter(segment => segment[metric] != null).map(segment => {
     const value = Number(segment[metric]), height = Math.abs(value) / scale.range * 100;
     const top = value >= 0 ? scale.zero - positive - height : scale.zero + negative;
@@ -243,9 +249,9 @@ export function salesGroupedScale(months, metric, { monthly = false, hiddenStore
   return { max, min, range, zero: max / range * 100 };
 }
 export function salesGroupedSegments(day, metric, scale) {
-  if (day[metric] == null && metric !== 'profitExact' && metric !== 'marginExact') return [];
+  if (day[metric] == null && metric !== 'profitExact' && metric !== 'productProfitExact') return [];
   const segments = day.segments.filter(segment => segment[metric] != null && Number.isFinite(Number(segment[metric])));
-  const validPercent = metric !== 'marginExact' && day[metric] != null && new Exact(day[metric]).gt(0) && segments.every(segment => new Exact(segment[metric]).gte(0));
+  const validPercent = metric !== 'productProfitExact' && day[metric] != null && new Exact(day[metric]).gt(0) && segments.every(segment => new Exact(segment[metric]).gte(0));
   return segments.map(segment => {
     const value = Number(segment[metric]), height = Math.abs(value) / scale.range * 100;
     return { ...segment, height, top: value >= 0 ? scale.zero - height : scale.zero, percent: validPercent ? new Exact(segment[metric]).div(day[metric]).times(100).toDecimalPlaces(1).toFixed() : null };

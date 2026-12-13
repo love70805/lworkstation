@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { aggregateDailySales } from './salesAnalytics';
-import { buildChartAnalytics, buildSalesMonth, marginChartMonths, salesScale, salesSegments, salesGroupedSegments, salesGroupedScale } from './salesChartModel';
+import { buildChartAnalytics, buildSalesMonth, marginChartMonths, salesBarMetric, salesScale, salesSegments, salesGroupedSegments, salesGroupedScale } from './salesChartModel';
 
 it('keeps chart summaries equal to a separate exact daily rollup including late, undated and missing rows', () => {
   const period = '2026-11', today = '2026-12-11';
@@ -20,7 +20,7 @@ it('keeps chart summaries equal to a separate exact daily rollup including late,
   }
 });
 
-it('shows one weighted daily margin, keeps store losses and skips zero revenue or unpriced sales', () => {
+it('matches product profit to weighted margins without dispatch, keeping zero-denominator amounts and store losses', () => {
   const a = { key:'a',store:'A',revenueExact:'100',profitExact:'-10' };
   const b = { key:'b',store:'B',revenueExact:'300',profitExact:'90' };
   const both = { revenueExact:'400',profitExact:'125',dispatchAmountExact:'45',salesProfitExact:'80' };
@@ -31,10 +31,18 @@ it('shows one weighted daily margin, keeps store losses and skips zero revenue o
   expect(month.monthTotalsExact.marginExact).toBe('20');
   expect(month.daily.map(day=>day.marginExact)).toEqual(['20',null,null,'-10','0']);
   expect(month.daily[0].marginStores).toEqual([a,b]);
-  const scale = salesScale([month],'marginExact');
-  expect(salesSegments(month.daily[0],'marginExact',scale)).toMatchObject([{ marginExact:'20',percent:null }]);
-  expect(salesSegments(month.daily[3],'marginExact',scale)[0].top).toBe(scale.zero);
-  const bars = salesGroupedSegments({ segments:month.monthlySegments,marginExact:null },'marginExact',salesGroupedScale([month],'marginExact',{monthly:true}));
+  const metric = salesBarMetric('marginExact');
+  expect(salesBarMetric('profitExact')).toBe('profitExact');
+  expect(month.daily.map(day=>day.productProfitExact)).toEqual(['80','30',null,'-10','0']);
+  const scale = salesScale([month],metric);
+  const plotted = month.daily.map(day=>salesSegments(day,metric,scale));
+  expect(plotted[0]).toMatchObject([{ productProfitExact:'80',percent:null }]);
+  expect(plotted[1][0].height / plotted[0][0].height).toBeCloseTo(30 / 80);
+  expect(plotted[2]).toEqual([]);
+  expect(plotted[3][0].top).toBe(scale.zero);
+  expect(plotted[4][0].height).toBe(0);
+  const bars = salesGroupedSegments({ segments:month.monthlySegments,productProfitExact:null },metric,salesGroupedScale([month],metric,{monthly:true}));
   expect(bars.map(bar=>bar.marginExact)).toEqual(['-10','30']);
+  expect(bars.map(bar=>bar.productProfitExact)).toEqual(['-10','90']);
   expect(bars.every(bar=>bar.percent===null && bar.top>=0 && bar.top+bar.height<=100)).toBe(true);
 });
