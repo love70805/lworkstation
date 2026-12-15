@@ -82,6 +82,7 @@
       results: Array.isArray(input.results) ? input.results : [],
       warehouseEvidence: input.warehouseEvidence,
       catalogCoverage: input.catalogCoverage,
+      ...(input.discovery ? { discovery: input.discovery } : {}),
       ...(input.platformScopePolicy === 'ledger_platform_pair' ? { platformScopePolicy: input.platformScopePolicy } : {}),
       resultDeliveryId: String(input.resultDeliveryId || '').trim(),
       createdAt: String(input.createdAt || '').trim(),

@@ -5,6 +5,7 @@ import AppShell from "../components/AppShell";
 import TableScrollArea from "../components/TableScrollArea";
 import SelectionSalesTag from "../components/SelectionSalesTag";
 import SelectionReadState, { useSelectionRead } from "../components/SelectionReadState";
+import VariantDiscovery from '../components/VariantDiscovery';
 import ProductEditorLeaveGuard from "../components/ProductEditorLeaveGuard";
 import ErpCatalogEvidence from "../components/ErpCatalogEvidence";
 import { OriginalAttribute } from "../components/ReferenceIdentityEvidence";
@@ -747,6 +748,9 @@ function ProductEditor() {
       <div className="editor-titlebar">
         <div className="editor-heading"><h1>{draft.name || (snapshot.product || isPrestorageFlow || isAccountingDraft ? "补充商品资料" : "新建商品档案")}</h1>{dirty ? <Badge tone="warning">未保存修改</Badge> : saved ? <Badge tone="success">已保存</Badge> : null}</div>
         <div className="page-actions">
+          {currentProductId && !queueId && <VariantDiscovery key={currentProductId}
+            workspaceId={snapshot.context?.workspaceId ?? snapshot.product?.workspaceId}
+            groups={[{productId:currentProductId,platformSkc:draft.platformSkc}]} disabled={dirty || saving || advancing || readingReferences || !draft.platformSkc}/>}
           {draft.variants.length > 0 && <Button variant="ghost" aria-controls="catalog-sku-table" onClick={() => {
             skuTable.current?.focus({ preventScroll:true });
             skuTable.current?.scrollIntoView({ block:'start' });

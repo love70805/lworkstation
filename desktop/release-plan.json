@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.6.7",
+  "version": "2.6.8",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/trend-comparison-2-6-7",
+  "integrationBranch": "codex/catalog-skc-2-6-8",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.6.6",
-      "commit": "d9f0f185cd54627937327d00c08944373f89ba3b"
+      "module": "main-after-release-2.6.7",
+      "commit": "fea67e490458b869ea78d5202c4c451f3828683f"
     }
   ]
 }

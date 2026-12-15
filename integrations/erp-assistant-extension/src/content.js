@@ -39,7 +39,7 @@
     let workspaceResetAt = 0;
     let workspaceStateRevision = 0;
     try { const marker = JSON.parse(window.localStorage.getItem(WORKSPACE_RESET_KEY) || 'null'); workspaceResetId = marker?.resetId || ''; workspaceResetAt = Date.parse(marker?.clearedAt || '') || 0; } catch { /* storage may be disabled */ }
-    const EXTENSION_VERSION = '8.0.64';
+    const EXTENSION_VERSION = '8.0.65';
     const resultPolicy = window.ShopeersErpResultPolicy;
     const requestContextPolicy = window.ShopeersErpRequestContext;
     if (!resultPolicy || !requestContextPolicy) {
@@ -1762,7 +1762,8 @@
                 run.requestId = context.request.requestId;
                 run.ledgerPeriod = context.request.ledgerPeriod;
             }
-            setLoading('正在后台获取商品档案', '自动匹配并写入商品资料；可暂停后继续');
+            run.discoverVariants = !!run.task?.catalogOnly && context.request.discoverVariants === true;
+            setLoading('正在后台获取商品档案', run.discoverVariants ? '查找同款规格，确认后加入' : '自动匹配并写入商品资料；可暂停后继续');
             const catalog = await catalogCollector.collect(state.meta.querySkcs, run, state.catalogInitial);
             if (run.controller.signal.aborted) return;
             if (context.request.platformSkcs.length !== state.meta.querySkcs.length) {
@@ -1775,9 +1776,11 @@
             run.readProgress = null;
             setLoading('资料读取已结束，正在回传', '等待本机持久收件确认');
             const response = await bridge.submitCatalog({ requestId: context.request.requestId,
-                ...(run.task?.catalogOnly ? { collectionTask: { ...state.identity, runnerId:run.runnerId } } : {}), querySkcs: state.meta.querySkcs, platformScopePolicy: 'ledger_platform_pair', results: catalog.results, warehouseEvidence: catalog.warehouseEvidence, catalogCoverage: catalog.coverage, resultDeliveryId: makeResultDeliveryId(), createdAt: new Date().toISOString() });
+                ...(run.task?.catalogOnly ? { collectionTask: { ...state.identity, runnerId:run.runnerId } } : {}), querySkcs: state.meta.querySkcs, ...(catalog.discovery ? { discovery: catalog.discovery } : {}), platformScopePolicy: 'ledger_platform_pair', results: catalog.results, warehouseEvidence: catalog.warehouseEvidence, catalogCoverage: catalog.coverage, resultDeliveryId: makeResultDeliveryId(), createdAt: new Date().toISOString() });
             await refreshCatalogAction({ requestId: context.request.requestId });
             showToast(response?.status === 'success' ? '资料已送达本机收件服务' : response?.retained ? '资料已由扩展后台保留，等待持久收件确认' : '资料尚未确认送达，请重试补充资料');
+            if (catalog.discovery) return { ...response, coverageComplete: catalog.discovery.every(item => item.complete),
+                message: response?.status === 'success' ? '部分同款映射未读全，可按款重试。' : response?.message };
             const coverageComplete = Object.values(catalog.coverage).every(group => group.state === 'complete' || group.state === 'partial' && group.reasons?.length > 0 && group.reasons.every(reason => reason === 'query_scope_subset'));
             const labels = { directory: '商品目录', mappings: '平台映射', images: '图片', suppliers: '供应商/1688链接', purchaseEvidence: '采购证据' };
             const missing = Object.entries(catalog.coverage).filter(([, group]) => group.state !== 'complete' && group.reasons?.some(reason => reason !== 'query_scope_subset')).map(([key, group]) => labels[key] + '缺项 ' + (group.missingCount || 1));

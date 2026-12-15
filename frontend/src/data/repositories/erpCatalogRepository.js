@@ -1,3 +1,4 @@
+import { discoveryPlatform } from '../../domain/variantDiscovery';
 import { db } from "../db/clientDatabase";
 import { makeId } from "../db/utils";
 import { getActiveMemberContext, selectionRecordVisible } from "./selectionRepository";
@@ -7,16 +8,17 @@ import { registerErpBridgeRequest } from "../../lib/erpInboxTransport";
 import { validateErpCostInboxEnvelope } from "../../domain/erpInboxContract";
 import { readErpCatalogPublicationGate } from './erpCatalogPublicationRepository';
 
-const requestKey = (workspace, id) => `erp-catalog:request:${workspace}:${id}`;
-const resultKey = (workspace, batch) => `erp-catalog:result:${workspace}:${batch}`;
+export const discoveryKey = (workspace, productId) => `erp-catalog:discovery:${workspace}:${productId}`;
+export const requestKey = (workspace, id) => `erp-catalog:request:${workspace}:${id}`;
+export const resultKey = (workspace, batch) => `erp-catalog:result:${workspace}:${batch}`;
 const pair = value => `${canonicalPlatformSku(value.platformSku)}\u001f${canonicalPlatformSkc(value.platformSkc)}`;
 const skc = value => canonicalPlatformSkc(value.platformSkc ?? value);
-const sameCatalogBasis = (a, b) => a.workspaceId === b.workspaceId && a.ledgerId === b.ledgerId
+const sameCatalogBasis = (a, b) => Boolean(a.discoveryTargets) === Boolean(b.discoveryTargets) && a.workspaceId === b.workspaceId && a.ledgerId === b.ledgerId
   && a.ledgerPeriod === b.ledgerPeriod && a.sourceRequestId === b.sourceRequestId
   && JSON.stringify(a.platformSkcs.map(skc).sort()) === JSON.stringify(b.platformSkcs.map(skc).sort())
   && JSON.stringify(a.sourceProductIds.toSorted()) === JSON.stringify(b.sourceProductIds.toSorted());
 
-async function confirmedIdentities(context, snapshot = null) {
+async function confirmedIdentities(context, snapshot = null, discovery = false) {
   const [products, skus, batches, ledgers] = snapshot
     ? [snapshot.products, snapshot.platformSkus, snapshot.importBatches, snapshot.ledgers]
     : await Promise.all([db.products.toArray(), db.platformSkus.toArray(), db.importBatches.toArray(), db.ledgers.toArray()]);
@@ -34,10 +36,29 @@ async function confirmedIdentities(context, snapshot = null) {
   for (const item of skus) {
     if (item.workspaceId === context.workspaceId && productIds.has(item.productId) && selectionRecordVisible(item, context)) add(item);
   }
+  // An excluded variant can be the last surviving link to a draft. Only
+  // discovery may use that link, corroborated by a same-store ledger row.
+  const excluded = new Map();
+  if (discovery) {
+    const owners = new Set(skus.filter(row => row.workspaceId === context.workspaceId && row.platformSku)
+      .map(row => canonicalPlatformSku(row.platformSku)));
+    for (const product of visible) {
+      if (!product.platformSkc || !product.store) continue;
+      for (const row of product.attributes?.excludedVariants ?? []) {
+        if (!row.platformSku || owners.has(canonicalPlatformSku(row.platformSku)) || row.platformSkc && skc(row) !== skc(product)) continue;
+        const key = pair({platformSku:row.platformSku, platformSkc:product.platformSkc});
+        excluded.set(key, excluded.has(key) ? null : product);
+      }
+    }
+  }
   const addSale = row => {
     if (row.workspaceId === context.workspaceId && ledgerIds.has(row.ledgerId) && batchById.get(row.batchId)?.ledgerId === row.ledgerId) {
       // A ledger can confirm the pair, never current ownership of a product variant.
       add({ platformSku:row.platformSku, platformSkc:row.platformSkc });
+      const parent = excluded.size && row.platformSkc && row.platformSku && excluded.get(pair(row));
+      if (parent && parent.store.trim() === String(row.store ?? '').trim()) {
+        add({ platformSku:row.platformSku, platformSkc:row.platformSkc, productId:parent.id });
+      }
     }
   };
   if (snapshot) snapshot.salesRows.forEach(addSale);
@@ -104,7 +125,7 @@ export async function readTrustedErpCostInboxCatalogRecords(context, snapshot = 
 
 async function assertConfirmedRequest(request, context, localSnapshot = null) {
   if (request.workspaceId !== context.workspaceId) throw new Error("ERP 资料请求不属于当前工作区。");
-  const local = localSnapshot ?? await confirmedIdentities(context);
+  const local = localSnapshot ?? await confirmedIdentities(context, null, Boolean(request.discoveryTargets));
   const confirmed = new Set();
   for (const identity of request.confirmedSkus) {
     const parents = local.parents.get(canonicalPlatformSku(identity.platformSku));
@@ -122,6 +143,14 @@ async function assertConfirmedRequest(request, context, localSnapshot = null) {
   const sourceProducts = local.products.filter(product => requestedProducts.has(product.id));
   if (sourceProducts.some(product => !targets.has(skc(product))
     || !Array.from(local.productPairs.get(product.id) ?? []).some(key => confirmed.has(key)))) throw new Error("ERP 资料请求的商品来源与已确认身份或目标范围不匹配。");
+  for (const target of request.discoveryTargets ?? []) {
+    const product = sourceProducts.find(item => item.id === target.productId);
+    if (!product || skc(product) !== skc(target) || product.store?.trim() !== target.store
+      || discoveryPlatform(product) !== target.platform
+      || request.confirmedSkus.some(row => skc(row) === skc(target) && !local.productPairs.get(product.id)?.has(pair(row)))) {
+      throw new Error('同款查询的商品、平台、店铺或 SKU 归属已变化，请重新查询。');
+    }
+  }
   const sourceSkcs = new Set(sourceProducts.map(skc));
   if (!request.sourceRequestId && request.platformSkcs.some(target => !sourceSkcs.has(skc(target)))) throw new Error("ERP 资料请求的目标范围没有对应商品来源。");
   if (request.sourceRequestId) {
@@ -134,7 +163,7 @@ async function assertConfirmedRequest(request, context, localSnapshot = null) {
 export async function saveErpCatalogRequest(input) {
   const request = validateErpCatalogRequest(input), context = await getActiveMemberContext();
   return db.transaction("rw", db.settings, db.products, db.platformSkus, db.salesRows, db.importBatches, db.ledgers, db.erpCostRequests, db.auditEvents, async () => {
-    await assertConfirmedRequest(request, context);
+    const local = await assertConfirmedRequest(request, context);
     const key = requestKey(request.workspaceId, request.id), previous = await db.settings.get(key);
     if (previous && JSON.stringify(previous.request) !== JSON.stringify(request)) throw new Error("ERP 资料请求 ID 已被不同范围使用。");
     if (!previous) {
@@ -142,6 +171,14 @@ export async function saveErpCatalogRequest(input) {
         const superseded = await db.settings.get(requestKey(request.workspaceId, request.supersedesRequestId));
         if (!superseded?.request || !sameCatalogBasis(request, validateErpCatalogRequest(superseded.request))) throw new Error("ERP 资料请求只能替代同来源、同月份和同目标的已有资料请求。");
         await db.settings.put({ ...superseded, status: "superseded", supersededBy: request.id, updatedAt: request.requestedAt });
+      }
+      if (request.discoveryTargets) {
+        const products = new Map(local.products.map(product => [product.id, product]));
+        await db.settings.bulkPut(request.discoveryTargets.map(target => ({
+          key: discoveryKey(context.workspaceId, target.productId), kind: 'erp_variant_discovery', workspaceId: context.workspaceId,
+          productId: target.productId, requestId: request.id, productRevision: products.get(target.productId).updatedAt,
+          memberId: context.memberId, role: context.role,
+        })));
       }
       await db.settings.put({ key, kind: "erp_catalog_request", workspaceId: request.workspaceId, request, status: "waiting", createdAt: request.requestedAt });
       await db.auditEvents.add({ workspaceId: request.workspaceId, objectType: "erp_catalog_request", objectId: request.id, action: "catalog_requested", actorId: context.memberId, createdAt: request.requestedAt, localOnly: true, syncState: "local_only", after: { request } });
@@ -161,17 +198,24 @@ export async function registerCostCatalogCompanion(source) {
 
 // A draft can outlive several superseded ledger imports. Establish the
 // requested pairs again from the visible products, never from old price rows.
-export async function requestPrestorageCatalog({ workspaceId, groups }) {
+export async function requestPrestorageCatalog({ workspaceId, groups, discoverVariants = false }) {
   const context = await getActiveMemberContext();
   if (!workspaceId || context.workspaceId !== workspaceId) throw new Error('工作区已切换，请重新检查预存区。');
-  const local = await confirmedIdentities(context);
+  const local = await confirmedIdentities(context, null, discoverVariants);
   const visible = new Map(local.products.map(product => [product.id,product]));
-  const sources = new Set(), targets = new Map(), confirmed = new Map();
+  const sources = new Set(), targets = new Map(), confirmed = new Map(), discoveryTargets = [];
+  const byProduct = new Map();
+  if (discoverVariants) for (const row of local.identities) {
+    if (!row.productId) continue;
+    if (!byProduct.has(row.productId)) byProduct.set(row.productId, []);
+    byProduct.get(row.productId).push(row);
+  }
   let skipped = 0;
   for (const group of groups) {
     const product = visible.get(group.productId);
     const valid = product?.platformSkc && group.platformSkc && skc(product) === skc(group);
-    const variants = group.variants ?? [];
+    if (discoverVariants && (product?.status === 'inactive' || !product?.store?.trim() || !valid || targets.has(skc(product)))) { skipped++; continue; }
+    const variants = discoverVariants ? (byProduct.get(product.id) ?? []) : group.variants ?? [];
     const before = confirmed.size;
     if (valid) for (const row of variants) {
       const platformSku = row.platformSku || row.canonicalPlatformSku;
@@ -183,6 +227,7 @@ export async function requestPrestorageCatalog({ workspaceId, groups }) {
       confirmed.set(pair(identity),identity);
     }
     if (confirmed.size === before) { skipped++; continue; }
+    if (discoverVariants) discoveryTargets.push({ productId: product.id, store: product.store, platform: discoveryPlatform(product), platformSkc:product.platformSkc });
     sources.add(product.id);
     targets.set(skc(product),product.platformSkc);
   }
@@ -192,7 +237,8 @@ export async function requestPrestorageCatalog({ workspaceId, groups }) {
   const id = makeId('ERP-CATALOG-REQ');
   const request = buildErpCatalogRequest({id,workspaceId,ledgerId:null,ledgerPeriod,sourceRequestId:null,
     sourceProductIds:[...sources],platformSkcs:[...targets.values()],confirmedSkus:[...confirmed.values()],
-    idempotencyKey:'prestorage:' + id});
+    ...(discoverVariants ? { discoveryTargets, missingGroups:['directory','mappings'] } : {}),
+    idempotencyKey:(discoverVariants ? 'variants:' : 'prestorage:') + id});
   await saveErpCatalogRequest(request);
   const registration = await registerErpBridgeRequest({ request, expectedSkus: request.confirmedSkus });
   if (!registration?.accepted) throw new Error('预存区档案请求尚未登记，请重试。');
@@ -228,7 +274,7 @@ export async function requestErpProductCatalog({ platformSkcs = [], productId = 
   const ledgerPeriod = period || source?.ledgerPeriod || local.ledgers.filter(ledger => ledger.workspaceId === context.workspaceId).map(ledger => ledger.period).sort().at(-1);
   if (!ledgerPeriod) throw new Error("请选择资料采购截止月份；没有台账时也可按明确月份补充资料。");
   const idempotencyKey = JSON.stringify([context.workspaceId, ledgerPeriod, targets.map(skc).sort(), missingGroups.slice().sort(), source?.id ?? null, sourceProducts.map(product => product.id).sort()]);
-  const activeRequests = (await db.settings.toArray()).filter(item => item.kind === "erp_catalog_request" && item.workspaceId === context.workspaceId && ["waiting", "retry_required", "partial", "completed"].includes(item.status));
+  const activeRequests = (await db.settings.toArray()).filter(item => item.kind === "erp_catalog_request" && !item.request?.discoveryTargets && item.workspaceId === context.workspaceId && ["waiting", "retry_required", "partial", "completed"].includes(item.status));
   const existing = activeRequests.find(item => item.request.idempotencyKey === idempotencyKey && item.status !== "completed");
   const basis = { workspaceId: context.workspaceId, ledgerId: source?.ledgerId ?? null, ledgerPeriod, platformSkcs: targets, sourceRequestId: source?.id ?? null, sourceProductIds: sourceProducts.map(product => product.id) };
   const superseded = existing ? null : activeRequests.find(item => sameCatalogBasis(basis, validateErpCatalogRequest(item.request)));
@@ -296,6 +342,16 @@ export async function receiveErpCatalogInboxEnvelope({ envelope } = {}) {
       return { id: key, deliveryId: validated.deliveryId, batchId: validated.catalog.batchId, status: previous.status, idempotent: true };
     }
     const receivedAt = new Date().toISOString();
+    if (request.discoveryTargets) {
+      for (const group of validated.catalog.discovery) {
+        const target = request.discoveryTargets.find(item => skc(item) === skc(group));
+        const marker = await db.settings.get(discoveryKey(request.workspaceId, target.productId));
+        // A late receipt stays in the audit trail but can never replace a newer query.
+        if (marker?.requestId === request.id && !marker.saved && (!marker.receivedAt || marker.receivedAt < validated.catalog.generatedAt)) {
+          await db.settings.put({ ...marker, receivedAt: validated.catalog.generatedAt, batchId:validated.catalog.batchId });
+        }
+      }
+    }
     await db.settings.put({ key, kind: "erp_catalog_result", workspaceId: context.workspaceId, requestId: request.id, deliveryId: validated.deliveryId, status: validated.catalog.status, envelope: validated.envelope, receivedAt });
     await db.settings.put({ ...stored, status: validated.catalog.status, receivedAt });
     await db.auditEvents.add({ workspaceId: context.workspaceId, objectType: "erp_catalog_result", objectId: key, action: "catalog_received", actorId: context.memberId, createdAt: receivedAt, localOnly: true, syncState: "local_only", after: { requestId: request.id, batchId: validated.catalog.batchId, status: validated.catalog.status } });
@@ -310,7 +366,7 @@ export async function readTrustedErpCatalogRecords(context, snapshot = null) {
   let local;
   for (const record of settings.filter(item => item.kind === "erp_catalog_result" && item.workspaceId === context.workspaceId)) {
     const stored = byKey.get(requestKey(context.workspaceId, record.requestId));
-    if (!stored?.request) continue;
+    if (!stored?.request || stored.request.discoveryTargets) continue;
     if (stored.request.sourceRequestId && !catalogAllowed({ requestId: stored.request.sourceRequestId, ledgerId: stored.request.ledgerId })) continue;
     try {
       local ??= await confirmedIdentities(context, snapshot);

@@ -24,7 +24,7 @@ const checks = [], failures = [], timings = [], requests = [];
 let inbox, host, view, popup, collector, collectorView, automaticLoginRequired = false, permissionRequired = false;
 let dropNextCollectorPage = false, collectorLoads = 0;
 let manualCatalogGate = null;
-let bulkEnabled = false;
+let bulkEnabled = false, discoverVariants = false;
 async function call(route, body) {
   const started = performance.now();
   const response = await fetch(`http://127.0.0.1:${port}/erp/v1/${route}`, { headers: { authorization: `Bearer ${capability}`, 'content-type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(4000) });
@@ -84,6 +84,13 @@ app.whenReady().then(async () => {
       if (bulkEnabled && url.pathname.endsWith('purchase-order-page')) return new Response(JSON.stringify({code:0,count:1,data:[
         {purchaseOrderId:'PO-NATIVE-BULK',purchaseOrderNo:'PUR-NATIVE-BULK',creationTime:'2026-08-20 12:00:00',purchaseStatus:'7'},
       ]}), { headers: { 'content-type': 'application/json' } });
+      if (discoverVariants && url.pathname.endsWith('product-info-sku')) {
+        const data = ['SKU-A','SKU-UNSOLD','UNRELATED'].map((barcodeSkuid,index) => ({
+          associatedProductId:'WH-A', barcodeSkcid:index === 2 ? 'OUTSIDE' : 'SKC-A',
+          platform:'Shein',storeName:'Demo', barcodeSkuid, barcodeAttributeSet:'规格'+index,
+        }));
+        return Response.json({code:0, count:data.length, data});
+      }
       if (manualCatalogGate && url.pathname.endsWith('product-info-sku')) await manualCatalogGate;
       if (permissionRequired && url.pathname.endsWith('product-info-sku')) return new Response(JSON.stringify({ code: -40102, msg: '校验用户店铺权限失败！' }), { headers: { 'content-type': 'application/json' } });
       const data = url.pathname.endsWith('purchase-order-page') ? [{ purchaseOrderId: 'PO-A' }]
@@ -243,6 +250,28 @@ app.whenReady().then(async () => {
     assert.equal((await call(`cost-batches?workspaceId=${workspaceId}`)).records.filter(item => item.requestId === handoffInput.requestId).length, 1);
     checks.push({ name: 'native one-click archive survives login, downloads and parses the workbook, delivers metadata separately and preserves the original cost receipt/attempt' });
     await collector.stop();
+    discoverVariants = true;
+    const beforeDiscovery = requests.length;
+    const discoveryId = 'NATIVE-DISCOVERY';
+    await call('requests', { request: { kind:'catalog', id:discoveryId, workspaceId, ledgerId:null, ledgerPeriod:'2026-09',
+      platformSkcs:['SKC-A'], confirmedSkus:[{platformSku:'SKU-A',platformSkc:'SKC-A'}], sourceProductIds:['P-A'],
+      discoveryTargets:[{productId:'P-A',platformSkc:'SKC-A',store:'Demo',platform:'SHEIN'}],
+      missingGroups:['directory','mappings'],idempotencyKey:'variants:native',requestedAt:new Date().toISOString() } });
+    const finding = await collector.start({workspaceId,ledgerId:null,requestId:discoveryId,mode:'catalog'});
+    const discovered = await waitFor(async () => (await call(`catalog-batches?workspaceId=${workspaceId}`)).records
+      .find(item => item.requestId === discoveryId), 'native SKU discovery receipt');
+    const catalog = discovered.envelope.catalog;
+    assert.deepEqual(catalog.rows, []); assert.deepEqual(catalog.warehouseEvidence, []);
+    assert.equal(catalog.discovery[0].complete,true);
+    assert.deepEqual(catalog.discovery[0].rows.map(row=>row.platformSku),['SKU-A','SKU-UNSOLD']);
+    assert.ok(requests.slice(beforeDiscovery).every(endpoint=>endpoint.endsWith('product-page') || endpoint.endsWith('product-info-sku')));
+    await waitFor(async () => {
+      const {task} = await call(`collection-tasks/${finding.taskId}?workspaceId=${workspaceId}`);
+      return task.batches.every(batch=>batch.catalogStatus==='completed') && !task.runnerId;
+    },'discovery releases runner');
+    checks.push({name:'catalog-only discovery finds unregistered SKU without cost reads or foreign warehouse siblings'});
+    await collector.stop();
+    discoverVariants = false;
     bulkEnabled = true;
     await call('requests', { request: { id:'NATIVE-BULK',workspaceId,ledgerId:'NATIVE-BULK-L',ledgerPeriod:'2026-09',platformSkcs:[{platformSkc:'SKC-A'}] },expectedSkus:[{platformSku:'SKU-A',platformSkc:'SKC-A'}] });
     const bulkReadsBefore = requests.length;

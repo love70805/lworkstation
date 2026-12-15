@@ -95,9 +95,9 @@
   async function cleanCheckpoints() {
     const stored = await chrome.storage.local.get(CHECKPOINT_KEY);
     const currentVersion = chrome.runtime.getManifest().version;
-    const compatible = ['8.0.29', '8.0.30', '8.0.31', '8.0.32', '8.0.33', '8.0.34', '8.0.35', '8.0.36', '8.0.37', '8.0.38', '8.0.39', '8.0.40', '8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63'];
+    const compatible = ['8.0.29', '8.0.30', '8.0.31', '8.0.32', '8.0.33', '8.0.34', '8.0.35', '8.0.36', '8.0.37', '8.0.38', '8.0.39', '8.0.40', '8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63', '8.0.64'];
     const records = (Array.isArray(stored[CHECKPOINT_KEY]) ? stored[CHECKPOINT_KEY] : []).filter(item => item.schemaVersion === 1 && (item.extensionVersion === currentVersion
-      || ['8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63', '8.0.64'].includes(currentVersion) && compatible.includes(item.extensionVersion)
+      || ['8.0.41', '8.0.42', '8.0.43', '8.0.44', '8.0.45', '8.0.46', '8.0.47', '8.0.48', '8.0.49', '8.0.50', '8.0.51', '8.0.52', '8.0.53', '8.0.54', '8.0.55', '8.0.56', '8.0.57', '8.0.58', '8.0.59', '8.0.60', '8.0.61', '8.0.62', '8.0.63', '8.0.64', '8.0.65'].includes(currentVersion) && compatible.includes(item.extensionVersion)
         && Number(item.extensionVersion.split('.').at(-1)) < Number(currentVersion.split('.').at(-1)))
       && Number.isFinite(item.updatedAt) && Date.now() - item.updatedAt >= 0 && Date.now() - item.updatedAt < CHECKPOINT_TTL_MS).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
     while (checkpointBytes(records) > CHECKPOINT_MAX_BYTES) records.pop();
@@ -648,7 +648,7 @@
       rows: record.rows,
       sourceMeta: record.sourceMeta,
       ...(record.collectionTask ? { collectionTask: record.collectionTask } : {}),
-      ...(record.requestKind === 'catalog' ? { catalogCoverage: record.catalogCoverage, platformScopePolicy: record.platformScopePolicy } : {}),
+      ...(record.requestKind === 'catalog' ? { catalogCoverage: record.catalogCoverage, ...(record.discovery ? { discovery: record.discovery } : {}), platformScopePolicy: record.platformScopePolicy } : {}),
       warehouseEvidence: record.warehouseEvidence,
     };
   }
@@ -901,6 +901,7 @@
     const payload = await fetchLoopbackJson('/erp/v1/requests', { query: { workspaceId: config.workspaceId }, config });
     const source = input?.queryCapturedAt ? findUniqueRequest(payload.records, { querySkcs: normalizedSkcs(input.querySkcs), registeredBefore: input.queryCapturedAt, workspaceId: config.workspaceId }) : null;
     let candidates = (payload.records || []).filter(request => (!source || request.sourceRequestId === source.requestId) && (!request.sourceRequestId || (payload.records || []).some(cost => cost.requestId === request.sourceRequestId && cost.status === 'registered' && cost.workspaceId === config.workspaceId)) && request.requestKind === 'catalog' && request.status === 'registered' && request.workspaceId === config.workspaceId && (!input?.requestId || request.requestId === input.requestId));
+    if (!input?.requestId) candidates = candidates.filter(request => !request.discoveryTargets);
     if (source) candidates = candidates.filter(request => request.requestId === `${source.requestId}-CATALOG`);
     else if (!input?.requestId) {
       const explicit = candidates.filter(request => request.requestId !== `${request.sourceRequestId}-CATALOG`);
@@ -913,7 +914,7 @@
 
   async function catalogContext(input, sender) {
     const { request } = await catalogRequest(input, sender);
-    return { ok: true, request: { requestId: request.requestId, platformSkcs: request.platformSkcs, expectedSkus: normalizedExpectedSkus(request.confirmedSkus), ledgerPeriod: request.ledgerPeriod, missingGroups: request.missingGroups, catalogProgress: request.catalogProgress } };
+    return { ok: true, request: { requestId: request.requestId, platformSkcs: request.platformSkcs, expectedSkus: normalizedExpectedSkus(request.confirmedSkus), ...(request.discoveryTargets ? { discoverVariants: true } : {}), ledgerPeriod: request.ledgerPeriod, missingGroups: request.missingGroups, catalogProgress: request.catalogProgress } };
   }
 
   function buildCatalogRows(results, querySkcs) {
@@ -934,6 +935,12 @@
   async function submitCatalogResult(input, sender) {
     const { request, config } = await catalogRequest({ requestId: String(input?.requestId || '').trim() }, sender);
     if (!input?.requestId || input.requestId !== request.requestId || !normalizedSkcs(input?.querySkcs).length || !normalizedSkcs(input?.querySkcs).every(skc => normalizedSkcs(request.platformSkcs).includes(skc))) throw loopbackError('ERP_REQUEST_CONTEXT_MISSING', '资料请求或完整平台 SKC 范围不匹配。', 409);
+    if (Boolean(request.discoveryTargets) !== Array.isArray(input.discovery)
+      || request.discoveryTargets && (!input.collectionTask || input.results?.length || input.discovery.some(group =>
+        !normalizedSkcs(input.querySkcs).includes(canonical(group.platformSkc)) || !Array.isArray(group.rows)
+        || group.rows.some(row => !row.platformSku || !row.warehouseSku || canonical(row.platformSkc) !== canonical(group.platformSkc))))) {
+      throw loopbackError('ERP_PLATFORM_SCOPE_MISMATCH', '同款规格超出登记范围，请重新查询。', 409);
+    }
     const rows = buildCatalogRows(stripUntrustedControl(input?.results), input.querySkcs);
     const warehouseScope = new Set(rows.map(row => canonical(row.warehouseSku)));
     const rawEvidence = stripUntrustedControl(input?.warehouseEvidence || { warehouses: [] });
@@ -943,6 +950,7 @@
     if (existing && (existing.requestKind !== 'catalog' || existing.requestId !== request.requestId || existing.workspaceId !== config.workspaceId)) throw loopbackError('ERP_RESULT_DELIVERY_CONFLICT', '投递标识已绑定其他请求。', 409);
     assertExactPlatformRows(rows, request.confirmedSkus, input.querySkcs, input.platformScopePolicy);
     const record = existing || { requestKind: 'catalog',
+      ...(input.discovery ? { discovery: stripUntrustedControl(input.discovery) } : {}),
       ...(!request.sourceRequestId && input.collectionTask ? { collectionTask: stripUntrustedControl(input.collectionTask) } : {}),
       requestId: request.requestId, ledgerId: request.ledgerId || null, workspaceId: config.workspaceId, querySkcs: input.querySkcs, platformScopePolicy: input.platformScopePolicy === 'ledger_platform_pair' ? input.platformScopePolicy : undefined, resultDeliveryId, createdAt: String(input?.createdAt || '').trim() || new Date().toISOString(), attemptsTotal: 0, rows, warehouseEvidence, catalogCoverage: stripUntrustedControl(input?.catalogCoverage) };
     await savePending(record);

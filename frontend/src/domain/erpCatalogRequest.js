@@ -62,6 +62,51 @@ function skcs(values) {
   return [...result.values()];
 }
 
+// Discovery is metadata only. Its rows must never reach the normal catalog
+// projection or enlarge the registered platform pairs for a cost task.
+function discoveryScope(value, skcScope, sourceProductIds) {
+  if (value.discoveryTargets == null) return {};
+  if (value.ledgerId || value.sourceRequestId || !Array.isArray(value.discoveryTargets)
+      || unique(value.missingGroups).sort().join(',') !== 'directory,mappings'
+      || !value.idempotencyKey?.startsWith('variants:')) throw new Error('同款查询仅支持独立商品档案任务。');
+  const remaining = new Set(skcScope), sources = new Set(sourceProductIds);
+  const discoveryTargets = value.discoveryTargets.map(item => {
+    const platformSkc = normalizePlatformSkc(item.platformSkc);
+    const productId = required(item.productId, '来源商品');
+    if (!remaining.delete(canonicalPlatformSkc(platformSkc)) || !sources.delete(productId)) throw new Error('同款查询的商品归属或范围重复。');
+    return { productId, platformSkc, store: required(item.store, '店铺'), platform: required(item.platform, '销售平台') };
+  });
+  if (remaining.size || sources.size) throw new Error('同款查询缺少商品或店铺。');
+  return { discoveryTargets };
+}
+
+function validateDiscovery(input, scope, request) {
+  if (input.discovery == null && !request?.discoveryTargets) return null;
+  if (input.platformScopePolicy !== 'ledger_platform_pair' || !Array.isArray(input.discovery)
+    || request && !request.discoveryTargets || input.rows.length || input.ledgerId) throw new Error('同款查询回执与档案任务不符，请使用新版助手重试。');
+  const remaining = new Set(scope);
+  const groups = input.discovery.map(group => {
+    const platformSkc = normalizePlatformSkc(group.platformSkc);
+    const parent = canonicalPlatformSkc(platformSkc);
+    if (!remaining.delete(parent) || !Array.isArray(group.rows) || !Array.isArray(group.conflicts)) throw new Error('同款映射超出请求范围或重复。');
+    for (const row of group.rows) {
+      if (canonicalPlatformSkc(row?.platformSkc) !== parent) throw new Error('同款映射含其他 SKC。');
+      normalizePlatformSku(row.platformSku);
+      normalizeWarehouseSku(row.warehouseSku);
+    }
+    const rows = normalizeErpCatalogMappings(group.rows);
+    if (rows.some(row => !row.platformSku || !row.warehouseSku || !row.platformSkc)
+        || group.rows.some(row => ['platformSku','platformSkc','warehouseSku'].some(key => typeof row[key] !== 'string'))) throw new Error('同款查询含无效标识。');
+    const directoryComplete = group.directoryComplete === true;
+    const conflicts = unique(group.conflicts);
+    const skus = new Set(rows.map(row => canonicalPlatformSku(row.platformSku)));
+    if (conflicts.some(id => !skus.has(canonicalPlatformSku(id)))) throw new Error('同款冲突记录超出本款范围。');
+    return { platformSkc, directoryComplete, complete: directoryComplete && group.complete === true && rows.length > 0, conflicts, rows };
+  });
+  if (remaining.size) throw new Error('同款查询缺少部分商品回执。');
+  return groups;
+}
+
 export function validateErpCatalogRequest(value) {
   if (!value || value.kind !== ERP_CATALOG_REQUEST_KIND) throw new Error('ERP 资料请求类型不受支持。');
   const platformSkcs = skcs(value.platformSkcs);
@@ -82,7 +127,7 @@ export function validateErpCatalogRequest(value) {
   const id = required(value.id ?? value.requestId, 'ERP 资料请求 ID');
   const supersedesRequestId = optional(value.supersedesRequestId);
   if (supersedesRequestId === id) throw new Error('ERP 资料请求不能替代自身。');
-  return { kind: ERP_CATALOG_REQUEST_KIND, id, requestId: id, workspaceId: normalizeWorkspaceId(value.workspaceId), ledgerId: optional(value.ledgerId), ledgerPeriod: period(value.ledgerPeriod), platformSkcs, confirmedSkus: [...confirmed.values()], sourceRequestId, sourceProductIds, missingGroups, supersedesRequestId, catalogVersion: ERP_CATALOG_VERSION, idempotencyKey: required(value.idempotencyKey, 'ERP 资料幂等标识'), requestedAt: timestamp(value.requestedAt, 'ERP 资料请求时间') };
+  return { ...discoveryScope(value, scope, sourceProductIds), kind: ERP_CATALOG_REQUEST_KIND, id, requestId: id, workspaceId: normalizeWorkspaceId(value.workspaceId), ledgerId: optional(value.ledgerId), ledgerPeriod: period(value.ledgerPeriod), platformSkcs, confirmedSkus: [...confirmed.values()], sourceRequestId, sourceProductIds, missingGroups, supersedesRequestId, catalogVersion: ERP_CATALOG_VERSION, idempotencyKey: required(value.idempotencyKey, 'ERP 资料幂等标识'), requestedAt: timestamp(value.requestedAt, 'ERP 资料请求时间') };
 }
 
 export function buildErpCatalogRequest(value = {}) {
@@ -134,6 +179,7 @@ export function validateErpCatalogInboxEnvelope(value, { request = null, expecte
   const scope = new Set(platformSkcs.map(canonicalPlatformSkc));
   if (trustedRequest && platformSkcs.some(skc => !trustedRequest.platformSkcs.some(target => canonicalPlatformSkc(target) === canonicalPlatformSkc(skc)))) throw new Error('ERP 资料返回扩大了已登记的 SKC 范围。');
   if (!Array.isArray(input.rows)) throw new Error('ERP 资料行必须为数组。');
+  const discovery = validateDiscovery(input, scope, trustedRequest);
   const rowsByKey = new Map();
   for (const source of input.rows) {
     const platformSku = normalizePlatformSku(source?.platformSku), platformSkc = normalizePlatformSkc(source?.platformSkc), warehouseSku = normalizeWarehouseSku(source?.warehouseSku);
@@ -159,6 +205,10 @@ export function validateErpCatalogInboxEnvelope(value, { request = null, expecte
   if (warehouseEvidence.some(entry => !warehouses.has(entry.canonicalWarehouseSku))) throw new Error('ERP 资料采购证据超出已确认仓库映射。');
   const coverage = normalizeErpCatalogCoverage(input.coverage);
   const catalog = { format: ERP_CATALOG_BATCH_FORMAT, formatVersion: ERP_CATALOG_VERSION, catalogVersion: ERP_CATALOG_VERSION, batchId: required(input.batchId, 'ERP 资料批次 ID'), workspaceId, ledgerId: optional(input.ledgerId), ledgerPeriod, requestId, generatedAt: timestamp(input.generatedAt, 'ERP 资料采集时间'), query: { unit: 'platform_skc', platformSkcs }, coverage, rows, warehouseEvidence, status: Object.values(coverage).every(group => group.state === 'complete') ? 'completed' : rows.length ? 'partial' : 'retry_required' };
+  if (discovery) {
+    catalog.discovery = discovery;
+    catalog.status = discovery.every(item => item.complete) ? 'completed' : 'partial';
+  }
   const deliveryId = required(value.deliveryId, 'ERP 资料投递 ID');
   if (input.platformScopePolicy === 'ledger_platform_pair') catalog.platformScopePolicy = input.platformScopePolicy;
   return { envelope: { type: ERP_CATALOG_MESSAGE_TYPE, source: 'erp-assistant-v8', format: ERP_CATALOG_INBOX_FORMAT, formatVersion: ERP_CATALOG_VERSION, deliveryId, sentAt: timestamp(value.sentAt, 'ERP 资料投递时间'), transport: required(value.transport ?? 'local-http', 'ERP 资料传输方式'), catalog }, catalog, rows, warehouseEvidence, deliveryId, workspaceId, requestId };
