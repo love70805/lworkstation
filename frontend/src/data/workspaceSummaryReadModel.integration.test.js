@@ -3,6 +3,8 @@ import 'fake-indexeddb/auto';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {db,getWorkspaceOperationalSummary,setActiveMemberContext} from './database';
 import { LEDGER_COST_IDENTITY_VERSION } from '../domain/ledgerCostIdentity';
+import { readDeductionTasks } from './repositories/ledgerTasks';
+import { saveManualCostOverride } from './database';
 
 beforeEach(async()=>{
   localStorage.clear();await db.delete();await db.open();
@@ -13,6 +15,31 @@ beforeEach(async()=>{
   await db.captures.put({id:'C',workspaceId:'projection',status:'pending',validation:{blocking:[{raw:'large'.repeat(5000)}]}});
 });
 afterEach(async()=>{vi.restoreAllMocks();db.close();await db.delete();localStorage.clear();});
+
+it('uses the verified store list once and invalidates it after a same-count change',async()=>{
+  const workspaceId='projection',ledgerId='L',store='甲',platformSku='SKU';
+  await db.ledgers.put({id:ledgerId,workspaceId,period:'2026-11',status:'cost_pending'});
+  const id=await db.salesRows.add({workspaceId,ledgerId,store,platformSku,platformSkc:'P',quantity:1,amount:15});
+  await saveManualCostOverride({ledgerId,store,platformSku,unitCost:2,reason:'核实成本'});
+  // Simulate an older ledger whose summary needs the current identity check.
+  await db.ledgers.update(ledgerId,{costSummary:{},status:'ready'});
+  const summary=await getWorkspaceOperationalSummary({includeRecordCount:false});
+  expect(summary.readyMonths).toMatchObject([{id:ledgerId,stores:['甲']}]);
+  const reads=vi.fn(row=>row);
+  db.salesRows.hook('reading').subscribe(reads);
+  try {
+    expect(await readDeductionTasks(workspaceId,summary.readyMonths)).toMatchObject([{missingStores:['甲']}]);
+    await db.auditEvents.add({workspaceId,createdAt:new Date().toISOString(),action:'test'});
+    const afterAudit=await getWorkspaceOperationalSummary({includeRecordCount:false});
+    expect(afterAudit.readyMonths).toEqual(summary.readyMonths);
+    expect(reads).not.toHaveBeenCalled();
+    await db.salesRows.update(id,{store:'乙'});
+    expect(await readDeductionTasks(workspaceId,summary.readyMonths)).toMatchObject([{missingStores:['乙']}]);
+    const changed=await getWorkspaceOperationalSummary({includeRecordCount:false});
+    expect(changed.readyMonths).toEqual([]);
+    expect(changed.pendingLedgerTasks).toMatchObject([{kind:'cost',ledgerId}]);
+  } finally {db.salesRows.hook('reading').unsubscribe(reads);}
+});
 
 it('reads navigation counts without scanning historical costs, and supplies the full count on demand', async () => {
   await db.ledgers.put({ id: 'L', workspaceId: 'projection', period: '2026-10', status: 'cost_pending',

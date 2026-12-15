@@ -172,7 +172,7 @@ export default function Diagnostics() {
       `本机检查：${check.status === 'ready' ? '记录可读取' : check.status === 'error' ? `失败（${check.error}）` : '读取中'}`,
       `记录：${summary?.recordCount ?? "读取中"}`,
       `本机存储：${quotaBytes > 0 ? `${formatBytes(usageBytes)} / ${formatBytes(quotaBytes)}` : "当前环境未提供配额"}`,
-      `最近备份：${lastBackup ? formatDateTime(lastBackup.generatedAt) : "尚未导出"}`,
+      `最近备份：${lastBackup ? formatDateTime(lastBackup.generatedAt) + (lastBackup.sizeBytes ? ' · ' + formatBytes(lastBackup.sizeBytes) : '') : "尚未导出"}`,
       `云端协作：${runtimeSummary.cloudConfigured ? runtimeConfig.syncProvider : "未配置"}`,
       `待上传审计：${outbox.retryableCount}`,
     ].join(" | ");
@@ -245,7 +245,10 @@ export default function Diagnostics() {
       <div className="diagnostic-card-grid system-local-cards">
         <Panel className="diagnostic-card"><Database size={22} /><div><h2>本机数据库</h2><Badge tone={check.status === 'error' ? 'danger' : summary ? "success" : "neutral"}>{check.status === 'error' ? '检查失败' : summary ? "可读取" : "读取中"}</Badge></div><strong className="mono">{summary ? `${summary.recordCount.toLocaleString("zh-CN")} 条` : "--"}</strong><p>{DESKTOP_RUNTIME ? "桌面工作站中的全部业务记录" : "当前浏览器中的全部业务记录"}</p></Panel>
         <Panel className="diagnostic-card"><HardDrive size={22} /><div><h2>{DESKTOP_RUNTIME ? "桌面存储" : "浏览器存储"}</h2><Badge tone={quotaBytes > 0 ? "success" : "neutral"}>{check.status !== 'ready' ? check.status === 'error' ? '未读取' : '读取中' : quotaBytes > 0 ? "已估算" : "未提供配额"}</Badge></div><strong className="mono">{check.status !== 'ready' || !storageEstimate ? '--' : formatBytes(usageBytes)}</strong><p>{check.status !== 'ready' ? '等待本机检查完成' : quotaBytes > 0 ? `${formatBytes(usageBytes)} / ${formatBytes(quotaBytes)}` : '当前环境未提供存储估算'}</p></Panel>
-        <Panel className="diagnostic-card"><ShieldCheck size={22} /><div><h2>备份状态</h2><Badge tone={check.status !== 'ready' ? 'neutral' : lastBackup ? "success" : "warning"}>{check.status !== 'ready' ? check.status === 'error' ? '未读取' : '读取中' : lastBackup ? "有导出记录" : "尚未导出"}</Badge></div><strong className="mono">{lastBackup ? `${lastBackup.recordCount.toLocaleString("zh-CN")} 条` : "--"}</strong><p>{lastBackup ? `最近导出：${formatDateTime(lastBackup.generatedAt)}，文件是否仍在磁盘需另行确认` : check.status === 'ready' ? "请先保存本机完整备份" : '等待本机检查完成'}</p></Panel>
+        <Panel className="diagnostic-card"><ShieldCheck size={22} /><div><h2>备份状态</h2><Badge tone={check.status !== 'ready' ? 'neutral' : lastBackup ? "success" : "warning"}>{check.status !== 'ready' ? check.status === 'error' ? '未读取' : '读取中' : lastBackup ? "有导出记录" : "尚未导出"}</Badge></div>
+          <strong className="mono">{lastBackup ? (lastBackup.sizeBytes ? formatBytes(lastBackup.sizeBytes) : `${lastBackup.recordCount.toLocaleString("zh-CN")} 条`) : "--"}</strong>
+          <p>{lastBackup ? `最近导出：${formatDateTime(lastBackup.generatedAt)}${lastBackup.sizeBytes ? ' · ' + lastBackup.recordCount.toLocaleString('zh-CN') + ' 条' : ''}，文件是否仍在磁盘需另行确认` : check.status === 'ready' ? "请先保存本机完整备份" : '等待本机检查完成'}</p>
+        </Panel>
       </div>
 
       <p className="system-check-note">本机检查只读取记录数和存储占用。业务数据请在账本中核对，ERP 连接请单独检查。</p>

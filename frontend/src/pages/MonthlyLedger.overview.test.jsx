@@ -12,7 +12,7 @@ vi.mock('../lib/useWorkspaceLedgerScope', () => ({ useWorkspaceLedgerScope: item
     selected, ledgers: items, store: '02', stores: ['02'], query: 'ledger=09&store=02&missing=0',
   } };
 } }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ search: '?ledger=09' }) }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ search: '?ledger=09',state:mocks.state }) }));
 vi.mock('../components/AppShell', () => ({ default: ({ children }) => <main>{children}</main> }));
 vi.mock('../data/database', () => ({ deleteMonthlyLedger: vi.fn(), formatLedgerPeriod: value => value, listLedgerSummaries: mocks.list }));
 vi.mock('../data/repositories/ledgerOverviewRepository', () => ({ withCurrentLedgerResults: mocks.calculate }));
@@ -28,6 +28,20 @@ async function mount() {
 const settleUntil = async predicate => vi.waitFor(async () => {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   predicate();
+});
+it('applies the home pending filter on entry and allows showing all months', async () => {
+  const rows=[ledger('09',{state:'current',profit:10,needsAttention:false,deductionStatus:'complete'}),
+    ledger('08',{state:'current',profit:8,needsAttention:true,deductionStatus:'partial'})];
+  mocks.list.mockResolvedValue(rows); mocks.calculate.mockResolvedValue(rows);
+  mocks.state={onlyPending:true};
+  try {
+    await mount();
+    await settleUntil(()=>expect(host.textContent).toContain('显示 1 / 2 个账本'));
+    const filter=host.querySelector('.ledger-pending-filter input');
+    expect(filter.checked).toBe(true);
+    await act(async()=>filter.click());
+    expect(host.textContent).toContain('显示 2 / 2 个账本');
+  } finally {mocks.state=undefined;}
 });
 it('shows months while results are pending, then labels current profit and deduction completeness without claiming a saved report', async () => {
   let finish;

@@ -1,4 +1,6 @@
 import { withWorkspaceReset } from './workspaceBackgroundTasks';
+import { withBackupTransfer } from './workspaceBackupStream';
+import { getDesktopRuntime } from './desktopRuntime';
 
 export function serializeWorkspaceBackup(payload) {
   let json;
@@ -13,8 +15,24 @@ export function serializeWorkspaceBackup(payload) {
   };
 }
 
-export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-backup", onCaptured } = {}) {
-  const { json, sizeBytes } = serializeWorkspaceBackup(payload);
+export async function withBackupRequest(source, run, onProgress) {
+  const runtime = getDesktopRuntime();
+  if (runtime?.desktop && runtime.backupChunk && (typeof source === 'function'
+    || (source?.format === 'shopeers-local-backup' && source.formatVersion === 2 && source.manifest))) {
+    return withBackupTransfer(runtime, source, run, onProgress);
+  }
+  const payload = typeof source === 'function' ? await source() : source;
+  return run(payload, serializeWorkspaceBackup(payload));
+}
+
+export async function downloadWorkspaceBackup(source, { prefix = "shopeers-backup", onCaptured, onProgress, onPayload } = {}) {
+  return withBackupRequest(source, (payload, request) => {
+    onPayload?.(payload);
+    return saveBackup(payload, request, prefix, onCaptured);
+  }, onProgress);
+}
+
+async function saveBackup(payload, request, prefix, onCaptured) {
   const generatedAt = new Date(payload.generatedAt ?? Date.now());
   const date = [
     generatedAt.getFullYear(),
@@ -22,15 +40,16 @@ export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-back
     String(generatedAt.getDate()).padStart(2, "0"),
   ].join("-");
   const fileName = `${prefix}-${date}.json`;
-  const runtime = typeof window !== 'undefined' ? window.shopeersDesktopRuntime : null;
+  const runtime = getDesktopRuntime();
   if (runtime?.desktop) {
     if (!runtime.saveBackup) return { status: 'failed', error: '当前桌面尚不支持保存确认，请更新并重启后重试。' };
     try {
-      const receipt = await runtime.saveBackup({ fileName, json }, onCaptured);
+      const receipt = await runtime.saveBackup({ fileName, ...request }, onCaptured);
       if (!['saved', 'canceled', 'failed'].includes(receipt?.status)) return { status: 'failed', error: '未取得有效的文件保存结果。' };
       return receipt;
     } catch (error) { return { status: 'failed', error: error.message || '备份保存失败。' }; }
   }
+  const {json, sizeBytes} = request;
   const blob = new Blob([json], { type: "application/json;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -46,10 +65,10 @@ export async function downloadWorkspaceBackup(payload, { prefix = "shopeers-back
 export async function createAndDownloadWorkspaceBackup(createPayload, options) {
   let download;
   const payload = await withWorkspaceReset(async () => {
-    const workspace = await createPayload();
+    let workspace;
     let onCaptured;
     const captured = new Promise(resolve => { onCaptured = resolve; });
-    download = downloadWorkspaceBackup(workspace, { ...options, onCaptured });
+    download = downloadWorkspaceBackup(createPayload, { ...options, onCaptured, onPayload:value=>{workspace=value;} });
     // Desktop releases both snapshots before opening the save dialog. An
     // early failure, browser download or older bridge settles via the receipt.
     await Promise.race([captured, download]);

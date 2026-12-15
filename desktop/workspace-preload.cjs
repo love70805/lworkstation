@@ -5,14 +5,15 @@ const version = versionArgument?.slice("--shopeers-version=".length) || "浏览�
 const savedAppearance = process.argv.find(argument => argument.startsWith('--shopeers-appearance='))?.split('=')[1] === 'dark' ? 'dark' : 'light';
 let backupSequence = 0;
 
-async function saveBackup({ fileName, json } = {}, onCaptured) {
-  if (typeof onCaptured !== 'function') return ipcRenderer.invoke('workspace:save-backup', { fileName, json });
+async function saveBackup({ fileName, json, transferId, header, sequence } = {}, onCaptured) {
+  const input = transferId ? { fileName, transferId, header, sequence } : { fileName, json };
+  if (typeof onCaptured !== 'function') return ipcRenderer.invoke('workspace:save-backup', input);
   const captureId = ++backupSequence;
   const listener = (_event, completedId) => {
     if (completedId === captureId) onCaptured();
   };
   ipcRenderer.on('workspace:backup-captured', listener);
-  try { return await ipcRenderer.invoke('workspace:save-backup', { fileName, json }, captureId); }
+  try { return await ipcRenderer.invoke('workspace:save-backup', input, captureId); }
   finally { ipcRenderer.removeListener('workspace:backup-captured', listener); }
 }
 
@@ -66,6 +67,7 @@ contextBridge.exposeInMainWorld("shopeersDesktopRuntime", Object.freeze({
   getErpCollection: () => ipcRenderer.invoke('workspace:get-erp-collection'),
   openErpLogin: () => ipcRenderer.invoke('workspace:open-erp-login'),
   saveBackup,
+  backupChunk: input => ipcRenderer.invoke('workspace:backup-chunk', input),
   clearInboxData: ({confirmation}={}) => ipcRenderer.invoke('workspace:clear-inbox-data',{confirmation}),
   prepareInboxRestore: ({snapshot,currentWorkspace,targetWorkspace}={}) => ipcRenderer.invoke('workspace:prepare-inbox-restore',{snapshot,currentWorkspace,targetWorkspace}),
   recoverInboxRestore: ({committedId}={}) => ipcRenderer.invoke('workspace:recover-inbox-restore',{committedId}),

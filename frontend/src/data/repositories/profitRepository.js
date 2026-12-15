@@ -2694,13 +2694,14 @@ export async function listLedgerSummaries() {
   return (await db.ledgers.where("workspaceId").equals(member.workspaceId).reverse().sortBy("period")).map(operatingLedger);
 }
 
-export async function withVerifiedLedgerCostSummaries(ledgers) {
+export async function withVerifiedLedgerCostSummaries(ledgers, { storesByLedger } = {}) {
   return retrySourceRead(async () => {
     await observeSourceRevision();
     const revision = selectionFactsRevision();
     const member = await getActiveMemberContext();
     if (ledgers.some(ledger => ledger.workspaceId !== member.workspaceId)) throw new Error('账本成本摘要不属于当前工作区。');
     const mode = await readAccountingMode(member.workspaceId);
+    storesByLedger?.clear();
     const project = async original => {
       const ledger = operatingLedger(original);
       if (mode === LOWEST_ACCOUNTING) return (await getLedgerSnapshot(ledger.id, { summaryOnly:true, profitPage:true, overviewOnly:true }))?.ledger ?? ledger;
@@ -2713,11 +2714,12 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
         priorCoverageApplies = !legacy;
       }
       if (priorCoverageApplies && ledger.costSummary.missingCount === 0) return ledger;
-      const coverage = await cachedDerived({ scope: [ledger.workspaceId, ledger.id, priorCoverageApplies], formula: 'ledger-cost-summary@3-confirmed-zero',
+      const checked = await cachedDerived({ scope: [ledger.workspaceId, ledger.id, priorCoverageApplies], formula: 'ledger-cost-summary@4-stores',
         revision, revisionReader: selectionFactsRevision, persist: false, compute: async () => {
-          const saleIdentities = new Map(), latest = new Map(), batchStates = new Map();
+          const saleIdentities = new Map(), latest = new Map(), batchStates = new Map(), stores = new Set();
           let needsOwnershipProof = false, invalidSales = false, foreignSales = false, foreignBatch = false, foreignCost = false;
           const addIdentity = row => {
+            stores.add(row.store);
             if (!row.workspaceId) needsOwnershipProof = true;
             // Historical sales rows may carry only ledgerId. The owned ledger
             // proves their scope; this read projection never rewrites the row.
@@ -2742,7 +2744,7 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
           const salesRows = [...saleIdentities.values()];
           // Summary-only legacy fixtures/records have no identity evidence to
           // reassess. Preserve them rather than inventing an empty-ledger state.
-          if (!salesRows.length) return null;
+          if (!salesRows.length) return {stores:[]};
           if (needsOwnershipProof && (await db.ledgers.get(ledger.id))?.workspaceId !== ledger.workspaceId) throw new Error('缺少销售行所属工作区的账本依据，请恢复完整备份后再核算。');
           await db.erpCostBatches.where('ledgerId').equals(ledger.id).each(batch => {
             if (batch.workspaceId && batch.workspaceId !== ledger.workspaceId) { foreignBatch = true; return; }
@@ -2762,7 +2764,7 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
           const identities = buildLedgerSkuIdentityIndex(salesRows);
           const currentCosts = [...latest.values()].filter(row => batchStates.get(row.batchId) === 'published');
           const erpCosts = currentCosts.filter(row => row.withinPeriod);
-          if (priorCoverageApplies && !erpCosts.some(row => row.unitCost === 0)) return null;
+          if (priorCoverageApplies && !erpCosts.some(row => row.unitCost === 0)) return {stores:[...stores]};
           const approvals = [];
           const projectApproval = row => {
             if (row.workspaceId && row.workspaceId !== ledger.workspaceId) return;
@@ -2781,8 +2783,10 @@ export async function withVerifiedLedgerCostSummaries(ledgers) {
           const result = calculateLedgerCostCoverage({ salesRows, erpCosts, approvals, workspaceId: ledger.workspaceId, ledgerId: ledger.id });
           const currentBySku = new Map(currentCosts.map(row => [canonicalPlatformSku(row.platformSku), row]));
           result.identityIssues = result.unresolvedSkus.map(sku => ledgerCostIdentityIssue(identities.get(sku), currentBySku.get(sku))).filter(Boolean);
-          return result;
+          return { coverage:result, stores:[...stores] };
         } });
+      storesByLedger?.set(ledger.id, checked.stores);
+      const { coverage } = checked;
       return coverage ? { ...ledger, ...buildLedgerCoveragePatch(ledger, coverage, ledger.updatedAt) } : ledger;
     };
     // Read in the same order as the overview so both paths can share a

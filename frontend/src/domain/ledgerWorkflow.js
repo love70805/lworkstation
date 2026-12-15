@@ -35,10 +35,19 @@ export function ledgerNextStep(ledger, { missingCount = ledger?.costSummary?.mis
   return { key: 'report', text: '整月成本已齐，可查看本月利润和明细。', action: '查看本月利润' };
 }
 
+// Only stores in the sales ledger (including procurement) owe deductions.
+// A confirmed zero covers its store. A dispatch-only store is never added here.
+export function deductionCoverage(stores = [], deduction) {
+  const covered = new Set(deduction?.coveredStores ?? []);
+  const missingStores = [...new Set(stores)].filter(store => !covered.has(store));
+  const status = !deduction ? 'missing' : missingStores.length ? 'partial' : 'complete';
+  return { missingStores, status };
+}
+
 export function reportReadiness({ stores = [], deduction, missingCount }) {
-  const missingStores = stores.filter(store => !deduction?.coveredStores?.includes(store));
+  const { missingStores, status } = deductionCoverage(stores, deduction);
   // Readiness is based on current sources. A saved historical report does not
   // close the ledger, and an old status cannot make missing current costs ready.
   return { baseSaved: false, missingStores, deductionSaved: false, baseReady: missingCount === 0,
-    financialReady: missingCount === 0 && Boolean(deduction) && missingStores.length === 0 };
+    financialReady: missingCount === 0 && status === 'complete' };
 }

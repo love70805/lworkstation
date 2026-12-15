@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.6.9",
+  "version": "2.7.0",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/month-store-pin-2-6-9",
+  "integrationBranch": "codex/ledger-readiness-2-7-0",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.6.8",
-      "commit": "a395fbb6d7feddbff3bc55d0bb47f02b89ca4a9b"
+      "module": "main-after-release-2.6.9",
+      "commit": "48104e30cbfa91b7f1c0ce8904e7d56c99d9e9a4"
     }
   ]
 }

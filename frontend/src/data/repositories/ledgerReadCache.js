@@ -61,11 +61,16 @@ export async function readLedgerScopeRows(workspaceId, ledgerId, {strict=false}=
   if (!ledger || ledger.workspaceId !== workspaceId) throw new Error('账本不属于当前工作区。');
   const compute=async()=>{
     const scope=collectScope(workspaceId);
-    const chunks = await readPageSaleChunks(workspaceId, ledgerId);
-    for (const { stores } of chunks) for (const [store, suppliers] of stores) {
-      for (const supplierNumber of suppliers) scope.add({store, supplierNumber});
-    }
-    return { ...scope.value(), foreign: chunks.some(chunk => chunk.foreign) };
+    let foreign = false;
+    await readPageSaleChunks(workspaceId, ledgerId, { parent:ledger, visitShard(chunks) {
+      for (const chunk of chunks) {
+        foreign ||= chunk.foreign;
+        for (const [store, suppliers] of chunk.stores) {
+          for (const supplierNumber of suppliers) scope.add({store, supplierNumber});
+        }
+      }
+    }});
+    return { ...scope.value(), foreign };
   };
   await Promise.all([db.salesRows.count(),observeTableRevision('salesRows')]);
   const reader=salesRevision() ? salesRevision : sourceRevision;

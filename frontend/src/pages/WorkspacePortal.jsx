@@ -14,6 +14,7 @@ import {
   Hourglass,
   Inbox,
   PackageCheck,
+  ReceiptText,
   RefreshCw,
   ShoppingCart,
   TriangleAlert,
@@ -25,6 +26,7 @@ import { Button, Panel, PageHeader } from "../components/UI";
 import { db, getActiveMemberContext, getWorkspaceOperationalSummary } from "../data/database";
 import { describeAuditEvent } from "../domain/auditEvents";
 import { buildWorkspaceTaskItems } from "../lib/workspaceTasks";
+import { readDeductionTasks } from "../data/repositories/ledgerTasks";
 import MonthlyCostDetails from '../components/MonthlyCostDetails';
 import WorkspaceCostObservation from '../components/WorkspaceCostObservation';
 import { useWorkspaceLedgerScope } from '../lib/useWorkspaceLedgerScope';
@@ -51,7 +53,7 @@ const activityToneLabels = {
   info: "信息",
 };
 
-const taskIcons = { "blocked-capture": TriangleAlert, capture: Hourglass, cost: Warehouse, profit: CircleDollarSign, ledger: CalendarDays };
+const taskIcons = { "blocked-capture": TriangleAlert, capture: Hourglass, cost: Warehouse, profit: CircleDollarSign, ledger: CalendarDays, deduction: ReceiptText };
 
 function WorkspaceTask({ item, navigate }) {
   const TaskIcon = taskIcons[item.kind];
@@ -131,7 +133,23 @@ export default function WorkspacePortal({ onInitialTrend }) {
     if (refresh && portalData?.refresh === refresh) setHealthChecked(!portalData.error);
   }, [portalData, refresh]);
 
-  const summary = portalData?.summary;
+  const summary = portalData?.refresh === refresh && (!ledgerScope.context?.workspaceId ||
+    ledgerScope.context.workspaceId === portalData?.workspaceId) ? portalData?.summary : null;
+  const deductions = useLiveQuery(async () => {
+    if (deferSecondary || !summary?.readyMonths?.length) return null;
+    try {
+      const tasks = await readDeductionTasks(portalData.workspaceId, summary.readyMonths);
+      return { summary, tasks };
+    } catch (error) { return { summary, error: error.message }; }
+  }, [summary, deferSecondary, refresh], null);
+  const checkingTasks = Boolean(summary?.readyMonths?.length && deductions?.summary !== summary);
+  const taskError = !checkingTasks && deductions?.summary === summary && deductions?.error;
+  const ledgerTasks = useMemo(() => {
+    const initial = summary?.pendingLedgerTasks ?? [];
+    if (!summary || deductions?.summary !== summary || !deductions.tasks?.length) return initial;
+    return [...initial, ...deductions.tasks].sort((a,b) => a.period.localeCompare(b.period));
+  }, [summary, deductions]);
+  const pendingDeductions = ledgerTasks.filter(item => item.kind === 'deduction').length;
   // A live query can still hold the previous result during a month switch.
   const currentMonth = workflowLedger && monthData?.source === workflowLedger && monthData.refresh === refresh ? monthData : null;
   const sales = currentMonth?.ledger?.summary ?? workflowLedger?.summary;
@@ -166,7 +184,7 @@ export default function WorkspacePortal({ onInitialTrend }) {
     { title: "核对成本", detail: "ERP 默认，人工更正优先", path: workflowLedger ? profitWorkspaceHref(workflowQuery, 'cost') : "/import-preview" },
     { title: "查看本月利润", detail: "核对明细，按需导出", path: workflowLedger ? profitWorkspaceHref(workflowQuery, 'detail') : "/import-preview" },
   ];
-  const taskItems = useMemo(() => buildWorkspaceTaskItems(summary), [summary]);
+  const taskItems = useMemo(() => buildWorkspaceTaskItems({ ...summary, pendingLedgerTasks: ledgerTasks }), [summary, ledgerTasks]);
   const workflowAction = workflowSteps[Math.min(workflowStep, workflowSteps.length - 1)];
   const workflowDisabled = !ledgerScope.ready || Boolean(ledgerScope.context?.error);
   const openStep = path => navigate(path, { state: { importReturnTo: '/workspace?' + homeQuery } });
@@ -214,9 +232,11 @@ export default function WorkspacePortal({ onInitialTrend }) {
         <SummaryMetric className="dashboard-metric-card" icon={PackageCheck} tone="primary" label="已登记商品" value={summary.productCount ?? 0}
           actionLabel="打开商品资料" onOpen={() => navigate('/products')}
           detail={`${summary.platformSkuCount ?? 0} 个平台 SKU（含草稿）`} />
-        <SummaryMetric className="dashboard-metric-card" icon={Hourglass} label="待核算账本" value={summary.pendingLedgerTasks?.length ?? 0}
-          actionLabel="查看月度账本" onOpen={() => navigate(workflowLedger ? '/ledger?' + workflowQuery : '/ledger')}
-          tone="warning" detail={summary.pendingLedgerTasks?.length ? '查看各月成本进度' : '暂无待核算账本'} />
+        <SummaryMetric className="dashboard-metric-card" icon={Hourglass} label="待处理账本" value={checkingTasks || taskError ? '—' : ledgerTasks.length}
+          actionLabel={ledgerTasks.length ? '查看待处理账本' : '查看月度账本'}
+          onOpen={() => navigate(workflowLedger ? '/ledger?' + workflowQuery : '/ledger', {state:{onlyPending:ledgerTasks.length>0}})}
+          tone="warning" detail={checkingTasks ? '正在核对各月扣款…' : taskError ? '扣款待办读取失败' : pendingDeductions
+            ? '其中 ' + pendingDeductions + ' 个月待补扣款' : ledgerTasks.length ? '查看各月台账与成本' : '暂无待处理账本'} />
         <SummaryMetric className="dashboard-metric-card" icon={ShoppingCart} tone="info" label={monthLabel + ' 销售额'}
           actionLabel="查看该月账本" onOpen={workflowLedger ? () => navigate('/ledger?' + workflowQuery) : undefined}
           value={sales?.revenue != null ? money(sales.revenueExact ?? sales.revenue) : '--'}
@@ -278,12 +298,14 @@ export default function WorkspacePortal({ onInitialTrend }) {
         </div>
 
         <aside className="workspace-secondary">
-          {summary && !taskItems.length ? <Panel className="dashboard-widget tasks-panel tasks-clear">
+          {summary && !checkingTasks && !taskError && !taskItems.length ? <Panel className="dashboard-widget tasks-panel tasks-clear">
             <div className="panel-title"><Inbox size={19} /><h2>当前待办</h2></div>
             <span><Check size={15} />暂无待办</span>
           </Panel> : <Panel className="dashboard-widget tasks-panel">
-            <div className="panel-header"><div className="panel-title"><Inbox size={19} /><h2>当前待办</h2></div><span className="widget-count">{taskItems.length} 项</span></div>
+            <div className="panel-header"><div className="panel-title"><Inbox size={19} /><h2>当前待办</h2></div><span className="widget-count">{checkingTasks || taskError || !summary ? '—' : taskItems.length + ' 项'}</span></div>
             {!summary ? <div className="task-empty" role="status">{portalData?.error ? '待办读取失败，请重试总览。' : '正在读取工作区待办…'}</div> : <>
+              {checkingTasks && <div className="task-empty" role="status">正在核对各月扣款…</div>}
+              {taskError && <div className="task-empty" role="alert">扣款待办读取失败。<Button onClick={runHealthCheck}>重试</Button></div>}
               <div className="task-list">{taskItems.slice(0, 3).map(item => <WorkspaceTask key={item.path} item={item} navigate={navigate} />)}</div>
               {taskItems.length > 3 ? <details className="task-more"><summary>查看其余 {taskItems.length - 3} 项待办</summary><div className="task-list">{taskItems.slice(3).map(item => <WorkspaceTask key={item.path} item={item} navigate={navigate} />)}</div></details> : null}
             </>}

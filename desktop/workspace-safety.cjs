@@ -2,6 +2,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {createBackupSaver,validateBackupRequest}=require('./workspace-backup.cjs');
+const {isStream,makeStream,bodyOf,fileDigest:scan}=require('./workspace-backup-stream.cjs');
 const digest=text=>crypto.createHash('sha256').update(text).digest('hex');
 
 function createWorkspaceSafety({directory,getInboxService,operations=fs,isTrusted=()=>true,saveBackup:saveManualBackup}) {
@@ -10,24 +11,19 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
   const service=()=>{const value=getInboxService();if(!value)throw new Error('本机收件服务尚未就绪。');return value;};
   const maintain=body=>service().maintenanceRequest(body);
   const saver=createBackupSaver({operations,isTrusted,showSaveDialog:async options=>({canceled:false,filePath:path.join(directory,options.defaultPath)})});
-  async function fileDigest(file) {
-    const handle=await operations.open(file,'r'),hash=crypto.createHash('sha256'),buffer=Buffer.alloc(64*1024);
-    try {for(;;){const {bytesRead}=await handle.read(buffer,0,buffer.length,null);if(!bytesRead)break;hash.update(buffer.subarray(0,bytesRead));}}finally{await handle.close();}
-    return hash.digest('hex');
-  }
+  const fileDigest=file=>scan(file,operations);
   function combinedBackup(input,snapshot,workspace=validateBackupRequest(input).payload) {
-    workspace.formatVersion=2;
-    workspace.desktopInbox=snapshot;
-    workspace.manifest={...workspace.manifest,desktopInboxIncluded:true,desktopRecordCount:snapshot.recordCount,desktopLeaseCount:snapshot.leaseCount};
-    return {fileName:input.fileName,json:JSON.stringify(workspace)};
+    const manifest={...workspace.manifest,desktopInboxIncluded:true,desktopRecordCount:snapshot.recordCount,desktopLeaseCount:snapshot.leaseCount};
+    const combined={...workspace,formatVersion:2,desktopInbox:snapshot,manifest};
+    return isStream(input)?makeStream(input.fileName,combined,bodyOf(input)):{fileName:input.fileName,json:JSON.stringify(combined)};
   }
   async function saveCombined(input,snapshot,prefix) {
-    const {json}=combinedBackup(input,snapshot),fileName=`${prefix}-${new Date().toISOString().replace(/[:.]/g,'-')}-${crypto.randomUUID()}.json`;
+    const combined=combinedBackup(input,snapshot),fileName=`${prefix}-${new Date().toISOString().replace(/[:.]/g,'-')}-${crypto.randomUUID()}.json`;
     await operations.mkdir(directory,{recursive:true});
-    const receipt=await saver({fileName,json});
+    const receipt=await saver({...combined,fileName});
     if(receipt.status!=='saved')throw new Error(receipt.error||'恢复前备份未保存，未执行恢复。');
     const filePath=path.join(directory,fileName),sha256=await fileDigest(filePath);
-    if(sha256!==digest(json))throw new Error('备份回读校验失败，未执行恢复。');
+    if(sha256!==(receipt.sha256??digest(combined.json)))throw new Error('备份回读校验失败，未执行恢复。');
     return {...receipt,filePath,sha256};
   }
   async function writeJournal(value) {
@@ -46,11 +42,15 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
     if(!reference||!/^restore-data-[a-f0-9-]+\.json$/.test(reference.name)||!/^[a-f0-9]{64}$/.test(reference.sha256))throw Error('恢复载荷索引无效，请保留备份。');
     return path.join(directory,reference.name);
   }
-  async function writePayload(json) {
-    const reference={name:`restore-data-${crypto.randomUUID()}.json`,sha256:digest(json)};
+  async function writePayload(json,body) {
+    const reference={name:`restore-data-${crypto.randomUUID()}.json`,sha256:body?.sha256??digest(json)};
     const file=payloadPath(reference),handle=await operations.open(file,'wx',0o600);
     try {
-      try {await handle.writeFile(json,'utf8');await handle.sync();}finally{await handle.close();}
+      try {
+        if(body)await scan(body.file,operations,chunk=>handle.writeFile(chunk));
+        else await handle.writeFile(json,'utf8');
+        await handle.sync();
+      }finally{await handle.close();}
       if(await fileDigest(file)!==reference.sha256)throw Error('恢复载荷回读校验失败。');
       return reference;
     }catch(error){await operations.unlink(file).catch(()=>{});throw error;}
@@ -69,9 +69,11 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
     const references=[];
     try {
       const targetFile=await writePayload(JSON.stringify(snapshot));references.push(targetFile);
-      const targetWorkspaceFile=workspace?{...await writePayload(workspace.json),fileName:workspace.fileName}:null;
+      const workspaceHeaderFile=isStream(workspace)?await writePayload(JSON.stringify(workspace.payload)):null;
+      if(workspaceHeaderFile)references.push(workspaceHeaderFile);
+      const targetWorkspaceFile=workspace?{...await writePayload(workspace.json,bodyOf(workspace)),fileName:workspace.fileName}:null;
       if(targetWorkspaceFile)references.push(targetWorkspaceFile);
-      const next={...metadata,version:2,targetFile,targetWorkspaceFile};
+      const next={...metadata,version:2,targetFile,targetWorkspaceFile,workspaceHeaderFile};
       await writeJournal(next);return next;
     }catch(error){for(const reference of references)await operations.unlink(payloadPath(reference)).catch(()=>{});throw error;}
   }
@@ -146,7 +148,10 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
           const current=await maintain({action:'snapshot',maintenanceId:journal.maintenanceId});
           const reference=journal.targetWorkspaceFile;
           if(!reference)throw Error('缺少当前工作区保全载荷，请保留备份。');
-          journal.recoveryBackup=await saveCombined({fileName:reference.fileName,json:await readPayload(reference)},current.snapshot,'Lworkstation-recovery-current');
+          const target=journal.workspaceHeaderFile
+            ?makeStream(reference.fileName,JSON.parse(await readPayload(journal.workspaceHeaderFile)),{file:payloadPath(reference),sha256:reference.sha256})
+            :{fileName:reference.fileName,json:await readPayload(reference)};
+          journal.recoveryBackup=await saveCombined(target,current.snapshot,'Lworkstation-recovery-current');
           journal.backupRequired=false;await writeJournal(journal);
         }
         await maintain({action:'restore',maintenanceId:journal.maintenanceId,snapshot:JSON.parse(await readPayload(journal.targetFile))});
@@ -162,7 +167,7 @@ function createWorkspaceSafety({directory,getInboxService,operations=fs,isTruste
       if(journal&&journal.id!==id)throw new Error('桌面恢复记录不一致。');
       if(journal) {
         await operations.unlink(journalPath);
-        if(journal.version===2)for(const reference of [journal.targetFile,journal.targetWorkspaceFile].filter(Boolean)) {
+        if(journal.version===2)for(const reference of [journal.targetFile,journal.targetWorkspaceFile,journal.workspaceHeaderFile].filter(Boolean)) {
           await operations.unlink(payloadPath(reference)).catch(()=>{});
         }
       }

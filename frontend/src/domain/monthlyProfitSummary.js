@@ -1,6 +1,6 @@
 import { CostFraction } from './profitAmounts';
 import { Exact } from './profitReports';
-import { currentLedgerResult, hasSavedFinancialReport } from './ledgerWorkflow';
+import { currentLedgerResult, deductionCoverage, hasSavedFinancialReport } from './ledgerWorkflow';
 import { accountingMode } from './inventoryAccounting';
 
 // A read-only, whole-ledger projection. Filtered product subtotals never enter it.
@@ -23,13 +23,34 @@ export function monthlyProfitSummary({ ledger, reportState, productProfitExact, 
   const rateExact = frozen ? base.warehouseRateExact : String(ledger.warehouseRate ?? '0.7');
   const dispatchAmountExact = !dispatchRecorded ? null : frozen ? base.totalsExact.dispatchAmountExact : new Exact(dispatchQuantityExact).times(rateExact).toFixed();
   const deductionExact = deduction?.signedAmountExact ?? null;
-  const missingStores = deduction ? data.stores.filter(store => !deduction.coveredStores.includes(store)) : data.stores;
+  const { missingStores } = deductionCoverage(data.stores, deduction);
   const products = frozen ? base.totalsExact.productProfitExact : productProfitExact;
   const costsPending = !frozen && (missingCostCount !== 0 || products == null);
-  const profitExact = costsPending ? null : CostFraction.from((!frozen && productProfitFraction) || products).plus(dispatchAmountExact ?? '0').minus(deductionExact ?? '0').decimal();
+  const beforeDeductions = costsPending ? null : CostFraction.from((!frozen && productProfitFraction) || products).plus(dispatchAmountExact ?? '0');
+  const profitExact = beforeDeductions?.minus(deductionExact ?? '0').decimal() ?? null;
   return {
     status: 'ready', dispatchRecorded, dispatchQuantityExact, dispatchAmountExact, rateExact, deductionExact, missingStores, costsPending, profitExact,
+    preDeductionExact: beforeDeductions?.decimal() ?? null,
     label: deductionExact === null ? '未扣款利润' : missingStores.length ? '暂计利润' : '本月利润',
     frozen, formalSaved: currentLedgerResult(ledger, data.reports, deduction).state === 'financial', deductionSaved: hasSavedFinancialReport(ledger, data.reports),
   };
+}
+
+// The report covers the whole month even when a single shop is visible.
+// Bind its amount to the live, unfiltered calculation and the adopted batches.
+export function monthlyExportPreview(data, calculation, kind) {
+  if (!calculation || calculation.missingCount !== 0 || !calculation.profitFraction) return null;
+  const { ledger, stores, dispatch, deduction } = data;
+  if (!stores?.length || ledger.id !== calculation.ledgerId || ledger.workspaceId !== calculation.workspaceId ||
+    ledger.period !== calculation.period || accountingMode(ledger.accountingMode) !== accountingMode(calculation.mode) ||
+    !new Exact(ledger.warehouseRate ?? '0.7').eq(calculation.warehouseRate ?? '0.7')) return null;
+  const summary = monthlyProfitSummary({
+    ledger, reportState: { workspaceId: ledger.workspaceId, ledgerId: ledger.id, data },
+    productProfitExact: calculation.productProfitExact, productProfitFraction: calculation.profitFraction, missingCostCount: 0,
+  });
+  const amount = kind === 'financial' ? summary.profitExact : summary.preDeductionExact;
+  if (amount == null || (kind === 'financial' && (summary.deductionExact == null || summary.missingStores.length))) return null;
+  return { amount, kind, workspaceId: ledger.workspaceId, period: ledger.period, mode: accountingMode(ledger.accountingMode),
+    stores: [...stores].sort(), dispatchId: dispatch?.id ?? null, deductionId: deduction?.id ?? null,
+    excludedDeduction: kind === 'pre_deduction' ? summary.deductionExact : null };
 }

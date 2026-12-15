@@ -1,6 +1,6 @@
 {
   "name": "shopeers-desktop",
-  "version": "2.6.9",
+  "version": "2.7.0",
   "private": true,
   "description": "Lworkstation Windows desktop shell",
   "author": "Lworkstation Team",
@@ -60,6 +60,7 @@
       "preload.cjs",
       "workspace-preload.cjs",
       "workspace-backup.cjs",
+      "workspace-backup-stream.cjs",
       "workspace-safety.cjs",
       "workspace-system-ipc.cjs",
       "shell.html",

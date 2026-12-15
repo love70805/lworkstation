@@ -14,6 +14,8 @@ import { isProcurement } from '../../domain/procurementIdentity';
 import { getActiveMemberContext } from "./selectionRepository";
 import { getLatestLedgerCosts } from "./profitRepository";
 import { normalizeSupplementCandidate } from "../../domain/monthlySupplements";
+import { deductionCoverage } from '../../domain/ledgerWorkflow';
+import { Exact, exactSum } from '../../domain/profitReports';
 import { orderSupplementPresentation } from '../../domain/supplementPresentation';
 import { calculateFormalLedgerRows, comparableProfitLines } from "../../domain/ledgerProfit";
 import { PROFIT_FORMULA_VERSION } from "../../domain/profitCalculations";
@@ -184,8 +186,32 @@ async function supplementContext(input) {
   const { ledger, member } = await scope(input.ledgerId, true);
   const [mode, stores] = await Promise.all([readAccountingMode(ledger.workspaceId), supplementStores(ledger)]);
   ledger.accountingMode = mode;
-  const candidate = normalizeSupplementCandidate(input, { ledger, stores });
-  return { ledger, member, candidate, previous: await adopted(ledger, input.kind) };
+  const previous = await adopted(ledger, input.kind);
+  let source = input;
+  if (input.appendMissingToId != null) {
+    if (input.kind !== 'deduction' || !previous || previous.id !== input.appendMissingToId)
+      throw new Error('已有扣款已变化，请重新打开扣款来源。');
+    const missing = new Set(deductionCoverage(stores, previous).missingStores);
+    if (!input.rows?.length || input.rows.some(row => !row.manual || !missing.delete(row.store)))
+      throw new Error('只能补录尚未登记扣款的店铺，每家店仅填一次。');
+    // Never depend on a subset of the UI rows to rebuild existing sources.
+    // Re-read and revalidate the adopted batch in both preview and commit.
+    const rows = orderSupplementPresentation(await readSupplementRows(ledger, previous, true));
+    const covered = new Set(rows.map(row => row.store));
+    if (rows.length !== previous.rowCount || !new Exact(exactSum(rows, 'signedAmountExact')).eq(previous.signedAmountExact)
+      || covered.size !== previous.coveredStores?.length || previous.coveredStores.some(store => !covered.has(store))) {
+      throw new Error('已有扣款与来源明细不符，请核对原始来源后重试。');
+    }
+    // Older manual batches can identify the entry method only on the batch.
+    // Never infer manual entry for a file-backed row or alter the prior batch.
+    const retained = previous.mode === 'manual' && !previous.sources?.length
+      ? rows.map(row => row.manual == null && !row.fileHash && !row.sourceSheet && !row.sourceFormat
+        ? { ...row, manual:true } : row) : rows;
+    source = { ...input, mode: previous.mode, sources: previous.sources ?? [], rows: [...retained, ...input.rows],
+      reviewedCrossFileConflicts: previous.reviewedCrossFileConflicts };
+  }
+  const candidate = normalizeSupplementCandidate(source, { ledger, stores });
+  return { ledger, member, candidate, previous };
 }
 export async function previewMonthlySupplement(input){
   return db.transaction('r',supplementTables(),async()=>{
@@ -255,6 +281,12 @@ export async function readProfitReportFreshness(reportId) {
 async function reportSources(input,write,{includeFreshness=false}={}){
   const context=await sourceContext(input.ledgerId,write,true);
   const {ledger,dispatch,deduction}=context;
+  const expected = input.expectedSummary;
+  if (expected && (expected.workspaceId !== ledger.workspaceId || expected.period !== ledger.period ||
+      expected.mode !== ledger.accountingMode || expected.kind !== input.kind ||
+      expected.dispatchId !== (dispatch?.id ?? null) || expected.deductionId !== (deduction?.id ?? null))) {
+    throw new Error('本月导出范围或来源已变化，请核对最新金额后重新导出。');
+  }
   if(!['pre_deduction','financial'].includes(input.kind))throw new Error('报告类型无效。');
   if(input.expectedLegacyLines?.some(line=>!line.finalizable))throw new Error('仍有平台 SKU 缺少正式成本。');
   if(input.expectedLegacyLines&&input.legacyFormulaVersion===PROFIT_FORMULA_VERSION&&canonicalJson(comparableProfitLines(input.expectedLegacyLines))!==canonicalJson(comparableProfitLines(calculateFormalLedgerRows(context))))throw new Error('成本或台账已变化，请刷新后重新导出。');
@@ -287,6 +319,10 @@ async function reportDraft(input,write=false){
   }
   const rate=exact(ledger.warehouseRate??'0.7',{nonnegative:true});
   const totalsExact=reportTotals(products,dispatch ? dispatch.adoptedQuantityExact : null,rate,deductionRows);
+  if (input.expectedSummary && (input.expectedSummary.amount !== totalsExact.profitExact ||
+    canonicalJson(input.expectedSummary.stores) !== canonicalJson(totalsExact.stores.map(row => row.store).sort()))) {
+    throw new Error('本月导出店铺或利润已变化，请刷新后核对整月金额。');
+  }
   const report={workspaceId:ledger.workspaceId,ledgerId:ledger.id,period:ledger.period,kind:input.kind,revision,operationWorkflow:2,accountingMode:ledger.accountingMode,baseReportId:null,supersedesReportId:previous?.id??null,formulaVersion:REPORT_FORMULA_VERSION,templateVersion:REPORT_TEMPLATE_VERSION,warehouseRateExact:rate,adoptedBatchIds:[...(dispatch?[dispatch.id]:[]),...(input.kind==='financial'?[deduction.id]:[])],dispatchState:dispatch?'recorded':'not_recorded',registrantNames:dispatchRegistrantNames(dispatchRows),totalsExact,displayTotals:{profit:displayMoney(totalsExact.profitExact),preDeduction:displayMoney(totalsExact.preDeductionExact)},createdBy:context.member.memberId};
   report.sourceFingerprintVersion = REPORT_SOURCE_DIGEST_VERSION;
   const sourceState = await reportSourceInput(context);

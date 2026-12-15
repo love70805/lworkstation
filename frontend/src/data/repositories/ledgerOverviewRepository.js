@@ -8,6 +8,7 @@ import { sumCostAmounts } from '../../domain/profitAmounts';
 import { Exact, exactSum, REPORT_FORMULA_VERSION } from '../../domain/profitReports';
 import { LOWEST_ACCOUNTING } from '../../domain/inventoryAccounting';
 import { LEDGER_COST_IDENTITY_VERSION } from '../../domain/ledgerCostIdentity';
+import { deductionCoverage } from '../../domain/ledgerWorkflow';
 import { db } from '../db/clientDatabase';
 import { inventoryEvidenceRevision } from '../db/inventoryRevisions';
 import { cachedDerived, sourceRevision, ledgerTableRevision, assertSourceRevision, retrySourceRead, observeSourceRevision } from '../db/derivedCache';
@@ -61,7 +62,8 @@ async function calculateOverview(id, ranking) {
     readAccountingSupplement(ledger, 'dispatch'), readAccountingSupplement(ledger, 'deduction'),
   ]);
   const stores = [...new Set(lines.map(line => line.store))];
-  const complete = deduction && stores.every(store => deduction.coveredStores.includes(store));
+  const coverage = deductionCoverage(stores, deduction);
+  const complete = coverage.status === 'complete';
   const net = missing ? null : sumCostAmounts(lines, 'profitExact')
     .plus(new Exact(dispatch?.adoptedQuantityExact ?? 0).times(ledger.warehouseRate ?? '0.7'))
     .minus(deduction?.signedAmountExact ?? 0);
@@ -73,7 +75,7 @@ async function calculateOverview(id, ranking) {
     state: missing ? 'pending' : 'current',
     label: missing ? '待补成本' : complete ? '本月利润' : deduction ? '暂计利润' : '未扣款利润',
     profit: net ? Number(profitExact) : null, profitExact, profitFraction: net?.pair() ?? null, report:null,
-    deductionStatus: complete ? 'complete' : deduction ? 'partial' : 'missing', needsAttention: missing || !complete,
+    deductionStatus: coverage.status, needsAttention: missing || !complete,
   };
   return { ...ledger, summary, liveResult:currentResult, currentResult };
 }

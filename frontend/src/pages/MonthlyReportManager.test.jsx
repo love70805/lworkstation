@@ -14,11 +14,11 @@ const base={ledger:{id:'L',workspaceId:'W',period:'2026-08'},stores:['甲'],adop
 const source=(hash='NEW',cells=[['登记人','店铺','订单号','数量'],['甲人','甲','A',3],['乙人','甲','B',7]])=>({fileHash:hash,fileName:`2026年8月-${hash}.csv`,sheetName:'CSV',sourceFormat:'csv',headerRow:1,cells,sourceRows:cells.map((_,i)=>i+1),recordRows:cells.map((_,i)=>i+1)});
 let root,container;
 function check(input,state=base){return {candidate:normalizeSupplementCandidate(input,{ledger:state.ledger,stores:state.stores}),inputSignature:'signature',expectedBatchId:state.dispatch?.id??null};}
-async function mount(state=base,kind='dispatch'){
+async function mount(state=base,kind='dispatch',fillMissing=false){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;mock.preview.mockReset();mock.adopt.mockReset();mock.read.mockReset();
  mock.read.mockImplementation(async file=>file.sources??[source()]);mock.preview.mockImplementation(async input=>check(input,state));mock.adopt.mockResolvedValue({id:'saved'});
  container=document.createElement('div');document.body.append(container);root=createRoot(container);
- const close=vi.fn();await act(async()=>root.render(<ToastProvider><SupplementEditor state={state} kind={kind} onClose={close}/></ToastProvider>));return close;
+ const close=vi.fn();await act(async()=>root.render(<ToastProvider><SupplementEditor state={state} kind={kind} fillMissing={fillMissing} onClose={close}/></ToastProvider>));return close;
 }
 const button=text=>[...container.querySelectorAll('button')].find(node=>node.textContent===text);
 const field=text=>[...container.querySelectorAll('label')].find(node=>node.firstChild?.textContent===text)?.querySelector('input,select')??container.querySelector(`[aria-label="${text}"]`);
@@ -27,6 +27,21 @@ const supplier=code=>[...container.querySelectorAll('.report-supplier-option')].
 async function toggle(code,checked){await act(async()=>Simulate.change(supplier(code),{target:{checked}}));}
 async function upload(sources){await act(async()=>Simulate.change(container.querySelector('input[type=file]'),{target:{files:[{sources}]}}));}
 afterEach(async()=>{if(root)await act(async()=>root.unmount());container?.remove();root=null;});
+it('keeps blank distinct from zero and does not carry a top-up amount into whole-month replacement',async()=>{
+ const state={...base,stores:['甲','乙'],deduction:{id:'K',coveredStores:['甲'],mode:'manual',revision:1,signedAmountExact:'3'}};
+ await mount(state,'deduction',true);
+ expect(field('来源方式').value).toBe('missing');
+ expect(container.querySelectorAll('input[type=number]')).toHaveLength(1);
+ expect(button('保存补录').disabled).toBe(true);
+ await change(container.querySelector('input[type=number]'),'0');
+ expect(mock.preview).toHaveBeenCalledWith(expect.objectContaining({appendMissingToId:'K',
+   rows:[expect.objectContaining({store:'乙',signedAmountExact:'0'})]}));
+ expect(button('保存补录').disabled).toBe(false);
+ await change(field('来源方式'),'manual');
+ const fields=[...container.querySelectorAll('input[type=number]')];
+ expect(fields.map(input=>input.value)).toEqual(['','']);
+ expect(button('导入并更新本月来源').disabled).toBe(true);
+});
 function disabledReason() {
  const submit=button('导入本月来源') || button('导入并更新本月来源');
  expect(submit.disabled).toBe(true);

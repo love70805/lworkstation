@@ -1,3 +1,4 @@
+import Dexie from 'dexie';
 import { buildCloudSeedPayload } from "../../domain/cloudSeed";
 import { CLOUD_SEED_TABLES } from "../../domain/cloudSeed";
 import { REPORT_TABLES } from "../../domain/profitReports";
@@ -20,6 +21,7 @@ import { buildWorkspaceOperationalSummary } from "../../domain/workspaceSummary"
 import { db, CLIENT_DATABASE_BACKUP_SCHEMAS } from "../db/clientDatabase";
 import { prepareWorkspaceBackupForRestore } from '../backupMigration';
 import { withVerifiedLedgerCostSummaries } from "./profitRepository";
+import { inventoryLowestRevision } from '../db/inventoryRevisions';
 import { cachedDerived, observeSourceRevision, sourceRevision, observeTableRevision, tableRevisionReader, assertSourceRevision, retrySourceRead } from "../db/derivedCache";
 import {
   DEFAULT_WORKSPACE_ID,
@@ -47,7 +49,7 @@ export async function getWorkspaceOperationalSummary({ includeRecordCount = true
     }
     const compute = () => readWorkspaceOperationalSummary(context, observable, includeRecordCount);
     const summary = observable ? await cachedDerived({
-      scope, formula: includeRecordCount ? "workspace-operational-summary@5-confirmed-zero" : "workspace-shell-summary@3-confirmed-zero",
+      scope, formula: includeRecordCount ? "workspace-operational-summary@7-ready-months" : "workspace-shell-summary@5-ready-months",
       revision, compute, navigation: !includeRecordCount,
     }) : await compute();
     assertSourceRevision(revision);
@@ -93,8 +95,30 @@ async function cachedWorkspaceCount(table,context,ledgerIds) {
   return revision?cachedDerived({scope:[context.workspaceId,...(table.name==='erpCostRows'?[ledgerIds.toSorted()]:[])],formula:`workspace-summary-count@1:${table.name}`,revision,revisionReader,boundedMemory:true,compute}):compute();
 }
 
+// A report export or a change to a deduction does not change cost coverage.
+// Retain one compact entry across those actions, including the stores already
+// verified during the ownership pass. Never cache uncommitted projections.
+const settingsVersion = tableRevisionReader('settings');
+const coverageVersion = () => JSON.stringify([inventoryLowestRevision(), settingsVersion() || sourceRevision()]);
+async function checkedMonths(workspaceId, ledgers, observable, revision) {
+  const compute = async () => {
+    const storesByLedger = new Map();
+    const salesVersion = tableRevisionReader('salesRows')();
+    const verifiedLedgers = await withVerifiedLedgerCostSummaries(ledgers, { storesByLedger });
+    const readyMonths = verifiedLedgers
+      .filter(ledger => ledger.workspaceId === workspaceId && ledger.status === 'ready' && !ledger.costSummary?.missingCount)
+      .map(({ id, period }) => salesVersion && storesByLedger.has(id)
+        ? { id, period, salesVersion, stores:storesByLedger.get(id) } : { id, period });
+    return {verifiedLedgers,readyMonths};
+  };
+  if (!observable || Dexie.currentTransaction) return compute();
+  return cachedDerived({formula:'workspace-cost-months@1',scope:[workspaceId,ledgers.map(ledger=>ledger.id)],
+    revision, revisionReader:coverageVersion, compute, navigation:true});
+}
+
 async function readWorkspaceOperationalSummary(context, observable, includeRecordCount) {
   const inWorkspace = (record) => record.workspaceId === context.workspaceId;
+  const version = coverageVersion();
   const ledgers = await db.ledgers.where("workspaceId").equals(context.workspaceId).toArray();
   const ledgerIds = ledgers.map((ledger) => ledger.id);
   const [captures, products, platformSkus, latestActivity, tableCountEntries] = await Promise.all([
@@ -132,7 +156,7 @@ async function readWorkspaceOperationalSummary(context, observable, includeRecor
   tableCounts.products = visibleProducts.length;
   tableCounts.captures = visibleCaptures.length;
   tableCounts.platformSkus = visibleSkus.length;
-  const verifiedLedgers = await withVerifiedLedgerCostSummaries(ledgers);
+  const { verifiedLedgers, readyMonths } = await checkedMonths(context.workspaceId, ledgers, observable, version);
 
   const summary = buildWorkspaceOperationalSummary({
     captures: visibleCaptures,
@@ -142,17 +166,44 @@ async function readWorkspaceOperationalSummary(context, observable, includeRecor
     auditEvents: latestActivity ? [{ createdAt: latestActivity.createdAt }] : [],
     tableCounts,
   });
-  return includeRecordCount ? summary : { ...summary, recordCount: null };
+  // Let the dashboard check deductions after the first view. The app shell
+  // only needs the compact list and should not scan all months on navigation.
+  return { ...summary, readyMonths, recordCount: includeRecordCount ? summary.recordCount : null };
 }
 
-export async function createWorkspaceBackupPayload() {
+const backupBatchSize = name => ['profitReports','ledgerSourceFiles','erpCostInbox','auditEvents'].includes(name) ? 8 : 1000;
+
+async function captureBackupTables(writeRows) {
+  if (!writeRows) return Object.fromEntries(await Promise.all(db.tables.map(async table => [table.name,await table.toArray()])));
+  const tables = {};
+  for (const table of db.tables) {
+    const limit = backupBatchSize(table.name);
+    let lastKey, length = 0;
+    for (;;) {
+      const collection = lastKey === undefined ? table.toCollection() : table.where(':id').above(lastKey);
+      const rows = await collection.limit(limit).toArray();
+      if (!rows.length && length) break;
+      // Keep one consistent read transaction across IPC, including compound
+      // primary keys and empty tables. Only the workspace ids outlive a page.
+      await Dexie.waitFor(writeRows(table.name, rows));
+      if (table.name === 'workspaces') (tables.workspaces ??= []).push(...rows.map(({id}) => ({id})));
+      length += rows.length;
+      if (rows.length < limit) break;
+      lastKey = Dexie.getByKeyPath(rows.at(-1), table.schema.primKey.keyPath);
+      if (lastKey === undefined) throw new Error('备份表主键缺失，请重试。');
+    }
+    tables[table.name] ??= {length};
+  }
+  return tables;
+}
+
+export async function createWorkspaceBackupPayload({writeRows} = {}) {
   if (readPreferenceRestoreJournal()) throw new Error('上次业务筛选配置恢复尚未完成，请先重试恢复检查。');
   if(await db.settings.get(DESKTOP_RESTORE_COMMIT))throw new Error('上次完整恢复尚未完成，请先重试恢复检查。');
   await ensureDefaultWorkspace();
   const generatedAt = new Date().toISOString();
-  const tableEntries = await db.transaction("r", db.tables, () => Promise.all(db.tables.map(async (table) => [table.name, await table.toArray()])));
-  const tables = Object.fromEntries(tableEntries);
-  const recordCount = tableEntries.reduce((sum, [, rows]) => sum + rows.length, 0);
+  const tables = await db.transaction("r", db.tables, () => captureBackupTables(writeRows));
+  const recordCount = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0);
 
   const payload = {
     format: WORKSPACE_BACKUP_FORMAT,
@@ -170,6 +221,7 @@ export async function createWorkspaceBackupPayload() {
   if (businessPreferences !== undefined) payload.businessPreferences = businessPreferences;
   payload.localCostDrafts=captureCostDrafts();
   payload.manifest = createWorkspaceBackupManifest(payload);
+  if (writeRows) delete payload.tables;
   return payload;
 }
 
@@ -314,23 +366,40 @@ export function recoverWorkspacePreferenceRestore() {
   return preferenceRecovery;
 }
 
-export async function restoreWorkspaceBackupPayload(payload, restoredBy = "local-user", { beforeRestore } = {}) {
+export async function restoreWorkspaceBackupPayload(payload, restoredBy = "local-user", { beforeRestore, onProgress } = {}) {
   const sourceDatabaseVersion = Number(payload?.databaseVersion);
+  const progress = message => {
+    try { onProgress?.(message); } catch { /* a closed view cannot interrupt a restore */ }
+  };
   return withWorkspaceReset(async () => {
+    progress('正在校验台账原件与历史报告…');
     payload = await prepareWorkspaceBackupForRestore(payload);
     const inspection = inspectWorkspaceBackupPayload(payload);
     await resolvePreferenceJournal();
+    progress('正在准备恢复保护…');
     await beforeRestore?.();
     const restoredAt = new Date().toISOString();
     let journal, committed = false;
     try {
-      const desktop=payload.desktopInbox?await prepareDesktopRestore(payload.desktopInbox,await createWorkspaceBackupPayload(),payload):null;
+      if (payload.desktopInbox) progress('正在保存回滚备份并校验恢复副本…');
+      const desktop=payload.desktopInbox?await prepareDesktopRestore(payload.desktopInbox,createWorkspaceBackupPayload,payload):null;
       journal = preparePreferenceRestore(payload.businessPreferences,globalThis.localStorage,{costDrafts:payload.localCostDrafts});
+      let processed=0, percent=-1;
+      progress('正在写入本机记录…');
       await db.transaction("rw", db.tables, async () => {
         for (const table of db.tables) await table.clear();
         for (const table of db.tables) {
-          const rows = (payload.tables[table.name] ?? []).filter(row=>table.name!=='settings'||row.key!==DESKTOP_RESTORE_COMMIT);
-          if (rows.length > 0) await table.bulkAdd(rows);
+          const rows = payload.tables[table.name] ?? [], limit = backupBatchSize(table.name);
+          for (let start=0; start<rows.length; start+=limit) {
+            const batch = rows.slice(start,start+limit);
+            await table.bulkAdd(table.name==='settings' ? batch.filter(row=>row.key!==DESKTOP_RESTORE_COMMIT) : batch);
+            processed += batch.length;
+            const next = Math.floor(100 * processed / inspection.recordCount);
+            if (next !== percent) {
+              progress('正在写入本机记录 ' + processed.toLocaleString('zh-CN') + ' / ' + inspection.recordCount.toLocaleString('zh-CN'));
+              percent = next;
+            }
+          }
         }
         if (await db.workspaces.count() === 0) {
           await db.workspaces.put({
@@ -363,6 +432,7 @@ export async function restoreWorkspaceBackupPayload(payload, restoredBy = "local
         if(desktop)await db.settings.put({key:DESKTOP_RESTORE_COMMIT,value:desktop.id,updatedAt:restoredAt});
       });
       committed = true;
+      progress(desktop ? '正在恢复本机收件与采集任务…' : '正在核对恢复结果…');
       if(desktop)await resolvePreferenceJournal();
       if (journal) finishPreferenceRestore();
     } catch (error) {
