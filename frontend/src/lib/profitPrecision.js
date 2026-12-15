@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { CostFraction, amountText, displayMoney, Exact as ExactSummary } from "../domain/profitAmounts";
+import { CostFraction, amountText, displayMoney, displayMoneyToCents, Exact as ExactSummary } from "../domain/profitAmounts";
 import { canonicalPlatformSku } from "../domain/identifiers";
 import { createLedgerGroupKey } from "../domain/ledgerImport";
 import { PROFIT_FORMULA_VERSION } from "../domain/profitCalculations";
@@ -29,7 +29,7 @@ export function summarizeProfitRows(rows, costBySku = new Map()) {
   }
   const purchaseCost = new ExactSummary(purchaseTotal.decimal()), profit = new ExactSummary(profitTotal.decimal());
   return {
-    profitFraction: profitTotal.pair(),
+    profitFraction: profitTotal.pair(), purchaseCostFraction: purchaseTotal.pair(),
     exactTotals: { revenue: revenue.toFixed(), quantity: quantity.toFixed(), purchaseCost: purchaseCost.toFixed(), warehouseCost: warehouseCost.toFixed(), penalty: penalty.toFixed(), profit: profit.toFixed() },
     revenue: money(revenue),
     totalUnits: quantity.toNumber(),
@@ -70,7 +70,7 @@ export function savedProfitSummary(summary) {
 }
 
 export const formatProfitAmount = value => '¥' + displayMoney(value);
-export const formatAccountingUnitCost = formatProfitAmount;
+export const formatAccountingUnitCost = value => '¥' + displayMoneyToCents(value);
 export const formatErpUnitCost = value => '¥' + amountText(value, 4);
 export const formatManualUnitCost = (value) => `¥${new Decimal(value).toFixed()}`;
 
@@ -88,7 +88,7 @@ export function buildProfitExportRows(rows, ledger, summary) {
   const version = isProfitSnapshot(ledger) ? ledger.formulaVersion : PROFIT_FORMULA_VERSION;
   const displayVersion = /^monthly-profit@\d+/.exec(version)?.[0] ?? version ?? "未记录";
   const rule = version === PROFIT_FORMULA_VERSION
-    ? "按采用的单件成本乘以件数，逐项汇总完整金额"
+    ? "按未取整的单件成本乘以件数，合计后显示两位小数"
     : "历史定稿快照：保留已存金额和公式版本，不重新计算";
   return [...rows.map((row) => ({
     SKC: row.groupSkc, SKU: row.platformSku, 属性: row.attribute,

@@ -104,11 +104,11 @@ describe("formal cost policy", () => {
     expect(decision.reasons).toContain("approval_ledger_mismatch");
   });
 
-  it("applies a two-place ERP unit and keeps 1688 reference-only", () => {
+  it("preserves the full ERP unit and keeps 1688 reference-only", () => {
     const erp = resolveFormalCostDecision({
       ledgerId: "LEDGER-1",
       platformSku: "SKU-1",
-      erpCost: { id: "ERP-TRUNCATE", platformSku: "SKU-1", unitCost: 4.239, currency: "CNY", resolutionStatus: "resolved" },
+      erpCost: { id: "ERP-EXACT", platformSku: "SKU-1", unitCost: 4.239, currency: "CNY", resolutionStatus: "resolved" },
     });
     const fallback = resolveFormalCostDecision({
       ledgerId: "LEDGER-1",
@@ -117,7 +117,7 @@ describe("formal cost policy", () => {
       approval: { ...approval, approvedAmount: 5.239 },
     });
 
-    expect(erp.unitCost).toBe(4.23);
+    expect(erp.unitCost).toBe(4.239);
     expect(fallback.unitCost).toBe(5.23);
   });
 });

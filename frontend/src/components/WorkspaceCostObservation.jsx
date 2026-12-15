@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { PackageSearch } from 'lucide-react';
 import { readTopCostProducts } from '../data/repositories/workspaceCostObservation';
-import { groupedCurrency } from '../domain/profitAmounts';
+import { groupedCurrency, trendMoney } from '../domain/profitAmounts';
+import { formatAccountingUnitCost } from '../lib/profitPrecision';
 import { Button } from './UI';
 
 function ObservationRow({ row, navigate }) {
@@ -19,11 +20,11 @@ function ObservationRow({ row, navigate }) {
       {specification && <small className="mono">{row.sku}</small>}
       <small>{row.period} · {row.stores.length} 家店</small></span>
     <span title={range ? '各店采用单价的最低值和最高值' : undefined}>
-      {row.minUnit == null ? '待核' : groupedCurrency(row.minUnit)}
-      {range && <span className="reference-price-end">至 {groupedCurrency(row.maxUnit)}</span>}
+      {row.minUnit == null ? '待核' : formatAccountingUnitCost(row.minUnit)}
+      {range && <span className="reference-price-end">至 {formatAccountingUnitCost(row.maxUnit)}</span>}
     </span>
     <span className={pending ? 'is-pending' : Number(row.profit) < 0 ? 'danger-text' : ''}>
-      {pending ? (row.minUnit == null ? '待核成本' : '部分待核') : groupedCurrency(row.profit)}
+      {pending ? (row.minUnit == null ? '待核成本' : '部分待核') : trendMoney(row.profit)}
     </span>
   </button>;
 }

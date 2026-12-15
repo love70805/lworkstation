@@ -11,7 +11,7 @@ import { monthlyProfitSummary } from "../domain/monthlyProfitSummary";
 import { procurementProfitsByStore } from "../domain/storeProcurement";
 import { isProcurement, matchesSalesSource, salesSourceNames } from "../domain/procurementIdentity";
 import { displayMoney, groupedAmount } from "../domain/profitAmounts";
-import { formatAccountingUnitCost } from "../lib/profitPrecision";
+import PreciseAmount from "../components/PreciseAmount";
 import ProfitGroups from "./ProfitGroups";
 import { Badge, Button, EmptyState, Modal, PageHeader, Panel, useToast } from "../components/UI";
 import ProfitScopeFilters from "../components/ProfitScopeFilters";
@@ -34,11 +34,6 @@ import ManualCostDialog from "./ManualCostDialog";
 import { ledgerNextStep } from "../domain/ledgerWorkflow";
 import { readProfitViewState, saveProfitViewState } from "../lib/profitViewState";
 
-const amountHint = (row, key) => {
-  const value = row[key + 'Exact'];
-  const ratio = row[key + 'Fraction'];
-  return ratio && String(value).length > 30 ? ratio.join(' ÷ ') : value;
-};
 const currency = (value) => `¥${groupedAmount(value, 2)}`;
 const sameProfitLedger = (a, b) => Boolean(a?.id && b && a.id === b.id && a.workspaceId === b.workspaceId
   && a.period === b.period && a.accountingMode === b.accountingMode);
@@ -258,7 +253,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 100,
       meta: { headerStyle: { width: "100px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ row }) => row.original.unitCost != null ? <span title={amountHint(row.original, "unitCost")} className={`mono table-number ${row.original.costSource === "erp" ? "profit-cost-formal" : "profit-cost-reference"}`}>{formatAccountingUnitCost(row.original.unitCostExact ?? row.original.unitCost, row.original.accountingMode ?? snapshot?.ledger?.accountingMode)}{row.original.costSource === "approved_1688" ? <small>人工参考</small> : null}</span> : row.original.reference1688Cost?.unitCost != null ? <span className="mono table-number profit-cost-reference" title="1688 参考成本">{currency(row.original.reference1688Cost.unitCost)}<small>参考</small></span> : <span className="pending-text" aria-label="缺少单件成本">—</span>,
+      cell: ({ row }) => row.original.unitCost != null ? <span className={`mono table-number ${row.original.costSource === "erp" ? "profit-cost-formal" : "profit-cost-reference"}`}><PreciseAmount value={row.original.unitCostExact ?? row.original.unitCost} fraction={row.original.unitCostFraction} />{row.original.costSource === "approved_1688" ? <small>人工参考</small> : null}</span> : row.original.reference1688Cost?.unitCost != null ? <span className="mono table-number profit-cost-reference" title="1688 参考成本">{currency(row.original.reference1688Cost.unitCost)}<small>参考</small></span> : <span className="pending-text" aria-label="缺少单件成本">—</span>,
     },
     {
       id: "purchaseCost", accessorFn: row => row.purchaseCostExact ?? row.purchaseCost,
@@ -266,7 +261,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 94,
       meta: { headerStyle: { width: "94px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ row, getValue }) => getValue() != null ? <span title={amountHint(row.original, "purchaseCost")} className="mono table-number">{currency(getValue())}</span> : <span className="pending-text">待成本</span>,
+      cell: ({ row, getValue }) => getValue() != null ? <span className="mono table-number"><PreciseAmount value={getValue()} fraction={row.original.purchaseCostFraction} label="总采购成本" /></span> : <span className="pending-text">待成本</span>,
     },
     {
       id: "warehouseCost", accessorFn: row => row.warehouseCostExact ?? row.warehouseCost,
@@ -282,7 +277,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       enableSorting: false,
       size: 95,
       meta: { headerStyle: { width: "95px", textAlign: "right" }, cellStyle: { textAlign: "right" } },
-      cell: ({ row, getValue }) => getValue() == null ? <span className="pending-text" aria-label="待补成本后计算利润">—</span> : <strong title={amountHint(row.original, "profit")} className={`mono table-number ${Number(getValue()) < 0 ? "profit-negative" : "profit-positive"}`}>{currency(getValue())}</strong>,
+      cell: ({ row, getValue }) => getValue() == null ? <span className="pending-text" aria-label="待补成本后计算利润">—</span> : <strong className={`mono table-number ${Number(getValue()) < 0 ? "profit-negative" : "profit-positive"}`}><PreciseAmount value={getValue()} fraction={row.original.profitFraction} label="商品利润" /></strong>,
     },
     {
       id: "costStatus",
@@ -373,11 +368,11 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
       <div className="profit-summary-strip profit-summary-products">
         <div className="profit-summary-item"><span><ShoppingCart size={15} aria-hidden="true" />销售金额</span><MetricAmount>{currency(filteredSummary.exactTotals?.revenue ?? revenue)}</MetricAmount><small>{groupedAmount(filteredSummary.exactTotals?.quantity ?? totalUnits)} 件</small>
           {procurementSubtotal && <small>其中代采 {currency(procurementSubtotal.exactTotals.revenue)} · {groupedAmount(procurementSubtotal.exactTotals.quantity)} 件</small>}</div>
-        <div className="profit-summary-item"><span><PackageCheck size={15} aria-hidden="true" />{missing ? "已确认采购成本" : "总采购成本"}</span><MetricAmount>{missing && !filteredSummary.hasConfirmedCosts ? "待补成本" : currency(filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts)}</MetricAmount><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量"}</small>
+        <div className="profit-summary-item"><span><PackageCheck size={15} aria-hidden="true" />{missing ? "已确认采购成本" : "总采购成本"}</span><MetricAmount>{missing && !filteredSummary.hasConfirmedCosts ? "待补成本" : <PreciseAmount value={filteredSummary.exactTotals?.purchaseCost ?? purchaseCosts} fraction={filteredSummary.purchaseCostFraction} label="总采购成本" />}</MetricAmount><small>{missing ? "缺失成本未按零计算" : "单件成本 × 销量 · 点击虚线看原值"}</small>
           {procurementSubtotal && <small>其中代采 {procurementSubtotal.missing ? procurementSubtotal.hasConfirmedCosts ? '已确认 '+currency(procurementSubtotal.exactTotals.purchaseCost)+'，部分待补' : '待补成本' : currency(procurementSubtotal.exactTotals.purchaseCost)}</small>}</div>
         <button className="profit-summary-item profit-summary-action" onClick={() => { setRateDraft(String(warehouseRate)); setRateDialog(true); }}><span><Warehouse size={15} aria-hidden="true" />仓储成本</span><MetricAmount>{currency(filteredSummary.exactTotals?.warehouseCost ?? warehouseFees)}</MetricAmount><small>每件 {displayMoney(warehouseRate)} 元 · 点击调整</small>
           {procurementSubtotal && <small>其中代采 {currency(procurementSubtotal.exactTotals.warehouseCost)}</small>}</button>
-        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span><CircleDollarSign size={15} aria-hidden="true" />商品利润</span><MetricAmount>{missing ? "待确认成本" : currency(filteredSummary.exactTotals?.profit ?? matchedProfit)}</MetricAmount><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small>
+        <div className={`profit-summary-item profit-summary-total ${missing ? "is-pending" : ""}`}><span><CircleDollarSign size={15} aria-hidden="true" />商品利润</span><MetricAmount>{missing ? "待确认成本" : <PreciseAmount value={filteredSummary.exactTotals?.profit ?? matchedProfit} fraction={filteredSummary.profitFraction} label="商品利润" />}</MetricAmount><small>{missing ? `${missing} 条店铺 SKU 尚未确认成本` : "金额 − 采购 − 仓储"}</small>
           {procurementSubtotal && <small>其中代采 {procurementSubtotal.missing ? '待确认成本' : currency(procurementSubtotal.exactTotals.profit)}</small>}</div>
       </div>
 

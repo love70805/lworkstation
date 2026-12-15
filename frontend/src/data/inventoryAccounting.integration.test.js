@@ -26,11 +26,11 @@ it('reads live SKU prices and sums product profit across stores without any save
   await saveManualCostOverride({...scope,unitCost:4.239,reason:'已复核'});
   const read = async () => (await readTopCostProducts('W'))[0];
   expect(await read()).toMatchObject({sku:'SKU',specifications:['白色 / 2 件','白色双件装'],period:'2026-08',mode:'weighted',
-    recentRevenue:'80',minUnit:'4.23',maxUnit:'9',profit:'45.81'});
+    recentRevenue:'80',minUnit:'4.239',maxUnit:'9',profit:'45.783'});
   await toggleAccountingMode('W');
   expect(await read()).toMatchObject({mode:'historical_lowest',minUnit:'2',maxUnit:'2',profit:'66.5'});
   await saveManualCostOverride({...scope,unitCost:0.001,reason:'已复核'});
-  expect(await read()).toMatchObject({minUnit:'0',maxUnit:'2',profit:'72.5'});
+  expect(await read()).toMatchObject({minUnit:'0.001',maxUnit:'2',profit:'72.497'});
   await expect(readTopCostProducts('other')).rejects.toThrow('工作区');
 });
 
@@ -61,7 +61,7 @@ it('reads current prices per store, shows source originals on demand and refuses
   const view = await readWorkspaceCostObservation(scope);
   const [erp,manual] = ['甲','乙'].map(store => view.rows.find(row => row.store===store));
   expect(erp.unitCostExact).toBe('9');
-  expect(manual).toMatchObject({unitCostExact:'4.23',purchaseCostExact:'12.69'});
+  expect(manual).toMatchObject({unitCostExact:'4.239',purchaseCostExact:'12.717'});
   expect(await readObservationEvidence(view,erp)).toMatchObject({raw:'9',warehouseSku:'WH'});
   expect(await readObservationEvidence(view,manual)).toMatchObject({raw:4.239,reason:'已复核'});
   await toggleAccountingMode('W');
@@ -355,7 +355,7 @@ it('reconciles daily profit with the monthly profit page after manual, mode and 
   try {
     await check('20.6');
     const manual = await saveManualCostOverride({ ...manualScope, unitCost: '3.1234' });
-    await check('32.36');
+    await check('32.3532');
     await toggleAccountingMode('W');
     await check('34.6');
     await updateLedgerWarehouseRate('L', 1.25);
@@ -427,11 +427,11 @@ it('uses one manual approval through both editors, cost selection, report export
 it('carries a lone legacy lowest-mode approval into both calculations and honors a linked revocation in its original scope', async () => {
   const saved = await saveManualCostOverride({ ...manualScope, unitCost: 0.0000002 });
   await db.costApprovals.update(saved.id, { accountingMode: 'historical_lowest' });
-  await currentPrice('0', 'manual_override');
+  await currentPrice('0.0000002', 'manual_override');
   await db.costApprovals.put({ ...saved, id: 'OTHER-STORE-REVOCATION', status: 'revoked', accountingMode: 'historical_lowest',
     sourceApprovalId: saved.id, referenceCost: { ...saved.referenceCost, store: '乙' } });
   await toggleAccountingMode('W');
-  await currentPrice('0', 'manual_override');
+  await currentPrice('0.0000002', 'manual_override');
   await db.costApprovals.update(saved.id, { accountingMode: 'weighted' });
   await db.costApprovals.put({ ...saved, id: 'OLD-REVOCATION', status: 'revoked', accountingMode: 'historical_lowest', sourceApprovalId: saved.id });
   await currentPrice('2', 'erp');

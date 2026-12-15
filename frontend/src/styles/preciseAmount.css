@@ -1,0 +1,31 @@
+button.precise-amount {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.23em;
+  white-space: nowrap;
+}
+
+button.precise-amount:is(:hover, :focus-visible) {
+  color: var(--primary);
+  text-decoration-style: solid;
+}
+
+.amount-details .modal-body {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.amount-details .modal-body strong {
+  font-size: 1.3rem;
+}
+
+.amount-details .modal-body p:last-child {
+  margin-bottom: 0;
+  color: var(--text-muted);
+}

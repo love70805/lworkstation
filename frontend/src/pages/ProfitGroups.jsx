@@ -5,7 +5,7 @@ import { DataTableRows } from '../components/DataTable';
 import TableScrollArea from '../components/TableScrollArea';
 import { Button } from '../components/UI';
 import { groupedAmount } from '../domain/profitAmounts';
-import { formatAccountingUnitCost } from '../lib/profitPrecision';
+import PreciseAmount from '../components/PreciseAmount';
 import { isProcurement } from '../domain/procurementIdentity';
 import { summarizeProfitGroups } from '../lib/profit';
 import { readProfitViewState, saveProfitViewState } from '../lib/profitViewState';
@@ -52,12 +52,12 @@ function groupValue(group, field) {
     case 'unitCost': {
       const item = group.variants[0];
       if (group.variants.length > 1) return <span className="profit-cost-range">按 SKU 查看</span>;
-      return item.unitCost != null ? formatAccountingUnitCost(item.unitCostExact ?? item.unitCost, item.accountingMode) : '—';
+      return item.unitCost != null ? <PreciseAmount value={item.unitCostExact ?? item.unitCost} fraction={item.unitCostFraction} /> : '—';
     }
-    case 'purchaseCost': return group.finalizable ? money(group.purchaseCostExact) : pending;
+    case 'purchaseCost': return group.finalizable ? <PreciseAmount label="总采购成本" value={group.purchaseCostExact} fraction={group.purchaseCostFraction} /> : pending;
     case 'warehouseCost': return money(group.warehouseCostExact);
     case 'profit': return group.finalizable
-      ? <b className={Number(group.profitExact) < 0 ? 'profit-negative' : 'profit-positive'}>{money(group.profitExact)}</b> : pending;
+      ? <b className={Number(group.profitExact) < 0 ? 'profit-negative' : 'profit-positive'}><PreciseAmount label="商品利润" value={group.profitExact} fraction={group.profitFraction} /></b> : pending;
     case 'costStatus': return group.finalizable
       ? <span className="profit-positive group-cost-state">成本已齐</span>
       : <span className="pending-text">{group.missingCount} 条待核对</span>;

@@ -874,6 +874,7 @@ export async function listProductCatalogRecords({ includeDrafts = true, onProduc
           ...(projectedReference?.platformSkcConflict ? { platformSkcConflict: true } : {}),
           salePrice,
           unitCost: source ? unitCost : null,
+          ...(source === 'adopted_erp' ? {unitCostExact:projectedReference.referenceUnitCostExact, unitCostFraction:projectedReference.referenceUnitCostFraction} : {}),
           source,
           referencePeriod: projectedReference?.referencePeriod ?? null,
           referenceEvidence: projectedReference?.referenceEvidence ?? null,

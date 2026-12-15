@@ -1,7 +1,6 @@
 import Decimal from 'decimal.js';
 
 export const Exact = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_DOWN });
-export const accountingUnitCost = value => new Exact(value).toDecimalPlaces(2, Decimal.ROUND_DOWN);
 
 // Keep terminating decimals readable in full. Long quotients are rounded only
 // for the screen. Computation and summation continue with the integer ratio.
@@ -87,6 +86,11 @@ export class CostFraction {
     const digits = String(value < 0n ? -value : value).padStart(places + 1, '0');
     return (value < 0n ? '-' : '') + digits.slice(0, -places) + '.' + digits.slice(-places);
   }
+}
+
+// Finite decimals are already exact. A quotient like 1/3 also needs its ratio.
+export function needsCostRatio(value, fraction) {
+  return Boolean(fraction && CostFraction.from(fraction).minus(value).n !== 0n);
 }
 
 export function purchaseAmounts(decision, quantity, revenue, warehouse, penalty = 0) {

@@ -117,19 +117,20 @@ describe("ERP Lworkstation-owned resolutions", () => {
   });
 
   it.each([
-    [['1.2222','1.2223','1.3333'], '3.7778', 1.25],
-    [Array(3).fill('1.299999999999999999999999'), '3.899999999999999999999997', 1.29],
-    [['1.239','1.239','1.252'], '3.73', 1.24],
-  ])('uses full source totals %j before the cent cutoff', (amounts, total, applied) => {
+    [['1.2222','1.2223','1.3333'], '3.7778', '1.2222'],
+    [Array(3).fill('1.299999999999999999999999'), '3.899999999999999999999997', '1.299999999999999999999999'],
+    [['1.239','1.239','1.252'], '3.73', '1.239'],
+  ])('uses full source totals %j without rounding the average or the lowest purchase', (amounts, total, lowest) => {
     const result = calculateWarehouseCostDecision({ warehouseSku: 'WH-1', purchaseRecords: amounts.map((value, i) =>
       record(String(i), '2034-06-12', 9, 1, { amountBasis:'purchase_total', totalPrice:value })) });
     expect(String(result.totalPrice)).toBe(total);
     expect(result.purchaseRecords.map(row => String(row.totalPrice))).toEqual(amounts);
     const erpCost = { ...result, costDecision: result };
     const regular = resolveFormalCostDecision({ platformSku:'SKU', erpCost });
-    expect(regular.unitCost).toBe(applied);
-    expect(purchaseAmounts(regular, 3, 10, 0).purchaseCostExact).toBe((applied * 3).toFixed(2));
-    expect(resolveFormalCostDecision({ platformSku:'SKU', erpCost, accountingMode:'historical_lowest' }).unitCost).toBe(applied);
+    expect(purchaseAmounts(regular, 3, 10, 0).purchaseCostExact).toBe(total);
+    const minimum = { ...erpCost, accountingMode:'historical_lowest', unitCost:Number(lowest),
+      selectedRecordIds:[result.purchaseRecords.find(row => String(row.totalPrice) === lowest).recordId] };
+    expect(resolveFormalCostDecision({ platformSku:'SKU', erpCost:minimum }).unitCostExact).toBe(lowest);
   });
 
   it("sums original amounts without rounding repeating per-item prices first", () => {

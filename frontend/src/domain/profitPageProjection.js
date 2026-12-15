@@ -24,10 +24,8 @@ export function comparePublishedRows(a, b) {
 // Built from the owned source row. The write, export and audit paths always verify the original evidence.
 export function profitCostFields(row, period) {
   const result = pick(row, costFields);
-  if (row.accountingMode !== 'historical_lowest') {
-    const basis = weightedCostFraction(row);
-    if (basis) result.unitCostFraction = basis;
-  }
+  const basis = weightedCostFraction(row);
+  if (basis) result.unitCostFraction = basis;
   result.checkedPeriod = period;
   result.withinPeriod = isErpCostWithinPeriod(row, period);
   result.ignoredAnomaly = row.resolutions?.some(item => item.action === 'ignore_anomaly') === true;

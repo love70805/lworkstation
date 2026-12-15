@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.7.1 稳定版
+
+两种模式均以选中的原始单价核算采购成本和利润。页面与新利润表显示两位小数，可点击金额或选中单元格查看原值。保留历史报告原件。[核对示例](USER_GUIDE.md#导出和下载原件) · [2.7.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.7.1)
+
 ## 2.7.0 稳定版
 
 工作区首页显示待补扣款的月份和店铺，可单独补录未登记店铺。利润核算页提供整月报告金额、店铺数和未计入的扣款。桌面完整备份支持分块保存、回读校验和分批恢复，沿用单个 JSON 文件。[使用指南](USER_GUIDE.md#导出和下载原件) · [2.7.0 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.7.0)

@@ -27,9 +27,9 @@ export function monthlyProfitSummary({ ledger, reportState, productProfitExact, 
   const products = frozen ? base.totalsExact.productProfitExact : productProfitExact;
   const costsPending = !frozen && (missingCostCount !== 0 || products == null);
   const beforeDeductions = costsPending ? null : CostFraction.from((!frozen && productProfitFraction) || products).plus(dispatchAmountExact ?? '0');
-  const profitExact = beforeDeductions?.minus(deductionExact ?? '0').decimal() ?? null;
+  const profit = beforeDeductions?.minus(deductionExact ?? '0');
   return {
-    status: 'ready', dispatchRecorded, dispatchQuantityExact, dispatchAmountExact, rateExact, deductionExact, missingStores, costsPending, profitExact,
+    status: 'ready', dispatchRecorded, dispatchQuantityExact, dispatchAmountExact, rateExact, deductionExact, missingStores, costsPending, profitExact:profit?.decimal() ?? null, profitFraction:profit?.pair(),
     preDeductionExact: beforeDeductions?.decimal() ?? null,
     label: deductionExact === null ? '未扣款利润' : missingStores.length ? '暂计利润' : '本月利润',
     frozen, formalSaved: currentLedgerResult(ledger, data.reports, deduction).state === 'financial', deductionSaved: hasSavedFinancialReport(ledger, data.reports),
