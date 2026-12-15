@@ -74,5 +74,5 @@ it('shows applied prices and separates real zero and loss from incomplete costs'
   expect(host.textContent).toContain('待核成本');
   expect(host.textContent).toContain('部分待核');
   expect(host.textContent).toContain('¥3.80至 ¥4.02');
-  expect(host.querySelector('.danger-text').textContent).toBe('-¥10.022');
+  expect(host.querySelector('.danger-text').textContent).toBe('¥-10.02');
 });

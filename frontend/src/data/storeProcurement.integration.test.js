@@ -104,16 +104,16 @@ it('keeps one trend series per shop and reconciles main and procurement for a da
     const detail = withDetailProfit(await readLedgerPeriodSalesDetails({...scope,date:selectedDate}),analysis,selectedDate);
     expect(detail.stores).toHaveLength(2);
     expect(detail.stores.find(s => s.store === '甲')).toMatchObject({
-      revenueExact:'62',profitExact:'39.86',salesSources:{
-        main:{quantityExact:'2',revenueExact:'20',profitExact:'12.62'},
-        procurement:{quantityExact:'4',revenueExact:'42',profitExact:'27.24'},
+      revenueExact:'62',profitExact:'39.806',salesSources:{
+        main:{quantityExact:'2',revenueExact:'20',profitExact:'12.602'},
+        procurement:{quantityExact:'4',revenueExact:'42',profitExact:'27.204'},
       },
     });
     const childOnly = detail.stores.find(s => s.store === '乙');
     expect(Object.keys(childOnly.salesSources)).toEqual(['procurement']);
     expect(childOnly.salesSources.procurement).toMatchObject({revenueExact:'30',profitExact:null});
     expect(detail.totalsExact).toMatchObject({quantityExact:'8',revenueExact:'92',profitExact:null});
-    for (const [saleSource,revenue,profit,rate] of [['main','20','12.62','63.10%'],['procurement','42','27.24','64.86%']]) {
+    for (const [saleSource,revenue,profit,rate] of [['main','20','12.602','63.01%'],['procurement','42','27.204','64.77%']]) {
       const sourceScope = {...scope,store:'甲',saleSource};
       const sourceAnalysis = await readSalesProfitAnalysis({...sourceScope,daily:Boolean(selectedDate),includeDispatch:false});
       const scoped = withDetailProfit(await readLedgerPeriodSalesDetails({...sourceScope,date:selectedDate}),sourceAnalysis,selectedDate);
@@ -132,28 +132,28 @@ it('prices each store once, groups bills by SKU in adjacent store sheets and fre
   await expect(report()).rejects.toThrow(/缺少正式成本/);
   await manual('甲',2.999);await manual('乙',4);
   const original=await report();
-  expect(original.totalsExact).toMatchObject({quantityExact:'8',revenueExact:'92',purchaseCostExact:'25.94',warehouseCostExact:'5.6',profitExact:'60.46',dispatchQuantityExact:null});
+  expect(original.totalsExact).toMatchObject({quantityExact:'8',revenueExact:'92',purchaseCostExact:'25.994',warehouseCostExact:'5.6',profitExact:'60.406',dispatchQuantityExact:null});
   const book=XLSX.read(original.bytes,{type:'array',bookFiles:true,cellStyles:true});
   expect(book.SheetNames).toEqual(['汇总表','甲','甲代采','乙代采']);
   const sheet=book.Sheets['甲代采'];
   const table=worksheet=>XLSX.utils.sheet_to_json(worksheet,{header:1});
   expect(table(sheet)[0]).toEqual(table(book.Sheets['甲'])[0]);
   expect(table(sheet)[0]).toHaveLength(10);
-  expect([sheet.B2.v,sheet.D2.v,sheet.E2.v,sheet.G2.v,sheet.J2.v,sheet.J3.v]).toEqual(['0001',4,42,2.99,27.24,27.24]);
+  expect([sheet.B2.v,sheet.D2.v,sheet.E2.v,sheet.G2.v,sheet.J2.v,sheet.J3.v]).toEqual(['0001',4,42,2.999,27.204,27.204]);
   expect(sheet.H2.f).toBe('D2*G2');
   expect(book.Sheets['甲'].D2.v).toBe(2);
   for (let i=1; i<=book.SheetNames.length; i++)
     expect(new TextDecoder().decode(book.files['xl/worksheets/sheet'+i+'.xml'].content)).toContain('topLeftCell="A2"');
   const breakdown=XLSX.utils.sheet_to_json(book.Sheets['汇总表'],{header:1}).map(r=>r.slice(11,14));
-  expect(breakdown.slice(2,5)).toEqual([['甲',2,12.62],['甲代采',4,27.24],['甲 店合计',6,39.86]]);
+  expect(breakdown.slice(2,5)).toEqual([['甲',2,12.602],['甲代采',4,27.204],['甲 店合计',6,39.806]]);
   expect(book.Sheets['汇总表'].N5.f).toBe("'甲'!J3+'甲代采'!J3");
   expect(breakdown).toContainEqual(['乙代采',2,20.6]);
   expect(table(book.Sheets['汇总表']).flat().join(' ')).not.toContain('利润率');
-  expect((await readWorkspaceScopeSummary(workspaceId,ledger.id,'甲')).profit).toBe(39.86);
+  expect((await readWorkspaceScopeSummary(workspaceId,ledger.id,'甲')).profit).toBe(39.806);
   const deduction={workspaceId,period,ledgerId:ledger.id,kind:'deduction',mode:'manual',rows:['甲','乙'].map((store,i)=>({store,sourceRow:i+1,kind:'deduction',manual:true,signedAmountExact:'1'}))};
   await adoptMonthlySupplement(deduction,await previewMonthlySupplement(deduction));
   const formal=await report('financial');
-  expect(formal.totalsExact.profitExact).toBe('58.46');
+  expect(formal.totalsExact.profitExact).toBe('58.406');
   if (process.env.REPORT_QA_DIR) writeFileSync(process.env.REPORT_QA_DIR + '/synthetic-procurement.xlsx',formal.bytes);
   const storedFormal=await db.profitReports.get(formal.id);
   const restored=XLSX.read(await prepareReportDownload(storedFormal,{deductionRows:deduction.rows}),{type:'array'});
@@ -167,7 +167,7 @@ it('prices each store once, groups bills by SKU in adjacent store sheets and fre
     purchaseRecords:[{recordId:'price',warehouseSku:'WH',purchaseDate:'2026-12-01',quantity:10,unitPrice:1.8799}]});
   await toggleAccountingMode(workspaceId);
   await updateLedgerWarehouseRate(ledger.id,'0.8');
-  expect((await report()).totalsExact).toMatchObject({purchaseCostExact:'14.96',warehouseCostExact:'6.4',profitExact:'70.64'});
+  expect((await report()).totalsExact).toMatchObject({purchaseCostExact:'15.0392',warehouseCostExact:'6.4',profitExact:'70.5608'});
   const stored = await prepareReportDownload(await db.profitReports.get(original.id),{useStoredFile:true});
   expect(await sha256(stored)).toBe(await sha256(original.bytes));
 });

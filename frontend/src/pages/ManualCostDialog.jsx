@@ -5,7 +5,8 @@ import { Button, Modal } from "../components/UI";
 import { saveManualCostOverride, revokeManualCostOverride } from "../data/repositories/profitRepository";
 import { describeLedgerCostIdentityIssue } from '../domain/ledgerCostIdentity';
 import { previewRecoveredWarehouseCost, saveRecoveredWarehouseCost } from '../data/repositories/warehouseHistoryRecoveryRepository';
-import { formatCostPurchaseEvidence, formatAccountingUnitCost, formatManualUnitCost } from '../lib/profitPrecision';
+import PreciseAmount from "../components/PreciseAmount";
+import { formatCostPurchaseEvidence, formatManualUnitCost } from '../lib/profitPrecision';
 import { beginCostReview } from '../lib/costReviewActivity';
 
 function EmbeddedCostForm({ title, description, children, footer }) {
@@ -22,7 +23,7 @@ export default function ManualCostDialog({
   const protectedReadOnly = readOnly || costGuard.blocked;
   const identityIssue = row.decision?.identityIssue ?? row.costIdentityIssue;
   const identityConflict = identityIssue?.code === 'ledger_sku_skc_conflict';
-  const currentAmount = row.unitCost == null || row.decision?.eligibleForExactProfit === false ? "" : String(row.unitCost);
+  const currentAmount = row.unitCost == null || row.decision?.eligibleForExactProfit === false ? "" : String(row.decision?.unitCostExact ?? row.unitCostExact ?? row.unitCost);
   const effectiveSource = row.decision?.source ?? row.costSource;
   const erpApplied = hasEffectiveErpCost || effectiveSource === "erp";
   const hasManual = Boolean(row.manualOverride) || effectiveSource === "manual_override";
@@ -129,9 +130,9 @@ export default function ManualCostDialog({
   let evidence = children;
   if (viewFirst && !evidence) {
     const records = formatCostPurchaseEvidence(row);
-    let currentCost = "缺少有效成本";
-    if (currentAmount && erpApplied) currentCost = `ERP 已采用 · ${formatAccountingUnitCost(row.decision?.unitCostExact ?? currentAmount, ledger.accountingMode)}/件`;
-    else if (currentAmount && hasManual) currentCost = `人工更正 · ${formatAccountingUnitCost(row.decision?.unitCostExact ?? currentAmount, ledger.accountingMode)}/件`;
+    const currentCost = currentAmount && (erpApplied || hasManual)
+      ? <>{erpApplied ? 'ERP 已采用' : '人工更正'} · <PreciseAmount value={currentAmount} fraction={row.decision?.unitCostFraction ?? row.unitCostFraction} />/件</>
+      : '缺少有效成本';
     evidence = <div className="cost-detail-current">
       <strong>{currentCost}</strong>
       {records && <small className="cost-purchase-summary">{records}</small>}
@@ -154,7 +155,7 @@ export default function ManualCostDialog({
     </>}>
     {costGuard.blocked ? <p className="cost-correction-help" role="status"><strong>{costGuard.title}</strong><br />{costGuard.message}</p> : null}
     {row.manualCostConflict ? <p className="cost-correction-help" role="status">旧账本记录了不同的人工价（{row.manualCostConflict.map(formatManualUnitCost).join('、')}）。请核对并确认本月的单件成本。</p> : null}
-    {row.manualOverride?.approvedAmount != null && erpApplied && currentAmount !== '' ? <p className="cost-correction-help">已保存人工价 {formatManualUnitCost(row.manualOverride.approvedAmount)}/件，本次采用 ERP 价 {formatAccountingUnitCost(row.decision?.unitCostExact ?? currentAmount, ledger.accountingMode)}/件。</p> : null}
+    {row.manualOverride?.approvedAmount != null && erpApplied && currentAmount !== '' ? <p className="cost-correction-help">已保存人工价 {formatManualUnitCost(row.manualOverride.approvedAmount)}/件，本次采用 ERP 价 <PreciseAmount value={currentAmount} fraction={row.decision?.unitCostFraction ?? row.unitCostFraction} />/件。</p> : null}
     {canEdit && purchaseConfirmation ? <section className="cost-confirm-purchases" aria-label="确认采购原价">
       <div><strong>使用采购原价</strong><p>{purchaseConfirmation.description}</p></div>
       <Button variant="primary" disabled={saving} onClick={confirmPurchases}>{saving ? '正在保存…' : '确认采购价正确'}</Button>

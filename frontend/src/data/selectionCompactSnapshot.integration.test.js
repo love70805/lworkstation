@@ -148,8 +148,8 @@ it('projects only the current owned ERP adoption into full, compact and transact
   const read = () => getSelectionReferenceSnapshot();
   const compactRow = async () => (await getSelectionReferenceSnapshot({compact:true})).computedReferenceRows.find(row=>row.platformSku===platformSku);
   expect((await read()).adoptedErpCosts).toEqual([{ledgerId,period:'2026-08',store,platformSku,platformSkc,
-    unitCost:'1.07',sourceRecordId,warehouseRate:'0.41'}]);
-  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.07});
+    unitCost:'1.079',unitCostFraction:['1079','1000'],sourceRecordId,warehouseRate:'0.41'}]);
+  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.079});
   const { workspaceId: _owner, ...historicalCost } = cost;
   const invalid = await db.erpCostRows.add({...historicalCost,publishedAt:'2026-08-11',resolutionStatus:'missing'});
   expect((await read()).adoptedErpCosts).toEqual([]);
@@ -160,7 +160,7 @@ it('projects only the current owned ERP adoption into full, compact and transact
   expect(await compactRow()).toMatchObject({referenceUnitCost:null});
   await db.salesRows.update(oldSale, {workspaceId:'ANOTHER'});
   expect((await read()).adoptedErpCosts).toHaveLength(1);
-  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.07});
+  expect(await compactRow()).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.079});
   await db.salesRows.delete(oldSale);
   await db.costApprovals.add({id:'QA-OVERRIDE', ...scope, status:'approved', approvedAmount:0, currency:'CNY',
     approvedBy:'M', approvedAt:'2026-08-11', reason:'QA', referenceSnapshot:{kind:'manual_override',store}});
@@ -209,7 +209,7 @@ it('rechecks only the owning store’s current month while preserving historical
   const reads = vi.spyOn(db.erpCostRows, 'bulkGet');
   const current = async () => (await getSelectionPrestorageSnapshot()).rows.find(item=>item.platformSku===platformSku);
   const row = await current();
-  expect(row).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.07, averageSalePrice:1.16, referenceUnitProfit:-0.61});
+  expect(row).toMatchObject({referenceKind:'adopted_erp', referenceUnitCost:1.079, averageSalePrice:1.16, referenceUnitProfit:-0.619});
   expect(row.ledgerSalePrice).toEqual(buildSelectionReferenceRows(full).find(item=>item.platformSku===platformSku).ledgerSalePrice);
   expect((await getSelectionPrestorageAutomationSnapshot()).products[0].readiness.ready).toBe(true);
   await getProductEditorSnapshot({productId:'P'});
@@ -221,7 +221,7 @@ it('rechecks only the owning store’s current month while preserving historical
   expect((await current()).referenceUnitCost).toBeNull();
   expect(reads).not.toHaveBeenCalled();
   await db.costApprovals.update('OVERRIDE', {status:'revoked'});
-  expect((await current()).referenceUnitCost).toBe(1.07);
+  expect((await current()).referenceUnitCost).toBe(1.079);
   await db.erpCostBatches.update('C-SEP', {status:'voided'});
   reads.mockClear();
   expect((await current()).referenceUnitCost).toBeNull();

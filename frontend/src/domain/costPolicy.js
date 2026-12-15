@@ -1,12 +1,12 @@
 import Decimal from "decimal.js";
-import { accountingUnitCost, CostFraction } from "./profitAmounts";
+import { CostFraction } from "./profitAmounts";
 import { hasConfirmedZeroErpCost, weightedCostFraction } from "./erpPurchaseEvidence";
 import { canonicalPlatformSku, normalizePlatformSku } from "./identifiers";
 import { DEFAULT_CURRENCY } from "./erpCosts";
 import { validManualOverride } from "./manualCostOverride";
 import { isErpCostWithinPeriod } from "./erpCostPeriod";
 
-export const COST_POLICY_VERSION = "formal-cost-policy@14-applied-unit";
+export const COST_POLICY_VERSION = "formal-cost-policy@15-exact-unit";
 
 function text(value) {
   const normalized = String(value ?? "").trim();
@@ -53,6 +53,7 @@ function normalizeCandidate(candidate, expectedCanonicalSku, kind) {
     candidate: issues.length === 0 ? {
       ...candidate,
       id: text(candidate.id),
+      ...(kind === 'erp' ? { unitCostExact: amount.toFixed() } : {}),
       unitCost: kind === "erp" ? amount.toNumber() : amount.toDecimalPlaces(2, Decimal.ROUND_DOWN).toNumber(),
       currency,
     } : null,
@@ -112,14 +113,13 @@ function latestValidCost(items, kind) {
 }
 
 function selectedPrice(raw, mode, erpCost) {
-  // Select using source prices. Divide the weighted totals in integer cents
-  // only after summing, so neither an individual purchase nor a rounded
-  // quotient can move the applied price across a cent boundary.
-  const basis = mode === 'weighted' && erpCost && weightedCostFraction(erpCost);
-  const unit = basis
-    ? new CostFraction(BigInt(basis[0]) * 100n / BigInt(basis[1]), 100n).decimal()
-    : accountingUnitCost(raw).toFixed();
-  return { unitCost: Number(unit), unitCostExact: unit, accountingMode: mode };
+  // Keep the selected purchase ratio through multiplication and summation.
+  // A lowest-price candidate carries just the winning record.
+  const basis = erpCost && (mode === 'weighted' || erpCost.accountingMode === 'historical_lowest')
+    && weightedCostFraction(erpCost);
+  const unit = CostFraction.from(basis || raw).decimal();
+  return { unitCost: Number(unit), unitCostExact: unit, accountingMode: mode,
+    ...(basis ? { unitCostFraction: basis } : {}) };
 }
 
 export function resolveFormalCostDecision({

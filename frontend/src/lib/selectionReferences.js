@@ -103,7 +103,7 @@ function adoptedErpReference(costs, product, identity, salePrice, erpCatalog) {
   if (matches?.length !== 1) return null;
   const [cost] = matches;
   if (cost.unitCost == null || String(cost.unitCost).trim() === '' || !Number.isFinite(Number(cost.unitCost)) || Number(cost.unitCost) < 0) return null;
-  return { ...cost, id:cost.sourceRecordId, unitCost:Number(cost.unitCost), referenceKind:'adopted_erp', authoritativeSource:'erp' };
+  return { ...cost, id:cost.sourceRecordId, unitCostExact:cost.unitCost, unitCost:Number(cost.unitCost), referenceKind:'adopted_erp', authoritativeSource:'erp' };
 }
 
 export function buildSelectionReferenceRows({
@@ -261,6 +261,7 @@ export function buildSelectionReferenceRows({
       supplierNumbers: [...new Set((ledgerIdentitiesBySku.get(canonicalSku) ?? []).map(item => item.supplierNumber).filter(Boolean))],
       supplierName: supplierOffer?.supplierName || [...new Set((erpCatalog?.suppliers ?? []).map(item => item.supplierName).filter(Boolean))].join("、"),
       referenceUnitCost: referenceCost?.unitCost ?? null,
+      ...(referenceCost?.referenceKind === 'adopted_erp' ? { referenceUnitCostExact:referenceCost.unitCostExact, referenceUnitCostFraction:referenceCost.unitCostFraction } : {}),
       referenceKind: referenceCost?.referenceKind ?? null,
       authoritativeSource: referenceCost?.authoritativeSource ?? null,
       referenceCostId: referenceCost?.id ?? null,

@@ -14,8 +14,8 @@ it('writes full numeric product and signed deduction amounts',()=>{
  const book=XLSX.read(buildProfitReportWorkbook({report,products:rows,dispatchRows,deductionRows:[{...deductionRows[0],signedAmountExact:'-2.3456'}]}).bytes,{type:'array',cellStyles:true});
  const sheet=book.Sheets['合成甲店'];
  expect(XLSX.utils.sheet_to_json(sheet,{header:1})[0]).toEqual(['SKC','SKU','属性','件数','销售额','1688单号','单件平均成本','总件数成本','仓储成本','利润']);
- for(const [address,value] of Object.entries({E2:123.4567,G2:13.4567,H2:26.9134,I2:0.6789,J2:-2.3456,J4:-4.6912}))expect(sheet[address]).toMatchObject({t:'n',v:value,z:'0.00##'});
- expect(sheet.G2.w).toBe('13.4567');expect(sheet.H2.w).toBe('26.9134');
+ for(const [address,value] of Object.entries({E2:123.4567,G2:13.4567,H2:26.9134,I2:0.6789,J2:-2.3456,J4:-4.6912}))expect(sheet[address]).toMatchObject({t:'n',v:value,z:/^[GHJ]/.test(address) ? '0.00' : '0.00##'});
+ expect(sheet.G2.w).toBe('13.46');expect(sheet.H2.w).toBe('26.91');
  expect(book.Sheets['代发表'].G1.v).toBe('汇总数量');expect(book.Sheets['代发表'].H1.v).toBe('总价');expect(book.Sheets['代发表'].H2).toMatchObject({t:'n',v:863.8,w:'863.80'});
  expect(book.Sheets['扣款'].D2).toMatchObject({t:'n',v:-2.3456,w:'-2.35',z:'0.00'});
  expect(book.Sheets['汇总表']['!merges'][0].e.c).toBe(9);
@@ -126,7 +126,7 @@ it.each(['pre_deduction','financial'])("exports one text order per SKU without a
  expect(book.SheetNames).toEqual(['汇总表','合成甲店','合成乙店','代发表',...(kind==='financial'?['扣款']:[])]);
  expect(new TextDecoder().decode(result.bytes)).not.toContain('name="核算采购"');
  expect(result.templateVersion).toBe(REPORT_TEMPLATE_VERSION);
- expect(result.templateVersion).toBe("profit-zebra@24-deduction-display");
+ expect(result.templateVersion).toBe("profit-zebra@25-cost-display");
  const summaryRows=XLSX.utils.sheet_to_json(book.Sheets["汇总表"],{header:1});
  rows.forEach((row,index)=>{
   const summary=summaryRows.find(cells=>cells[1]===row.platformSku);

@@ -9,7 +9,7 @@ vi.mock('../data/repositories/workspaceCostObservation', () => ({ readWorkspaceC
 let root, host;
 const ledger = {id:'L/1',period:'2030-01', accountingMode:'weighted'};
 const scope = {workspaceId:'W',selected:ledger,store:'all'};
-const product = {platformSku:'SKU',platformSkc:'SKC',store:'01',costSource:'manual_override',unitCostExact:'0',quantityExact:'2',purchaseCostExact:'0',revenueExact:'10',warehouseCostExact:'1.4',profitExact:'8.6'};
+const product = {platformSku:'SKU',platformSkc:'SKC',store:'01',costSource:'manual_override',unitCostExact:'0.00123',quantityExact:'2',purchaseCostExact:'0.00246',revenueExact:'10',warehouseCostExact:'1.4',profitExact:'8.59754'};
 const rows=[product,{...product,store:'02',unitCostExact:null,purchaseCostExact:null,profitExact:null}];
 async function open(value) {
   await act(async () => { const details = host.querySelector('details'); details.open = value; details.dispatchEvent(new Event('toggle')); });
@@ -42,8 +42,8 @@ it('reads the selected month lazily, distinguishes missing from zero and opens t
   expect(items[1].textContent).toContain('待核');
   readObservationEvidence.mockResolvedValue({raw:'0.00123',reason:'实价'});
   await act(async () => host.querySelector('.cost-check-row').click());
-  await vi.waitFor(() => expect(host.textContent).toContain('不足 0.01 元'));
-  expect(host.textContent).toContain('截取到分');
+  await vi.waitFor(() => expect(host.textContent).toContain('采用单价 ¥0.00123'));
+  expect(host.textContent).toContain('按原值核算');
   expect(host.textContent).toContain('计入利润的采购成本');
   await act(async () => host.querySelector('.cost-source-detail button').click());
   const params = new URLSearchParams(navigate.mock.calls[0][0].split('?')[1]);
@@ -76,7 +76,7 @@ it('opens only the chosen sales source when a shop sells the same SKU directly a
   await act(async () => root.render(<MonthlyCostDetails scope={scope} refresh={0} navigate={navigate} />));
   await open(true);
   await waitFor('.cost-check-row');
-  const buttons = host.querySelectorAll('.cost-check-row button');
+  const buttons = host.querySelectorAll('.cost-check-row th button');
   for (const [index, label, source] of [[0, '主店', 'main'], [1, '代采', 'procurement']]) {
     expect(buttons[index].closest('tr').textContent).toContain(label);
     await act(async () => buttons[index].click());

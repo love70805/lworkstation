@@ -6,25 +6,25 @@ import { reconcileErpCostRows } from './erpCosts';
 const record = (recordId, unitPrice, patch = {}) => ({ recordId, warehouseSku: 'WH', quantity: 2, unitPrice, purchaseDate: '2026-01-10', ...patch });
 const cost = purchaseRecords => ({ id: 1, platformSku: 'SKU', platformSkc: 'SKC', warehouseSku: 'WH', evidenceComplete: true, purchaseRecords, publishedAt: '2026-10-01' });
 
-it.each([[8,5,'erp'],[3,3,'manual_override'],[0,0,'manual_override'],[0.0000001,0,'manual_override'],[5,5,'manual_override']])('compares manual %s with eligible ERP five in lowest mode', (amount, result, source) => {
+it.each([[8,5,'erp'],[3,3,'manual_override'],[0,0,'manual_override'],[0.0000001,0.0000001,'manual_override'],[5,5,'manual_override']])('compares manual %s with eligible ERP five in lowest mode', (amount, result, source) => {
   const scope = { workspaceId: 'W', ledgerId: 'L', store: '甲', platformSku: 'SKU' };
   const manualOverride = { ...scope, id: 'A', status: 'approved', currency: 'CNY', approvedAmount: amount, approvedBy: 'finance', approvedAt: '2026-11-01', reason: '实价', referenceCost: { kind: 'manual_override', store: '甲' } };
   const erpCost = { id: 'ERP', platformSku: 'SKU', platformSkc: 'SKC', unitCost: 5, resolutionStatus: 'resolved', currency: 'CNY' };
   const selection = { ...scope, manualOverride, erpCost };
-  expect(resolveLedgerCostDecision(selection)).toMatchObject({ source:'manual_override', unitCost:amount < 0.01 ? 0 : amount, approvalId:'A' });
+  expect(resolveLedgerCostDecision(selection)).toMatchObject({ source:'manual_override', unitCost:amount, approvalId:'A' });
   expect(resolveLedgerCostDecision({ ...selection, accountingMode:'historical_lowest' })).toMatchObject({ source, unitCost:result, sourceRecordId:source === 'erp' ? 'ERP' : 'A' });
   const identity = buildLedgerSkuIdentityIndex([{ platformSku:'SKU', platformSkc:'OTHER' }]).get('SKU');
-  expect(resolveLedgerCostDecision({ ...selection, identity, accountingMode:'historical_lowest' })).toMatchObject({ source:'manual_override', unitCost:amount < 0.01 ? 0 : amount });
+  expect(resolveLedgerCostDecision({ ...selection, identity, accountingMode:'historical_lowest' })).toMatchObject({ source:'manual_override', unitCost:amount });
 });
 
-it('compares original prices before applying the same cent cutoff to either source', () => {
+it('compares and applies original prices even when the cent portions are equal', () => {
   const scope = {workspaceId:'W', ledgerId:'L',store:'甲',platformSku:'SKU'};
   const manualOverride = {...scope,id:'M',status:'approved',currency:'CNY',approvedAmount:4.139,approvedBy:'finance',approvedAt:'2030-01-01',
     reason:'原始单价',referenceCost:{kind:'manual_override',store:'甲'}};
   const erpCost = {id:'E',platformSku:'SKU',unitCost:4.131,resolutionStatus:'resolved'};
   const apply = accountingMode => resolveFormalCostDecision({...scope,manualOverride,erpCost,accountingMode});
-  expect(apply('weighted')).toMatchObject({source:'manual_override',unitCostExact:'4.13'});
-  expect(apply('historical_lowest')).toMatchObject({source:'erp',unitCostExact:'4.13'});
+  expect(apply('weighted')).toMatchObject({source:'manual_override',unitCostExact:'4.139'});
+  expect(apply('historical_lowest')).toMatchObject({source:'erp',unitCostExact:'4.131'});
   expect(erpCost.unitCost).toBe(4.131);
   expect(manualOverride.approvedAmount).toBe(4.139);
 });
@@ -45,7 +45,7 @@ it('compares the original totals on opposite sides of a cent before applying the
     record('below', 1.3, { quantity: 1, totalPrice: '1.299999999999999999999999', amountBasis: 'purchase_total' }),
   ])])[0];
   expect(minimum.selectedRecordIds).toEqual(['below']);
-  expect(resolveFormalCostDecision({ platformSku: 'SKU', erpCost: minimum }).unitCost).toBe(1.29);
+  expect(resolveFormalCostDecision({ platformSku: 'SKU', erpCost: minimum }).unitCostExact).toBe('1.299999999999999999999999');
 });
 
 it('selects the all-time minimum including purchases after the ledger month without changing source evidence', () => {
@@ -76,8 +76,8 @@ it('keeps the minimum price attached to its actual 1688 or purchase order number
 it('preserves a tiny positive minimum through formal profit cost resolution', () => {
   const minimum = historicalLowestCosts([cost([record('tiny', 0.000001, { purchaseOrderNo: 'QA-TINY' })])])[0];
   expect(minimum.unitCost).toBe(0.000001);
-  expect(resolveFormalCostDecision({ platformSku: 'SKU', erpCost: minimum })).toMatchObject({ eligibleForExactProfit: true, unitCost: 0 });
-  expect(resolveFormalCostDecision({ platformSku: 'SKU', erpCost: { ...minimum, accountingMode: 'weighted' } })).toMatchObject({eligibleForExactProfit:true,unitCost:0});
+  expect(resolveFormalCostDecision({ platformSku: 'SKU', erpCost: minimum })).toMatchObject({ eligibleForExactProfit: true, unitCost: 0.000001 });
+  expect(resolveFormalCostDecision({ platformSku: 'SKU', erpCost: { ...minimum, accountingMode: 'weighted' } })).toMatchObject({eligibleForExactProfit:true,unitCost:0.000001});
   expect(reconcileErpCostRows({ workspaceId: 'W', expectedSkus: [{ platformSku: 'SKU', platformSkc: 'SKC' }], costRows: [minimum] }).matches[0]).toMatchObject({ status: 'matched', unitCost: 0.000001 });
 });
 

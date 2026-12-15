@@ -96,7 +96,8 @@ export async function selectionAdoptedErpCosts({heads, ledgerById, costConflicts
         const decision = resolveFormalCostDecision({workspaceId:ledger.workspaceId, ledgerId, period:ledger.period,
           accountingMode:'weighted', store, platformSku, erpCost:cost});
         if (decision.source === 'erp') results.push({ledgerId, period:ledger.period, store, platformSku, platformSkc,
-          unitCost:decision.unitCostExact, sourceRecordId:cost.id, warehouseRate:projected.warehouseRate ?? '0.7'});
+          unitCost:decision.unitCostExact, ...(decision.unitCostFraction ? {unitCostFraction:decision.unitCostFraction} : {}),
+          sourceRecordId:cost.id, warehouseRate:projected.warehouseRate ?? '0.7'});
       }
     }
   }

@@ -7,15 +7,17 @@ import { salesSourceNames, salesSourceOf } from '../domain/procurementIdentity';
 import { groupedAmount, groupedCurrency as money } from '../domain/profitAmounts';
 import { productProfitHref } from '../lib/trendNavigation';
 import { Button } from './UI';
+import PreciseAmount from './PreciseAmount';
 import '../styles/ledgerChecks.css';
 
 const pageSize = 6;
 const source = row => row.unitCostExact == null ? '待核' : row.costSource === 'erp' ? 'ERP 采购' : '人工更正';
-const amount = value => value == null ? <span className="check-pending">待核</span> : money(value);
+const amount = (value, fraction, label) => value == null ? <span className="check-pending">待核</span>
+  : <PreciseAmount value={value} fraction={fraction} label={label} />;
 const rowId = r => JSON.stringify([r.store, salesSourceOf(r), r.platformSku, r.platformSkc, r.supplierNumber, r.attribute]);
 
 function unitNote(snapshot, row) {
-  if (row.unitCostExact !== '0') return source(row);
+  if (row.unitCostExact !== '0') return Number(row.unitCostExact) < 0.01 ? '不足 1 分 · ' + source(row) : source(row);
   const cost = snapshot.costs?.get(String(row.costSourceRecordId));
   const raw = row.costSource === 'manual_override'
     ? snapshot.approvals?.get(String(row.costApprovalId))?.approvedAmount
@@ -41,7 +43,7 @@ function SourceDetails({snapshot, row, navigate}) {
     {missing ? <p>{row.costIdentityIssue ? describeLedgerCostIdentityIssue(row.costIdentityIssue) : '尚未取得可用单价。核齐前不计商品利润。'}</p> : <>
       {result?.row !== row ? <p role="status">正在读取来源…</p> : result.error ? <p role="alert">{result.error}</p> : <>
         {evidence.basis && <p>采购凭证金额 {money(evidence.basis.amount)} · 采购件数 {groupedAmount(evidence.basis.quantity)}</p>}
-        <p>原始单价 {money(evidence.raw)}{Number(evidence.raw) > 0 && Number(row.unitCostExact) === 0 && '（不足 0.01 元）'} · 采用单价 {money(row.unitCostExact)}（截取到分）</p>
+        <p>采用单价 {money(row.unitCostExact)} · 按原值核算，表内显示两位小数</p>
         {evidence.reason && <p>{evidence.date} · {evidence.reason}</p>}
         {evidence.warehouseSku && <p>仓库 SKU {evidence.warehouseSku}</p>}
         {evidence.orders && <p>采购单号 {evidence.orders}</p>}
@@ -94,10 +96,10 @@ function ObservationRows({scope, refresh, navigate}) {
               <span>{row.platformSku}<small>{row.attribute || row.platformSkc}</small></span>
             </button></th>
             <td>{row.store}<small>{saleSourceName}</small></td>
-            <td>{amount(row.unitCostExact)}{row.unitCostExact != null && <small>{unitNote(snapshot,row)}</small>}</td>
+            <td>{amount(row.unitCostExact, row.unitCostFraction)}{row.unitCostExact != null && <small>{unitNote(snapshot,row)}</small>}</td>
             <td>{groupedAmount(row.quantityExact)}</td>
-            <td>{amount(row.purchaseCostExact)}</td>
-            <td className={Number(row.profitExact) < 0 ? 'danger-text' : ''}>{amount(row.profitExact)}</td>
+            <td>{amount(row.purchaseCostExact, row.purchaseCostFraction, '总采购成本')}</td>
+            <td className={Number(row.profitExact) < 0 ? 'danger-text' : ''}>{amount(row.profitExact, row.profitFraction, '商品利润')}</td>
           </tr>
           {show && <tr><td colSpan={6}><SourceDetails snapshot={snapshot} row={row} navigate={navigate} /></td></tr>}
           </Fragment>;

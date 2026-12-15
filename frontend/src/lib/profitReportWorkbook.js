@@ -1,5 +1,5 @@
 import { selectedPurchaseBasis } from "../domain/erpPurchaseEvidence";
-import { CostFraction, Exact } from "../domain/profitAmounts";
+import { CostFraction, Exact, needsCostRatio } from "../domain/profitAmounts";
 import { exactSum, FINAL_FILE_TEMPLATES, REPORT_DOWNLOAD_FORMAT, REPORT_TEMPLATE_VERSION, sha256 } from "../domain/profitReports";
 import { profitOrderNumberForExport } from "./profitOrderDisplay";
 import { groupProfitExportProducts, mergeArchivedSkcSheet, mergeProfitSkcRows } from './profitSkcLayout';
@@ -82,12 +82,12 @@ const number = (value,format=3) => {
   const code = places <= 2 ? 3 : amount.e < -10 ? '0.00############E+00' : '0.00' + '#'.repeat(places - 2);
   return { value:amount.toFixed(), format:code, number:true, amount:true };
 };
+const costNumber = value => ({ ...number(value), displayCents: true });
 const profitNumber = value => {
   const cell = number(value);
-  return { ...cell, loss: Number(cell.value) < 0 };
+  return { ...cell, displayCents: true, loss: Number(cell.value) < 0 };
 };
 const deductionNumber = value => ({value,format:0,number:true,deduction:true,displayCents:true});
-const netProfitNumber = value => ({...profitNumber(value),displayCents:true});
 const storeOrder = new Intl.Collator('zh-CN', {numeric:true});
 const byStore = (a,b) => storeOrder.compare(String(a.store), String(b.store));
 const headers = values => values.map(value=>({value,header:true,format:0,align:'center'}));
@@ -138,23 +138,24 @@ export function profitReportSheetWidths(sheet,name){
   if(name==='扣款'&&sheet?.D1?.v==='扣款金额')return sheet.E1?.v==='实际店铺'?[26,27,25,21,12,2,12,21]:deductionWidths;
   return null;
 }
-// New decisions store the applied unit in G. Only historical decisions
-// with an untruncated ratio can use the original ERP quotient here.
+// Numeric units can be inspected in the formula bar. For a repeating
+// average, show the actual division instead of an approximate decimal.
 function productCostCells(row) {
-  const unit = number(row.unitCostExact);
-  const basis = row.unitCostFraction && row.accountingMode === 'weighted' && row.costPurchaseRecords?.length
-    && selectedPurchaseBasis(row.costPurchaseRecords);
-  if (basis && basis.amount.length + basis.quantity.length < 8000
-      && CostFraction.from(basis.amount).dividedBy(basis.quantity).decimal() === unit.value) {
-    unit.formula = basis.amount + '/' + basis.quantity;
+  const unit = costNumber(row.unitCostExact);
+  if (needsCostRatio(unit.value, row.unitCostFraction)) {
+    const basis = row.costPurchaseRecords?.length && selectedPurchaseBasis(row.costPurchaseRecords);
+    if (basis && basis.amount.length + basis.quantity.length < 8000
+        && CostFraction.from(basis.amount).dividedBy(basis.quantity).decimal() === unit.value) {
+      unit.formula = basis.amount + '/' + basis.quantity;
+    }
   }
-  const cost = number(row.purchaseCostExact);
+  const cost = costNumber(row.purchaseCostExact);
   if (row.accountingMode) cost.formula = 'D{row}*G{row}';
   return [unit, cost];
 }
 function productTotalRow(products, label = '合计') {
   return bandRow([text(label), null, null, number(exactSum(products,'quantityExact'),2),
-    number(exactSum(products,'revenueExact')), null, null, number(exactSum(products,'purchaseCostExact')),
+    number(exactSum(products,'revenueExact')), null, null, costNumber(exactSum(products,'purchaseCostExact')),
     number(exactSum(products,'warehouseCostExact')), profitNumber(exactSum(products,'profitExact'))]);
 }
 function productRows(products) {
@@ -167,7 +168,7 @@ function productRows(products) {
   return [headers(productHeaders), ...details, productTotalRow(products)];
 }
 function storeDeductionRows(store) {
-  return [['扣款', deductionNumber(store.deductionExact)], ['扣后利润', netProfitNumber(store.financialProfitExact)]]
+  return [['扣款', deductionNumber(store.deductionExact)], ['扣后利润', profitNumber(store.financialProfitExact)]]
     .map(([label, amount]) => bandRow([text(label), ...Array(8).fill(null), amount]));
 }
 function groupedProductRows(products, sections, financial) {
@@ -229,7 +230,7 @@ export function buildProfitReportWorkbook({report,products,dispatchRows=[],deduc
         {...profitNumber(group.total.profitExact),formula:group.sections.map(section => section.profitRef).join('+')}]));
     }
   }
-  const right=[[],headers(["店铺","销量",hasProcurement?"商品利润":"利润"]),...breakdown,bandRow([text(hasProcurement?'商品合计（含代采）':'商品合计'),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,netProfitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
+  const right=[[],headers(["店铺","销量",hasProcurement?"商品利润":"利润"]),...breakdown,bandRow([text(hasProcurement?'商品合计（含代采）':'商品合计'),number(totals.quantityExact,2),profitNumber(totals.productProfitExact)]),[],headers(["项目","数量（件）","金额（元）"]),dispatchSummary,...(financial?[[text("扣款"),null,deductionNumber(totals.deductionExact)]]:[]),bandRow([text(financial?"扣后利润合计":"利润合计"),null,profitNumber(financial?totals.profitExact:totals.preDeductionExact)])];
   const summary = {name:'汇总表',rows:combine(groupedProductRows(products,sections,financial && !legacyLayout),right,11),
     widths:[...productWidths,2,16,12,20],alignment:[null,null,null,'center','right',null,'right','right','right','right',null,null,'center','right']};
   const sheets = [summary,...storeSheets];

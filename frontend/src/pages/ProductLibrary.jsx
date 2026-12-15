@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import PreciseAmount from '../components/PreciseAmount';
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, BarChart3, Boxes, CheckCircle2, RefreshCw, Copy, Download, GitMerge, Image, Inbox, Pencil, Plus, Search, Settings2, Tag, Trash2, WalletCards, Warehouse, X } from "lucide-react";
 import AppShell from "../components/AppShell";
@@ -494,7 +495,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       accessorKey: "cost", header: "SKU 参考成本",
       meta: { headerStyle: { width: 178, textAlign: 'right' }, renderSku: sku => <span className="product-cost-line">
         {sku.unitCost == null ? <Badge tone="warning">待补</Badge> : <>
-          <strong className="mono money-cell">{money(sku.unitCost, ["erp", "erp_reference"].includes(sku.source) ? 4 : 2)}</strong>
+          <strong className="mono money-cell"><PreciseAmount value={sku.unitCostExact ?? sku.unitCost} fraction={sku.unitCostFraction} label="参考单件成本" /></strong>
           <Badge tone={sku.source === "erp" ? "success" : ["manual_confirmed", "erp_reference"].includes(sku.source) ? "info" : "neutral"}>
             {catalogSourceLabels[sku.source] ?? "参考"}
           </Badge>
@@ -512,7 +513,7 @@ function ProductLibraryView({ workspaceId, view, headers, catalogRead, statusRea
       meta: { headerStyle: { width: 132, textAlign: 'right' }, renderSku: sku =>
         <span className={`product-profit-line ${sku.referenceUnitProfit == null ? "" : sku.referenceUnitProfit < 0 ? "danger-text" : "success-text"}`}>
           {sku.referenceUnitProfit == null ? <span className="pending-text">待成本/售价</span> : <>
-            <strong className="mono">{money(sku.referenceUnitProfit)}</strong><small>{percent(sku.referenceProfitRate)}</small>
+            <strong className="mono"><PreciseAmount value={sku.referenceUnitProfit} label="参考单件利润" /></strong><small>{percent(sku.referenceProfitRate)}</small>
           </>}
         </span> },
     },

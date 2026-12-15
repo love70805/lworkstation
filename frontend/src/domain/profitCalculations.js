@@ -3,7 +3,7 @@ import { Exact, purchaseAmounts } from "./profitAmounts";
 import { assertDomain } from "./errors";
 import { DEFAULT_CURRENCY } from "./erpCosts";
 
-export const PROFIT_FORMULA_VERSION = "monthly-profit@7-applied-unit";
+export const PROFIT_FORMULA_VERSION = "monthly-profit@8-exact-unit";
 export const DEFAULT_WAREHOUSE_RATE = 0.7;
 
 function finiteDecimal(value, label) {
@@ -25,7 +25,7 @@ function calculateValues({ revenue, quantity, unitCost, warehouseRate, penalty, 
   const revenueValue = inputAmount(revenue, "销售金额");
   const quantityValue = finiteDecimal(quantity, "销量");
   const rawCost = finiteDecimal(unitCost, "单件成本");
-  const costValue = decision ? rawCost : rawCost.toDecimalPlaces(erpPrecision ? 4 : 2, Decimal.ROUND_DOWN);
+  const costValue = preserveInputs ? rawCost : rawCost.toDecimalPlaces(erpPrecision ? 4 : 2, Decimal.ROUND_DOWN);
   const warehouseRateValue = inputAmount(warehouseRate, "仓储费率");
   const penaltyValue = inputAmount(penalty, "扣款");
 
@@ -101,7 +101,7 @@ export function calculateReferenceProfitLine({
   const values = calculateValues({
     revenue,
     quantity,
-    unitCost: referenceCost.unitCost ?? referenceCost.amount,
+    unitCost: referenceCost.unitCostExact ?? referenceCost.unitCost ?? referenceCost.amount,
     erpPrecision: ["erp", "erp_history", "adopted_erp"].includes(referenceCost.referenceKind ?? referenceCost.kind),
     preserveInputs: referenceCost.referenceKind === "adopted_erp",
     warehouseRate,

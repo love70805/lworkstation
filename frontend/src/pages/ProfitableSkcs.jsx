@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
-import { amountText as amount, trendMoney } from '../domain/profitAmounts';
+import PreciseAmount from '../components/PreciseAmount';
+import { trendMoney } from '../domain/profitAmounts';
 import { linkTrendRow, trendSearchTerm } from '../domain/trendCatalog';
 import { profitableSkcs } from '../domain/salesProfitAnalysis';
 
@@ -32,7 +33,7 @@ function SkcEntry({ item, productId, onOpenProduct, onOpenProfit, hasDispatch, e
     </button>
     {expanded && <div className="sales-skc-expanded"><dl>
       {hasDispatch && <><div><dt>销售商品利润</dt><dd>{trendMoney(item.salesProfit)}</dd></div><div><dt>代发节省</dt><dd>{item.dispatchQuantity} 件 · {trendMoney(item.dispatch)}</dd></div></>}
-      {item.minUnit != null && <div><dt>单件成本</dt><dd>¥{amount(item.minUnit,2)}{item.minUnit !== item.maxUnit && '–' + amount(item.maxUnit,2)}</dd></div>}
+      {item.minUnit != null && <div><dt>单件成本</dt><dd><PreciseAmount value={item.minUnit} />{item.minUnit !== item.maxUnit && <>–<PreciseAmount value={item.maxUnit} /></>}</dd></div>}
       <div><dt>采购成本</dt><dd title={item.purchase}>{trendMoney(item.purchase)}</dd></div>
     </dl>
       {onOpenProfit && <button className="inline-link" type="button" data-trend-action="profit" aria-label={'查看 ' + item.skc + ' 的月度利润明细'} onClick={() => onOpenProfit(item.skc,item.stores)}>查看月度利润明细 ›</button>}

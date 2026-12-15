@@ -518,12 +518,29 @@ describe("product editing workflow", () => {
     expect(await db.salesRows.toArray()).toEqual(original);
   });
 
-  it("pads short prices without hiding precise or very small costs", async () => {
+  it("shows two decimals and reveals small costs on request", async () => {
     const costs = ['3.5', '0.9347', '0.0000000198'].map((unit, i) => ({ store: String(i), period: '2026-11', unit }));
     await act(async () => root.render(<AccountingCosts costs={costs} reference={{}} />));
     expect([...container.querySelectorAll('strong')].map(el => [el.textContent, el.title])).toEqual([
-      ['¥3.50', '3.5'], ['¥0.9347', '0.9347'], ['¥0.0000000198', '0.0000000198'],
+      ['¥3.50', '3.5'], ['¥0.93', '0.9347'], ['¥0.00', '0.0000000198'],
     ]);
+    await act(async () => container.querySelectorAll('.precise-amount')[1].click());
+    expect(document.querySelector('.amount-details').textContent).toContain('¥0.0000000198');
+  });
+
+  it("separates precision details from the existing product profit link", async () => {
+    const costs = ['2.50','2.504'].map((unit,i) => ({ store:String(i), period:'2030-01', ledgerId:'L', unit }));
+    const route = createMemoryRouter([{ path:'/', element:<AccountingCosts costs={costs} reference={{}}
+      profitLink={cost => '/profit?store='+cost.store} skuLabel="Test" /> }]);
+    await act(async () => root.render(<RouterProvider router={route} />));
+    const links = container.querySelectorAll('a.catalog-profit-link');
+    expect(links[0].textContent).toContain('¥2.50');
+    expect(links[1].getAttribute('href')).toBe('/profit?store=1');
+    expect(links[1].querySelector('button')).toBeNull();
+    await act(async () => container.querySelector('button.precise-amount').click());
+    expect(document.querySelector('.amount-details').textContent).toContain('¥2.504');
+    expect(route.state.location.pathname).toBe('/');
+    route.dispose();
   });
 
   it("shows an adopted ERP fallback once and never applies it to a different shop or month", async () => {

@@ -53,13 +53,29 @@ it('reflects individually opening and closing the entire result set and jumps to
   expect(host.querySelector('.profit-groups-pagination').textContent).toContain('4 / 4 页');
 });
 
-it('keeps the exact cents and sub-cent digits in grouped positive sales and losses', async () => {
+it('shows the original ratio for a repeating unit and keeps a real zero distinct', async () => {
+  const groups = indexProfitRowsBySkc([{store:'甲', groupSkc:'A', platformSku:'SKU', qty:3, finalizable:true,
+    unitCost:1/3, unitCostExact:'0.' + '3'.repeat(80), unitCostFraction:['1','3'], purchaseCostExact:'1', profitExact:'0'}]);
+  await render({groups});
+  const button = host.querySelector('button.precise-amount');
+  expect(button.textContent).toBe('¥0.33');
+  await act(async () => button.click());
+  expect(document.querySelector('.amount-details').textContent).toContain('1 ÷ 3');
+  expect(host.querySelector('.profit-positive').textContent).toBe('¥0.00');
+});
+
+it('displays grouped costs to cents and keeps the original amount accessible', async () => {
   const groups = indexProfitRowsBySkc([{store: '甲', groupSkc: 'A', platformSku: 'SKU1', qty: 1400,
     revenueExact: '23456.7891', warehouseCostExact:'123.4567', purchaseCostExact:'24567.8924', finalizable: true, profitExact: '-1234.56'}]);
   await render({ groups });
   const row = host.querySelector('.profit-group-summary');
-  expect([...row.cells].slice(1).map(cell => cell.textContent)).toEqual(['1,400','¥23,456.7891','—','¥24,567.8924','¥123.4567','¥-1,234.56','成本已齐']);
+  expect([...row.cells].slice(1).map(cell => cell.textContent)).toEqual(['1,400','¥23,456.7891','—','¥24,567.89','¥123.4567','¥-1,234.56','成本已齐']);
   expect(row.querySelector('.profit-negative').textContent).toBe('¥-1,234.56');
+  await act(async () => row.querySelector('button.precise-amount').click());
+  expect(document.querySelector('.amount-details').textContent).toContain('24567.8924');
+  expect(row.querySelector('.profit-group-toggle').getAttribute('aria-expanded')).toBe('false');
+  await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  expect(document.querySelector('.amount-details')).toBeNull();
 });
 
 it('summarizes only visible groups, then refreshes the active page when a row changes', async () => {

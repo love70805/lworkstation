@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/ledger-readiness-2-7-0",
+  "integrationBranch": "codex/unit-cost-precision-2-7-1",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.6.9",
-      "commit": "48104e30cbfa91b7f1c0ce8904e7d56c99d9e9a4"
+      "module": "main-after-release-2.7.0",
+      "commit": "367b16d53e2b712b21627713af18cd4ab0d3dacd"
     }
   ]
 }

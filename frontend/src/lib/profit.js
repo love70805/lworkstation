@@ -90,6 +90,8 @@ export function summarizeProfitGroups(groups, cache) {
       missingCount: variants.filter((row) => !row.finalizable).length,
       quantityExact: summary.exactTotals.quantity,
       revenueExact: summary.exactTotals.revenue,
+      purchaseCostFraction: allFinalizable ? summary.purchaseCostFraction : null,
+      profitFraction: allFinalizable ? summary.profitFraction : null,
       purchaseCostExact: allFinalizable ? summary.exactTotals.purchaseCost : null,
       warehouseCostExact: summary.exactTotals.warehouseCost,
       profitExact: allFinalizable ? summary.exactTotals.profit : null,
