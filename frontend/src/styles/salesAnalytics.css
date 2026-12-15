@@ -152,6 +152,10 @@
 }
 .sales-pin-value, .sales-change { display: grid; align-content: start; gap: 4px; color: var(--text-muted); font-size: 13px; }
 .sales-pin-value time { color: var(--text); font-weight: 600; }
+.sales-shop-pin-values {
+  display: flex; flex-wrap: wrap; align-self: center; gap: 6px 18px; font-size: 13px; color: var(--text-muted);
+}
+.sales-shop-pin-values b { color: var(--text); font-weight: 600; }
 .sales-pin-value strong { font-size: 21px; line-height: 1.25; font-weight: 700; color: var(--primary); }
 .sales-pin-actions { display: flex; gap: 4px; align-items: center; grid-column: -2; grid-row: 1; align-self: center; }
 .sales-pin-actions button:last-child { display: grid; place-items: center; width: 28px; height: 28px; background: none; color: var(--text-muted); border: 0; border-radius: 6px; cursor: pointer; }
@@ -169,7 +173,7 @@
 .sales-pin-breakdown { border-top: 1px solid var(--border); padding-top: 7px; font-size: 13px; }
 @container (max-width: 719px) {
   .sales-analytics .sales-pin-line { grid-template-columns: minmax(0,1fr) auto; }
-  .sales-date-comparison { grid-column: 1/-1; }
+  .sales-date-comparison, .sales-shop-pin-values { grid-column: 1/-1; }
   .sales-change:first-child { padding-left: 0; border: 0; }
   .sales-comparison-note { margin-left: 0; }
   .sales-analytics.is-analysis .sales-heading-controls { width: 100%; gap: 8px; }
@@ -261,9 +265,19 @@
 .sales-no-ledger { display: grid; place-items: center; height: 100%; color: var(--text-muted); background: var(--surface-hover); font-size: 11px; white-space: nowrap; }
 .sales-month-group { flex: 1 1 0; position: relative; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); cursor: pointer; }
 .sales-month-group + .sales-month-group { border-inline-start: 1px solid var(--border); }
+.sales-month-group.is-store-comparison { cursor: default; }
 .sales-month-group:has(.sales-month-open:focus-visible) { background: var(--primary-soft); }
 .sales-month-open { position: absolute; inset: 0 0 -24px; width: 100%; border: 0; border-radius: 0; padding: 0; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
 .sales-month-open > span { position: absolute; bottom: 2px; inset-inline: 0; text-align: center; font-size: 11px; white-space: nowrap; }
+/* In a store comparison only the month label opens the aggregate. */
+.is-store-comparison .sales-month-open {
+  top: auto; left: 50%; right: auto; transform: translateX(-50%); width: max-content; padding-block: 3px;
+}
+.is-store-comparison .sales-month-open > span { position: static; }
+.is-store-comparison .sales-month-column[aria-pressed="true"] {
+  background: var(--primary-soft); box-shadow: inset 0 -3px var(--primary);
+}
+.is-store-comparison .sales-month-column[aria-pressed="true"] .sales-column-name { color: var(--primary); font-weight: 700; }
 .sales-month-open:hover > span, .sales-month-open:focus-visible > span { color: var(--primary); text-decoration: underline; }
 .sales-month-columns { display: flex; gap: 3px; height: 100%; margin: 0 6px; pointer-events: none; }
 .sales-month-column { position: relative; height: 100%; flex: 1; min-width: 3px; pointer-events: auto; color: var(--text); background: transparent; border: 0; padding: 0; font: inherit; }
