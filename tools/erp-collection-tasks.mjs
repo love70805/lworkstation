@@ -23,6 +23,7 @@ export function collectionScopeHash(request) {
   return hash({ workspaceId: request.workspaceId, ledgerId: request.ledgerId, ledgerPeriod: request.ledgerPeriod,
     ledgerVersion: request.ledgerVersion ?? null,
     ...(request.requestKind === 'catalog' ? {sourceProductIds:request.sourceProductIds.toSorted(),catalogOnly:true} : {}),
+    ...(request.discoveryTargets ? { discoveryTargets: request.discoveryTargets } : {}),
     ...(request.historyMappings?.length ? { historyMappings: request.historyMappings } : {}),
     skcs: [...new Set((request.platformSkcs ?? []).map(item => canonical(item?.platformSkc ?? item)))].sort(),
     skus: (request.expectedSkus ?? []).map(item => [canonical(item.platformSku), canonical(item.platformSkc), canonical(item.store ?? item.storeName)]).sort((a,b) => stable(a).localeCompare(stable(b))),
@@ -251,6 +252,7 @@ export function handleCollectionTaskRequest(records, { method, url, payload = {}
       createdAt: timestamp(now), updatedAt: timestamp(now), instanceId, batches: [] };
     if (coordinated) Object.assign(task, { executionProtocol: 2, catalogMode: payload.catalogMode === 'after_costs' ? 'after_costs' : 'on_demand', runMode: 'cost',
       ...(payload.costFlow === 'task' ? { costFlow: 'task' } : {}), ...(payload.executionTarget === 'desktop' ? { executionTarget: 'desktop' } : {}) });
+    if (request.discoveryTargets) task.discoverVariants = true;
     if (catalogOnly) Object.assign(task,{catalogOnly:true,phase:'catalog',runMode:'catalog'});
     const batchSize = catalogOnly ? 20 : task.costFlow === 'task' ? Math.max(1, skcs.length) : coordinated ? COST_BATCH_SIZE : 20;
     for (let i = 0; i < skcs.length; i += batchSize) task.batches.push({ batchId: `${task.taskId}:${i / batchSize + 1}`, platformSkcs: skcs.slice(i,i+batchSize), status: catalogOnly ? 'catalog' : 'pending', attemptId: null });
@@ -509,6 +511,12 @@ export function recordDirectCatalogDelivery(batch, request, envelope) {
     const key = canonical(row.platformSkc);
     if (!pending.has(key)) pending.set(key, new Set());
     pending.get(key).add(canonical(row.platformSku));
+  }
+  if (request.discoveryTargets) {
+    const groups = new Map(envelope.catalog.discovery.map(group => [canonical(group.platformSkc), group]));
+    batch.catalogUnmatchedSkcs = batch.platformSkcs.filter(skc => !groups.get(canonical(skc))?.complete);
+    batch.catalogDeliveryId = envelope.deliveryId;
+    return;
   }
   for (const row of envelope.catalog.rows) {
     pending.get(canonical(row.platformSkc))?.delete(canonical(row.platformSku));

@@ -233,6 +233,43 @@ function skcs(values) {
   if (!result.size) throw new Error("ERP \u8D44\u6599\u8BF7\u6C42\u81F3\u5C11\u9700\u8981\u4E00\u4E2A\u5DF2\u7ECF\u786E\u8BA4\u7684\u5E73\u53F0 SKC\u3002");
   return [...result.values()];
 }
+function discoveryScope(value, skcScope, sourceProductIds) {
+  if (value.discoveryTargets == null) return {};
+  if (value.ledgerId || value.sourceRequestId || !Array.isArray(value.discoveryTargets) || unique(value.missingGroups).sort().join(",") !== "directory,mappings" || !value.idempotencyKey?.startsWith("variants:")) throw new Error("\u540C\u6B3E\u67E5\u8BE2\u4EC5\u652F\u6301\u72EC\u7ACB\u5546\u54C1\u6863\u6848\u4EFB\u52A1\u3002");
+  const remaining = new Set(skcScope), sources = new Set(sourceProductIds);
+  const discoveryTargets = value.discoveryTargets.map((item) => {
+    const platformSkc = normalizePlatformSkc(item.platformSkc);
+    const productId = required(item.productId, "\u6765\u6E90\u5546\u54C1");
+    if (!remaining.delete(canonicalPlatformSkc(platformSkc)) || !sources.delete(productId)) throw new Error("\u540C\u6B3E\u67E5\u8BE2\u7684\u5546\u54C1\u5F52\u5C5E\u6216\u8303\u56F4\u91CD\u590D\u3002");
+    return { productId, platformSkc, store: required(item.store, "\u5E97\u94FA"), platform: required(item.platform, "\u9500\u552E\u5E73\u53F0") };
+  });
+  if (remaining.size || sources.size) throw new Error("\u540C\u6B3E\u67E5\u8BE2\u7F3A\u5C11\u5546\u54C1\u6216\u5E97\u94FA\u3002");
+  return { discoveryTargets };
+}
+function validateDiscovery(input, scope, request) {
+  if (input.discovery == null && !request?.discoveryTargets) return null;
+  if (input.platformScopePolicy !== "ledger_platform_pair" || !Array.isArray(input.discovery) || request && !request.discoveryTargets || input.rows.length || input.ledgerId) throw new Error("\u540C\u6B3E\u67E5\u8BE2\u56DE\u6267\u4E0E\u6863\u6848\u4EFB\u52A1\u4E0D\u7B26\uFF0C\u8BF7\u4F7F\u7528\u65B0\u7248\u52A9\u624B\u91CD\u8BD5\u3002");
+  const remaining = new Set(scope);
+  const groups = input.discovery.map((group) => {
+    const platformSkc = normalizePlatformSkc(group.platformSkc);
+    const parent = canonicalPlatformSkc(platformSkc);
+    if (!remaining.delete(parent) || !Array.isArray(group.rows) || !Array.isArray(group.conflicts)) throw new Error("\u540C\u6B3E\u6620\u5C04\u8D85\u51FA\u8BF7\u6C42\u8303\u56F4\u6216\u91CD\u590D\u3002");
+    for (const row of group.rows) {
+      if (canonicalPlatformSkc(row?.platformSkc) !== parent) throw new Error("\u540C\u6B3E\u6620\u5C04\u542B\u5176\u4ED6 SKC\u3002");
+      normalizePlatformSku(row.platformSku);
+      normalizeWarehouseSku(row.warehouseSku);
+    }
+    const rows = normalizeErpCatalogMappings(group.rows);
+    if (rows.some((row) => !row.platformSku || !row.warehouseSku || !row.platformSkc) || group.rows.some((row) => ["platformSku", "platformSkc", "warehouseSku"].some((key) => typeof row[key] !== "string"))) throw new Error("\u540C\u6B3E\u67E5\u8BE2\u542B\u65E0\u6548\u6807\u8BC6\u3002");
+    const directoryComplete = group.directoryComplete === true;
+    const conflicts = unique(group.conflicts);
+    const skus = new Set(rows.map((row) => canonicalPlatformSku(row.platformSku)));
+    if (conflicts.some((id) => !skus.has(canonicalPlatformSku(id)))) throw new Error("\u540C\u6B3E\u51B2\u7A81\u8BB0\u5F55\u8D85\u51FA\u672C\u6B3E\u8303\u56F4\u3002");
+    return { platformSkc, directoryComplete, complete: directoryComplete && group.complete === true && rows.length > 0, conflicts, rows };
+  });
+  if (remaining.size) throw new Error("\u540C\u6B3E\u67E5\u8BE2\u7F3A\u5C11\u90E8\u5206\u5546\u54C1\u56DE\u6267\u3002");
+  return groups;
+}
 function validateErpCatalogRequest(value) {
   if (!value || value.kind !== ERP_CATALOG_REQUEST_KIND) throw new Error("ERP \u8D44\u6599\u8BF7\u6C42\u7C7B\u578B\u4E0D\u53D7\u652F\u6301\u3002");
   const platformSkcs = skcs(value.platformSkcs);
@@ -253,7 +290,7 @@ function validateErpCatalogRequest(value) {
   const id = required(value.id ?? value.requestId, "ERP \u8D44\u6599\u8BF7\u6C42 ID");
   const supersedesRequestId = optional(value.supersedesRequestId);
   if (supersedesRequestId === id) throw new Error("ERP \u8D44\u6599\u8BF7\u6C42\u4E0D\u80FD\u66FF\u4EE3\u81EA\u8EAB\u3002");
-  return { kind: ERP_CATALOG_REQUEST_KIND, id, requestId: id, workspaceId: normalizeWorkspaceId(value.workspaceId), ledgerId: optional(value.ledgerId), ledgerPeriod: period(value.ledgerPeriod), platformSkcs, confirmedSkus: [...confirmed.values()], sourceRequestId, sourceProductIds, missingGroups, supersedesRequestId, catalogVersion: ERP_CATALOG_VERSION, idempotencyKey: required(value.idempotencyKey, "ERP \u8D44\u6599\u5E42\u7B49\u6807\u8BC6"), requestedAt: timestamp(value.requestedAt, "ERP \u8D44\u6599\u8BF7\u6C42\u65F6\u95F4") };
+  return { ...discoveryScope(value, scope, sourceProductIds), kind: ERP_CATALOG_REQUEST_KIND, id, requestId: id, workspaceId: normalizeWorkspaceId(value.workspaceId), ledgerId: optional(value.ledgerId), ledgerPeriod: period(value.ledgerPeriod), platformSkcs, confirmedSkus: [...confirmed.values()], sourceRequestId, sourceProductIds, missingGroups, supersedesRequestId, catalogVersion: ERP_CATALOG_VERSION, idempotencyKey: required(value.idempotencyKey, "ERP \u8D44\u6599\u5E42\u7B49\u6807\u8BC6"), requestedAt: timestamp(value.requestedAt, "ERP \u8D44\u6599\u8BF7\u6C42\u65F6\u95F4") };
 }
 function buildErpCatalogRequest(value = {}) {
   return validateErpCatalogRequest({ ...value, kind: ERP_CATALOG_REQUEST_KIND, requestedAt: value.requestedAt ?? (/* @__PURE__ */ new Date()).toISOString() });
@@ -315,6 +352,7 @@ function validateErpCatalogInboxEnvelope(value, { request = null, expectedWorksp
   const scope = new Set(platformSkcs.map(canonicalPlatformSkc));
   if (trustedRequest && platformSkcs.some((skc) => !trustedRequest.platformSkcs.some((target) => canonicalPlatformSkc(target) === canonicalPlatformSkc(skc)))) throw new Error("ERP \u8D44\u6599\u8FD4\u56DE\u6269\u5927\u4E86\u5DF2\u767B\u8BB0\u7684 SKC \u8303\u56F4\u3002");
   if (!Array.isArray(input.rows)) throw new Error("ERP \u8D44\u6599\u884C\u5FC5\u987B\u4E3A\u6570\u7EC4\u3002");
+  const discovery = validateDiscovery(input, scope, trustedRequest);
   const rowsByKey = /* @__PURE__ */ new Map();
   for (const source of input.rows) {
     const platformSku = normalizePlatformSku(source?.platformSku), platformSkc = normalizePlatformSkc(source?.platformSkc), warehouseSku = normalizeWarehouseSku(source?.warehouseSku);
@@ -340,6 +378,10 @@ function validateErpCatalogInboxEnvelope(value, { request = null, expectedWorksp
   if (warehouseEvidence.some((entry) => !warehouses.has(entry.canonicalWarehouseSku))) throw new Error("ERP \u8D44\u6599\u91C7\u8D2D\u8BC1\u636E\u8D85\u51FA\u5DF2\u786E\u8BA4\u4ED3\u5E93\u6620\u5C04\u3002");
   const coverage = normalizeErpCatalogCoverage(input.coverage);
   const catalog = { format: ERP_CATALOG_BATCH_FORMAT, formatVersion: ERP_CATALOG_VERSION, catalogVersion: ERP_CATALOG_VERSION, batchId: required(input.batchId, "ERP \u8D44\u6599\u6279\u6B21 ID"), workspaceId, ledgerId: optional(input.ledgerId), ledgerPeriod, requestId, generatedAt: timestamp(input.generatedAt, "ERP \u8D44\u6599\u91C7\u96C6\u65F6\u95F4"), query: { unit: "platform_skc", platformSkcs }, coverage, rows, warehouseEvidence, status: Object.values(coverage).every((group) => group.state === "complete") ? "completed" : rows.length ? "partial" : "retry_required" };
+  if (discovery) {
+    catalog.discovery = discovery;
+    catalog.status = discovery.every((item) => item.complete) ? "completed" : "partial";
+  }
   const deliveryId = required(value.deliveryId, "ERP \u8D44\u6599\u6295\u9012 ID");
   if (input.platformScopePolicy === "ledger_platform_pair") catalog.platformScopePolicy = input.platformScopePolicy;
   return { envelope: { type: ERP_CATALOG_MESSAGE_TYPE, source: "erp-assistant-v8", format: ERP_CATALOG_INBOX_FORMAT, formatVersion: ERP_CATALOG_VERSION, deliveryId, sentAt: timestamp(value.sentAt, "ERP \u8D44\u6599\u6295\u9012\u65F6\u95F4"), transport: required(value.transport ?? "local-http", "ERP \u8D44\u6599\u4F20\u8F93\u65B9\u5F0F"), catalog }, catalog, rows, warehouseEvidence, deliveryId, workspaceId, requestId };

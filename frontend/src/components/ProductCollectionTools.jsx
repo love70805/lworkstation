@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import VariantDiscovery from './VariantDiscovery';
 import { Archive, ChevronDown, CloudDownload } from 'lucide-react';
 import { Button, Panel } from './UI';
 import { useErpCollectionTasks } from '../hooks/useErpCollectionTasks';
@@ -29,7 +30,7 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
   const [launching, setLaunching] = useState(false);
   const [managing, setManaging] = useState(null);
   const lastTask = useRef(null);
-  const scopes = collection.tasks.filter(task => task.workspaceId === workspaceId && !['stopped', 'invalidated'].includes(task.status)
+  const scopes = collection.tasks.filter(task => !task.discoverVariants && task.workspaceId === workspaceId && !['stopped', 'invalidated'].includes(task.status)
     && task.batches?.length && (task.catalogOnly || task.batches.every(batch => batch.deliveryId))).map(describeTask)
     .sort((a, b) => a.priority - b.priority || String(b.task.ledgerPeriod).localeCompare(String(a.task.ledgerPeriod))
       || b.size - a.size || String(b.task.createdAt).localeCompare(String(a.task.createdAt)));
@@ -115,6 +116,7 @@ export default function ProductCollectionTools({ workspaceId, prestorageGroups, 
       title="按当前筛选从 ERP 补取名称、图片、属性和供应商链接，保留人工填写的资料和核算成本"
       disabled={!prestorageGroups.length || cannotStart}
       onClick={() => startPrestorage(prestorageGroups)}>补取 ERP 档案 · {prestorageGroups.length} 款</Button>}
+    {prestorageGroups && <VariantDiscovery workspaceId={workspaceId} groups={prestorageGroups} disabled={filterPending || busy}/>}
     <Button id="product-archive-entry" className="product-archive-toggle" icon={Archive} aria-expanded={open}
     aria-controls={open ? 'product-archive-collection' : undefined} onClick={() => setManaging(!open)}>
     获取商品档案<ChevronDown size={14} aria-hidden="true" />

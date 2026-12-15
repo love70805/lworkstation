@@ -108,6 +108,11 @@
                 if (reported == null || reported !== data.length) throw new Error('mapping_count_mismatch');
                 if (data.some(item => key(item?.associatedProductId) !== key(warehouseSku))) throw new Error('mapping_warehouse_mismatch');
                 const catalogMappings = policy.normalizeCatalogMappings(data, warehouseSku);
+                // A missing identity must not disappear as if it were a duplicate.
+                if (run.discoverVariants && catalogMappings.length < data.length
+                    && data.some(item => !policy.normalizeCatalogMappings([item], warehouseSku).length)) {
+                    throw new Error('mapping_identity_missing');
+                }
                 const result = { catalogMappings, mappings: policy.normalizeMappings(catalogMappings), complete: true, reasons: [], erpResponse, recordCount: data.length };
                 setCache(cacheKey, result);
                 return result;
@@ -146,10 +151,56 @@
             return { results: [...results.values()], complete: !reasons.length, reasons: unique(reasons), pageCount, recordCount,
                 targets: targetStates, failures: targetStates.filter(target => !target.complete).map(({ platformSkc, platformSku, message, erpResponse }) => ({ erpResponse, ...(platformSkc ? { platformSkc } : { platformSku }), message })) };
         }
+        // A discovery never reads purchases, workbooks or financial cache entries.
+        // Keep all shop observations until the client has checked them for conflicts.
+        async function discover(scope, run) {
+            const directoryState = await directory(scope, run, { refreshSkcs: scope });
+            const warehouses = new Map();
+            const parents = new Map();
+            let done = 0;
+            await targets(directoryState.results, 5, async (product, lane) => {
+                const state = await mappings(product.warehouseSku, run, true);
+                warehouses.set(key(product.warehouseSku), { product, state });
+                for (const row of state.catalogMappings) {
+                    const id = key(row.platformSku);
+                    if (!parents.has(id)) parents.set(id, new Set());
+                    parents.get(id).add(key(row.platformSkc));
+                }
+                onProgress('核对同款规格', ++done, directoryState.results.length, { lane, active: false, unit: '个仓库 SKU' });
+            }, run);
+            const discovery = directoryState.targets.map(target => {
+                const rows = [], conflicts = new Set();
+                let complete = target.complete;
+                for (const warehouse of target.warehouseSkus) {
+                    const entry = warehouses.get(key(warehouse));
+                    if (!entry?.state.complete) complete = false;
+                    if (!entry) continue;
+                    for (const row of entry.state.catalogMappings) {
+                        if (key(row.platformSkc) !== key(target.platformSkc)) continue;
+                        if (parents.get(key(row.platformSku)).size > 1) conflicts.add(row.platformSku);
+                        rows.push({ ...row, productName: row.productName || entry.product.name,
+                            imageUrl: row.imageUrl || entry.product.imageUrl });
+                    }
+                }
+                return { platformSkc: target.platformSkc, directoryComplete: target.complete, complete: complete && rows.length > 0,
+                    conflicts: [...conflicts], rows };
+            });
+            const attemptedAt = new Date().toISOString();
+            const coverage = Object.fromEntries(GROUPS.map(group => {
+                const directory = group === 'directory', requested = directory || group === 'mappings';
+                const missingCount = requested ? discovery.filter(item => !(directory ? item.directoryComplete : item.complete)).length : 0;
+                return [group, { state: !requested ? 'unavailable' : missingCount ? 'partial' : 'complete',
+                    reasons: !requested ? ['not_requested'] : missingCount ? [group + '_incomplete'] : [],
+                    attemptedAt, pageCount: directory ? directoryState.pageCount : 0, missingCount,
+                    recordCount: directory ? directoryState.recordCount : group === 'mappings' ? discovery.reduce((n, item) => n + item.rows.length, 0) : 0 }];
+            }));
+            return { discovery, coverage, results: [], warehouseEvidence: { warehouses: [] } };
+        }
         async function collectScoped(querySkcs, run, initial = { results: [], warehouseEvidence: { warehouses: [] } }) {
             const scope = unique((Array.isArray(querySkcs) ? querySkcs : []).map(value => String(value).trim())).filter(Boolean);
             if (!scope.length) throw new Error('资料请求缺少已确认平台 SKC。');
             const platformTargets = policy.platformScope(run.expectedSkus, scope);
+            if (run.discoverVariants && run.task?.catalogOnly) return discover(scope, run);
             const attemptedAt = new Date().toISOString();
             const coverage = Object.fromEntries(GROUPS.map(group => [group, { state: 'complete', reasons: [], attemptedAt, pageCount: 0, recordCount: 0, missingCount: 0 }]));
             const mark = (group, reason, missing = 1) => { coverage[group].state = 'partial'; coverage[group].reasons.push(reason); coverage[group].missingCount += missing; };
