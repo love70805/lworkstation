@@ -314,7 +314,30 @@ export function SalesGroupedMonthChart(props) {
   return <GroupedPlot {...props}/>;
 }
 
-function GroupedPlot({ months, metric, scale, hiddenStores = noHiddenStores, onSelect, mode = 'comparison', chartWindow, onWindowChange, showRangeShortcuts }) {
+function PinnedMonthStore({ month, row, metric, outside, onOpen, onClear }) {
+  const label = metric === 'profitExact' && month.hasDispatch ? '利润贡献' : metricLabel[metric];
+  const store = /店(?:铺)?$/.test(row.store) ? row.store : row.store + ' 店';
+  return <div className="sales-pin-line sales-shop-pin" aria-live="polite">
+    <div className="sales-pin-value">
+      <span><time>{month.period}</time> · {store} · {label}{outside && '（已固定，图外）'}</span>
+      <strong>{metric === 'marginExact' ? salesMarginText(row) : trendAmount(row[metric],metric)}</strong>
+    </div>
+    <div className="sales-shop-pin-values">
+      {metric !== 'revenueExact' && <span>销售原额 <b>{trendAmount(row.revenueExact,'revenueExact')}</b></span>}
+      {metric !== 'quantityExact' && <span>销量 <b>{trendAmount(row.quantityExact,'quantityExact')}</b></span>}
+      {(metric === 'marginExact' || metric === 'profitExact' && month.hasDispatch) &&
+        <span>销售商品利润 <b>{trendAmount(salesProductProfit(row),'profitExact')}</b></span>}
+      {metric === 'profitExact' && month.hasDispatch &&
+        <span>代发节省 <b>{row.dispatchRecorded === false ? '未录入' : trendAmount(row.dispatchAmountExact ?? '0','profitExact')}</b></span>}
+    </div>
+    <div className="sales-pin-actions">
+      <button type="button" className="sales-open-pinned" onClick={onOpen}>查看明细</button>
+      <button type="button" aria-label="取消固定" title="取消固定" onClick={onClear}><X size={16}/></button>
+    </div>
+  </div>;
+}
+
+function GroupedPlot({ months, metric, scale, hiddenStores = noHiddenStores, monthPin, onPin, onSelect, mode = 'comparison', chartWindow, onWindowChange, showRangeShortcuts }) {
   const root = useRef(null), width = useChartWidth(root);
   const { anchor, entryRatio, events } = useChartHover(hoveredMonthColumn);
   const names = useMemo(() => [...new Map(months.flatMap(month => month.monthlySegments ?? []).map(item=>[salesStoreKey(item.store),item.store])).values()]
@@ -324,6 +347,11 @@ function GroupedPlot({ months, metric, scale, hiddenStores = noHiddenStores, onS
   const activeKey = !view.dragging && anchor?.isConnected && anchor.closest('[data-period-key]')?.dataset.periodKey;
   const visible = useMemo(() => months.slice(view.start, view.start + view.size), [months, view.start, view.size]);
   const active = visible.find(month => month.ledgerId === activeKey);
+  // Only keep the identity. Amounts can change after a recalculation or metric switch.
+  const pinnedMonth = mode === 'comparison' && monthPin && !hiddenStores.includes(monthPin.shop)
+    ? months.find(item => item.ledgerId === monthPin.ledgerId && !item.missingLedger && !item.missingStore && item.coverage !== 'unknown') : null;
+  const pinnedRow = pinnedMonth?.monthlySegments?.find(row => salesStoreKey(row.store) === monthPin.shop
+    && row.revenueExact != null && row.key !== 'legacy-total');
   const combo = metric === 'marginExact', barMetric = salesBarMetric(metric);
   // A line can follow the same shop or the combined result over time. Different
   // shops in a month have no chronological order, so compare their dots only.
@@ -363,15 +391,20 @@ function GroupedPlot({ months, metric, scale, hiddenStores = noHiddenStores, onS
           const recorded = new Map((unknown ? [] : month.monthlySegments ?? []).map(item=>[salesStoreKey(item.store),item]));
           const segments = names.map(name => byStore.get(salesStoreKey(name)) ?? recorded.get(salesStoreKey(name)) ?? { key: salesStoreKey(name), store: name, [barMetric]: null });
           const monthLabel = month.period + '：' + (month.missingLedger ? '未导入' : unknown ? '数据待查' : salesPair(month.monthTotalsExact, metric, month.hasDispatch)) + (month.isCurrent && month.cutoff ? ' · 截至 '+month.cutoff : '');
-          return <div key={month.ledgerId} role="group" data-period-key={month.ledgerId} data-trend-index={view.start + index} data-missing={month.missingLedger || undefined} className={'sales-month-group' + (active === month ? ' is-selected' : '')} aria-label={monthLabel}
-            onClick={event=>onSelect(month,event.target.closest('[data-chart-store]')?.dataset.chartStore)} {...events}>
-            <button type="button" className="sales-month-open" aria-label={monthLabel+'，查看当月店铺'}><span>{labels[index]}{labels[index] && month.isCurrent && month.cutoff && pitch>110 ? ' · 截至'+Number(month.cutoff.slice(-2))+'日' : ''}{!unknown && metric==='profitExact' && month.monthTotalsExact.profitExact==null && pitch>70 ? ' · 待核' : ''}</span></button>
+          return <div key={month.ledgerId} role="group" data-period-key={month.ledgerId} data-trend-index={view.start + index} data-missing={month.missingLedger || undefined} className={'sales-month-group' + (mode === 'comparison' ? ' is-store-comparison' : '') + (active === month ? ' is-selected' : '')} aria-label={monthLabel}
+            onClick={mode === 'overview' ? () => onSelect(month) : undefined} {...events}>
+            <button type="button" className="sales-month-open" aria-label={monthLabel+'，查看当月店铺'}
+              onClick={mode === 'comparison' ? () => onSelect(month) : undefined}><span>{labels[index]}{labels[index] && month.isCurrent && month.cutoff && pitch>110 ? ' · 截至'+Number(month.cutoff.slice(-2))+'日' : ''}{!unknown && metric==='profitExact' && month.monthTotalsExact.profitExact==null && pitch>70 ? ' · 待核' : ''}</span></button>
             {month.missingLedger ? <span className="sales-no-ledger">{pitch < 16 ? '' : pitch < 45 ? '缺' : '未导入'}</span> :
             <span className="sales-month-columns">{segments.map(segment => {
-              const canOpen = mode==='comparison' && segment.revenueExact!=null && segment.key!=='legacy-total';
-              const Column = canOpen ? 'button' : 'span';
+              const canPin = mode === 'comparison' && segment.revenueExact != null && segment.key !== 'legacy-total';
+              const shop = salesStoreKey(segment.store);
+              const Column = canPin ? 'button' : 'span';
               return <Column className="sales-month-column" key={segment.key}
-                {...(canOpen ? {type:'button','data-chart-store':salesStoreKey(segment.store),'aria-label':month.period+' · '+segment.store+' · '+salesPair(segment,metric,month.hasDispatch)+'，查看该店商品'} : {})}>
+                {...(canPin ? { type:'button', 'data-chart-store':shop,
+                  'aria-label':month.period+' · '+segment.store+' · '+salesPair(segment,metric,month.hasDispatch)+'，固定该店数据',
+                  'aria-pressed':pinnedMonth === month && monthPin.shop === shop,
+                  onClick:() => onPin({ ledgerId:month.ledgerId, shop }) } : {})}>
               <ProfitLevel combo={combo}>
                 {segment[barMetric] == null
                   ? !combo && <span className="sales-unknown-mark" style={{ top: Math.min(scale.zero, 94) + '%' }}>·</span>
@@ -394,6 +427,8 @@ function GroupedPlot({ months, metric, scale, hiddenStores = noHiddenStores, onS
     </div>
     <TrendChartWindow view={view} showRangeShortcuts={showRangeShortcuts} first={visible[0]?.period} last={visible.at(-1)?.period} />
     {visible.length === 1 && months.length > 1 && <MonthSummary combo={combo} month={visible[0]} />}
+    {pinnedRow && <PinnedMonthStore month={pinnedMonth} row={pinnedRow} metric={metric}
+      outside={!visible.includes(pinnedMonth)} onOpen={() => onSelect(pinnedMonth, monthPin.shop)} onClear={() => onPin(null)}/>}
     {active && <SalesChartTooltip anchor={anchor} entryRatio={entryRatio}><div className="sales-hover-summary" role="status">
       <strong>{active.period}{activeStore ? ' · '+activeStore.store : ''}</strong>
       {activeStore ? <><span>{salesPair(activeStore,metric,active.hasDispatch)}</span>

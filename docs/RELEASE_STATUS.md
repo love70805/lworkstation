@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.6.9 稳定版
+
+「趋势图表」按月对比店铺时，单击柱子固定该店数据，点「查看明细」进入该店商品明细。点击柱间空白不会跳转，点月份文字可查看当月店铺汇总。[使用指南](USER_GUIDE.md#在趋势图表中对账) · [2.6.9 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.9)
+
 ## 2.6.8 稳定版
 
 在预存区或已入库商品详情查找同款的 ERP 映射。按平台 SKU 预览新增规格，共用仓库 SKU 的规格可分别选择。确认后只补入所选规格，保留人工资料、原台账和历史报告。[使用指南](USER_GUIDE.md#怎么找同款里还没卖过的规格) · [2.6.8 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.6.8)

@@ -49,6 +49,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   const [marginPage, setMarginPage] = useState(initial.marginPage ?? 0);
   const [expandedMarginShops, setExpandedMarginShops] = useState(initial.expandedMarginShops ?? []);
   const [pinnedDate, setPinnedDate] = useState(initial.pinnedDate ?? null);
+  const [monthPin, setMonthPin] = useState(initial.monthPin ?? null);
   if (!workspaceColors.has(workspaceId)) workspaceColors.set(workspaceId, new Map());
   const colorAssignments = useRef(workspaceColors.get(workspaceId));
   const positions = useRef(new Map()), pendingRestore = useRef(null);
@@ -244,6 +245,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
     if (selection) clearDetail();
     if (keys && !keys.some(key => storeKeys.includes(key))) holdChartLayout();
     if (marginFocus?.shop != null && keys && !keys.includes(marginFocus.shop)) { setMarginFocus(null); setMarginPage(0); }
+    if (monthPin && keys && !keys.includes(monthPin.shop)) setMonthPin(null);
     setIncludedStores(keys);
   }
   function toggleMarginShop(shop) {
@@ -255,13 +257,13 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   function changeProduct(next) {
     if (next === platformSkc) return;
     holdChartLayout(); clearDetail();
-    setProduct(next); setListStates({}); setMarginPage(0); setMarginFocus(null);
+    setMonthPin(null); setProduct(next); setListStates({}); setMarginPage(0); setMarginFocus(null);
     setExpandedMarginShops([]); positions.current.clear();
   }
   function changeRange(next) {
     holdChartLayout();
     clearDetail();
-    setMonthFilter(next);
+    setMonthPin(null); setMonthFilter(next);
     setMarginFocus(null);
     setMarginPage(0);
     setPinnedDate(null);
@@ -301,6 +303,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
   function changePeriod(next) {
     remember(); pendingRestore.current = null; setSelection(next);
     if (next.date) setPinnedDate(next.date);
+    else if (monthPin && next.directStore === monthPin.shop) setMonthPin({ ledgerId: next.ledgerId, shop: monthPin.shop });
   }
   async function changeStore(next) {
     setSelection(null); setStoreError(''); setChanging(true);
@@ -342,7 +345,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       hasStoreSelection: true, missingStores: knownZero ? [] : missingStores };
   }, [details, detailScope, selection, profitData, selectedMonth, preferredMetric]);
   function checkpoint(anchor) {
-    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,platformSkc,productQuery,marginPage,marginFocus,expandedMarginShops,pinnedDate,includedStores,hiddenStores,listStore,listStates,productView,anchor });
+    saveTrendCheckpoint(historyEntry,scope,{ preferredMetric,view,selection,monthMode,monthFilter,chartWindow,platformSkc,productQuery,marginPage,marginFocus,expandedMarginShops,pinnedDate,monthPin,includedStores,hiddenStores,listStore,listStates,productView,anchor });
   }
   useEffect(() => {
     if (homePreference) saveTrendCheckpoint(homePreference, scope, {
@@ -436,7 +439,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
       {home ? <button className="sales-explore" type="button" onClick={()=>explore()}>趋势分析<ArrowUpRight size={16} aria-hidden="true" /></button> :
         <div className="sales-heading-controls">
           {!daily && <div className="sales-range-fields is-detail"><label>月图<select aria-label="月度模式" value={monthMode}
-            onChange={event => { clearDetail(); setMonthMode(event.target.value); setChartWindow(null); }}>
+            onChange={event => { clearDetail(); setMonthPin(null); setMonthMode(event.target.value); setChartWindow(null); }}>
             <option value="comparison">店铺对比</option><option value="overview">仅看合计</option>
           </select></label></div>}
           <div className="sales-range-fields is-detail"><label>图表范围<select aria-label="趋势月份" value={activeRange ?? ''} onChange={event=>changeRange(event.target.value)}>
@@ -445,7 +448,7 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
           </select></label></div>
           <div className="segmented-control sales-period-switch" role="group" aria-label="趋势周期">
             {[['daily','按日'],['monthly','按月']].map(([id,label])=><button type="button" key={id} value={id} aria-pressed={view===id}
-              onClick={()=>{if(view!==id){holdChartLayout();clearDetail();setView(id);setChartWindow(null);setMarginPage(0);setPinnedDate(null);}}}>{label}</button>)}
+              onClick={()=>{if(view!==id){holdChartLayout();clearDetail();setView(id);setMonthPin(null);setChartWindow(null);setMarginPage(0);setPinnedDate(null);}}}>{label}</button>)}
           </div>
         </div>}
     </header>
@@ -504,8 +507,13 @@ function ScopedSalesAnalytics({ workspaceId, ledgerId, ledgers = empty, store, s
         {daily ? <SalesMonthChart key={rangeLabel} showRangeShortcuts={activeRange !== 'all'} months={series} metric={plotMetric} scale={scale} pinnedDate={pinnedDate} onPin={selection ? null : setPinnedDate} comparison={comparison} detailOpen={Boolean(selection)}
           chartWindow={chartWindow} onWindowChange={setChartWindow} onSelect={selectDay} />
           : <SalesGroupedMonthChart key={rangeLabel + monthMode} showRangeShortcuts={activeRange !== 'all'} mode={monthMode} chartWindow={chartWindow} onWindowChange={setChartWindow} months={series} metric={plotMetric} scale={scale}
-            onSelect={(item,shop) => select({ ledgerId:item.ledgerId, period:item.period,
-              ...(requestedShops ? {storeKeys:requestedShops} : {}), ...(shop ? {directStore:shop} : {}) })} />}
+            monthPin={selection ? null : monthPin}
+            onPin={next => { if (selection) clearDetail(); setMonthPin(next); }}
+            onSelect={(item,shop) => {
+              if (!shop) setMonthPin(null);
+              select({ ledgerId:item.ledgerId, period:item.period,
+                ...(requestedShops ? {storeKeys:requestedShops} : {}), ...(shop ? {directStore:shop} : {}) });
+            }} />}
         {!home && marginView && <SalesMarginTable months={visibleMonths} stores={scopeNames} daily={daily} focus={marginFocus} onFocus={setMarginFocus} page={marginPage} onPage={setMarginPage}
           expandedShops={expandedMarginShops} onToggleShop={toggleMarginShop}
           onSelect={item => select(requestedShops ? {...item, storeKeys:requestedShops} : item)} />}

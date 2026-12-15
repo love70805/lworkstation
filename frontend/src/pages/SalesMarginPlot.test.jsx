@@ -104,17 +104,22 @@ it('does not imply a trend for unavailable, isolated or indistinguishable values
 });
 
 it('joins months for the same scope only, keeps single-month actions and never joins unrelated stores', async () => {
-  const onSelect = vi.fn();
-  const render = (source,mode='comparison') => {
+  const onSelect = vi.fn(), onPin = vi.fn();
+  const render = (source,mode='comparison',monthPin=null) => {
     const months = marginChartMonths(mode==='overview' ? salesOverviewMonths(source) : source,false);
-    const props = {months,mode,metric,onSelect,scale:salesGroupedScale(months,bar,{monthly:true})};
+    const props = {months,mode,metric,onSelect,onPin,monthPin,scale:salesGroupedScale(months,bar,{monthly:true})};
     return act(async()=>root.render(<SalesGroupedMonthChart {...props}/>));
   };
   const aug = month('2026-08',[30,50]), sep = month('2026-09',[-10,0]);
   await render([aug,sep]);
   expect(all('.sales-margin-point')).toHaveLength(4);
   expect(one('.sales-margin-curve')).toBeNull();
-  await click(one('[data-chart-store="21"]'));
+  await click(one('[data-chart-store="21"] .sales-margin-point'));
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onPin).toHaveBeenLastCalledWith({ledgerId:aug.ledgerId,shop:'21'});
+  await render([aug,sep],'comparison',onPin.mock.calls.at(-1)[0]);
+  expect(one('.sales-shop-pin strong').textContent).toBe('50.00%');
+  await click(one('.sales-open-pinned'));
   expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({period:aug.period}),'21');
   await render([aug,sep],'overview');
   expect(all('.sales-margin-column-value').map(el=>el.textContent)).toEqual(['40.00%','-5.00%']);

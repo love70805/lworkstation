@@ -83,6 +83,8 @@ const openStore = async (name = '甲') => {
 };
 const monthBar = period => [...container.querySelectorAll('.sales-month-group')].find(node => node.getAttribute('aria-label').startsWith(period));
 
+const openMonth = period => click(monthBar(period).querySelector('.sales-month-open'));
+
 it('pins a date locally, then loads each side of the boundary from its own ledger', async () => {
   await withHistory();
   await showAll();
@@ -129,6 +131,7 @@ it('scopes amounts and the weighted sales margin, profit availability and drilld
   expect(byLabel('趋势月份').value).toBe('2026-07');
   expect(container.querySelectorAll('.sales-month-group')).toHaveLength(1);
   await click(monthBar('2026-07').querySelector('button[data-chart-store]'));
+  await click(button('查看明细'));
   expect([...byLabel('选择月份').options].map(option=>option.value)).toEqual(['2026-07']);
   await click(button('返回趋势'));
   expect(byLabel('趋势月份').value).toBe('2026-07');
@@ -562,7 +565,7 @@ it('shows the complete imported span when all months are selected', async () => 
   expect(monthBar('2026-06')).toBeUndefined();
   expect(container.querySelector('.sales-range-coverage').textContent).toContain('已导入 2 个月');
   expect(container.querySelector('.sales-month-totals').textContent).toBe(totals);
-  await click(monthBar('2026-08'));
+  await openMonth('2026-08');
   expect(mocks.detail).toHaveBeenLastCalledWith({ workspaceId: 'W', ledgerId: 'L', store: 'all' });
   expect(container.querySelector('.sales-details-heading h3').textContent).toBe('2026年8月 · 店铺明细');
   expect(container.querySelector('.sales-store-pie')).not.toBeNull();
@@ -658,7 +661,7 @@ it('selects a product from any table cell or slice and keeps its search, page an
 
 it('direct month selection keeps the store and has independent list context for each month', async () => {
   await withHistory();
-  await change(byLabel('趋势周期'), 'monthly'); await click(monthBar('2026-08')); await openStore();
+  await change(byLabel('趋势周期'), 'monthly'); await openMonth('2026-08'); await openStore();
   await change(container.querySelector('input'), 'SKC-');
   await click(button('下一页'));
   const before = container.querySelector('tbody').textContent;
@@ -728,7 +731,7 @@ it('opens absent months as unknown without sending synthetic ledger IDs to the r
   expect(container.querySelector('.sales-month-labels').textContent).toContain('前有缺月');
   expect(container.textContent).toContain('期间有 2 个月未导入');
   await change(byLabel('趋势周期'), 'monthly');
-  await showAll(); await click(monthBar('2026-06'));
+  await showAll(); await openMonth('2026-06');
   expect(mocks.detail).not.toHaveBeenCalled();
   expect(container.textContent).toContain('期间数据待查');
   expect(container.querySelector('.sales-details-heading p').textContent).toContain('待查');
@@ -929,7 +932,7 @@ it('zooms monthly comparison without losing gaps, filters or the return location
   expect(n).toBeLessThan(6);
   expect(byLabel('月份显示范围')).toBeTruthy();
   expect(monthBar('2026-06').textContent).toContain('未导入');
-  await click(monthBar('2026-08'));
+  await openMonth('2026-08');
   await change(byLabel('选择月份'), '2026-03');
   await click(button('返回趋势'));
   expect(columns()).toBe(n);
@@ -993,7 +996,7 @@ it('cancels pending pinch events on reset and on switching a range with the same
 
 it('ignores late period results after rapid month changes', async () => {
   await withHistory();
-  await change(byLabel('趋势周期'), 'monthly'); await click(monthBar('2026-08'));
+  await change(byLabel('趋势周期'), 'monthly'); await openMonth('2026-08');
   let finish;
   mocks.detail.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   await change(byLabel('选择月份'), '2026-07');
@@ -1013,14 +1016,14 @@ it('applies the selected comparison stores to month details and never treats emp
   expect(container.querySelector('.sales-empty-chart').textContent).toBe('暂无数据');
   expect([...container.querySelectorAll('.sales-metric-choices b')].map(node=>node.textContent)).toEqual(['—','—','—','—']);
   await click(button('乙'));
-  await click(monthBar('2026-08'));
+  await openMonth('2026-08');
   expect(container.querySelectorAll('.sales-store-entry')).toHaveLength(1);
   expect(container.querySelector('.sales-store-entry').textContent).toContain('乙');
   await change(byLabel('选择月份'), '2026-07');
   expect(container.querySelectorAll('.sales-store-entry')).toHaveLength(1);
 });
 
-it('opens a single shop column in the correct month and restores the comparison', async () => {
+it('pins a shop until the explicit details button is used, then restores that shop on return', async () => {
   await withHistory();
   await change(byLabel('趋势周期'), 'monthly');
   expect(byLabel('月度模式').value).toBe('comparison');
@@ -1028,11 +1031,64 @@ it('opens a single shop column in the correct month and restores the comparison'
   const column = [...group.querySelectorAll('button[data-chart-store]')].find(node=>node.getAttribute('aria-label').includes(' · 甲 · '));
   await act(async()=>column.focus());
   expect(document.querySelector('.sales-hover-summary strong').textContent).toBe('2026-08 · 甲');
+  await click(column.querySelector('.sales-grouped-segment'));
+  expect(column.getAttribute('aria-pressed')).toBe('true');
+  const pinned = () => container.querySelector('.sales-shop-pin');
+  expect(pinned().textContent).toContain('2026-08 · 甲 店');
   await click(column);
+  await click(group);
+  await click(group.querySelector('.sales-month-columns'));
+  expect(mocks.detail).not.toHaveBeenCalled();
+  expect(container.querySelector('.sales-details-heading')).toBeNull();
+  expect(pinned().textContent).toContain('甲 店');
+  await click(button('查看明细'));
   expect(mocks.detail).toHaveBeenLastCalledWith({workspaceId:'W', ledgerId:'L',store:'all'});
   expect(container.querySelector('.sales-details-heading h3').textContent).toContain('2026年8月 · 甲店商品明细');
   await click(button('返回趋势'));
   expect(monthBar('2026-08').querySelectorAll('button[data-chart-store]')).toHaveLength(2);
+  expect(pinned().textContent).toContain('甲 店');
+  await click(byLabel('取消固定'));
+  expect(pinned()).toBeNull();
+});
+
+it('keeps blank plot space inert and switches the pin without fetching other shops', async () => {
+  await withHistory();
+  await change(byLabel('趋势周期'), 'monthly');
+  const group = monthBar('2026-08');
+  const pin = () => container.querySelector('.sales-shop-pin');
+  await click(group);
+  expect(pin()).toBeNull();
+  await click(group.querySelector('[data-chart-store="甲"]'));
+  await click(group.querySelector('[data-chart-store="乙"]'));
+  expect(pin().textContent).toContain('乙 店');
+  expect(pin().querySelector('strong').textContent).toBe('¥20.00');
+  expect(container.querySelectorAll('.sales-month-column[aria-pressed=true]')).toHaveLength(1);
+  await change(byLabel('趋势指标'),'units');
+  expect(pin().querySelector('strong').textContent).toBe('4 件');
+  await click(button('乙'));
+  expect(pin()).toBeNull();
+  await click(button('乙'));
+  expect(pin()).toBeNull();
+  await click(monthBar('2026-08').querySelector('[data-chart-store="乙"]'));
+  await change(byLabel('趋势月份'),'2026-07');
+  expect(pin()).toBeNull();
+  expect(mocks.detail).not.toHaveBeenCalled();
+  await openMonth('2026-07');
+  expect(container.querySelector('.sales-details-heading h3').textContent).toBe('2026年7月 · 店铺明细');
+});
+
+it('uses the pinned ledger and store together, even with another month visible', async () => {
+  await withHistory();
+  await change(byLabel('趋势周期'),'monthly');
+  await change(byLabel('趋势月份'),'all');
+  await showAll();
+  await click(monthBar('2026-08').querySelector('[data-chart-store="乙"]'));
+  await click(monthBar('2026-07').querySelector('[data-chart-store="乙"]'));
+  expect(mocks.detail).not.toHaveBeenCalled();
+  expect(container.querySelector('.sales-shop-pin').textContent).toContain('2026-07 · 乙 店');
+  await click(button('查看明细'));
+  expect(mocks.detail).toHaveBeenLastCalledWith({workspaceId:'W',ledgerId:'P',store:'all'});
+  expect(container.querySelector('.sales-details-heading h3').textContent).toContain('2026年7月 · 乙店商品明细');
 });
 
 it('opens crowded product details with every pie sector and keeps the optional top six in sync', async () => {
@@ -1045,6 +1101,7 @@ it('opens crowded product details with every pie sector and keeps the optional t
   await change(byLabel('趋势周期'),'monthly');
   expect([...container.querySelectorAll('.sales-chart-axis span')].map(node=>node.textContent)).toEqual(['500','400','300','200','100','0']);
   await click(monthBar(period).querySelector('button[data-chart-store]'));
+  await click(button('查看明细'));
   const sectors = () => [...container.querySelectorAll('.sales-store-pie [role=button]')];
   expect(sectors()).toHaveLength(30);
   expect(container.querySelector('.sales-contribution-ranks')).toBeNull();
@@ -1133,7 +1190,7 @@ it('starts on the latest calendar month and drags dates or months without openin
   const pointer = (type, clientX, clientY = 10) => act(async () => first().dispatchEvent(new PointerEvent(type, {
     bubbles:true, button:0, pointerId:1, isPrimary:true, clientX, clientY,
   })));
-  const press = () => act(async () => first().dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1})));
+  const press = (target = first()) => act(async () => target.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1})));
   plot().getBoundingClientRect = () => ({left:0,width:620});
   await pointer('pointerdown',100);
   await pointer('pointermove',200);
@@ -1164,12 +1221,15 @@ it('starts on the latest calendar month and drags dates or months without openin
   await pointer('pointerdown',100);
   await pointer('pointermove',180);
   await pointer('pointercancel',180);
-  await press();
+  await press(first().querySelector('[data-chart-store]'));
+  expect(container.querySelector('.sales-shop-pin')).toBeNull();
   expect(first().dataset.periodKey).toBe('P');
   expect(summary().textContent).toContain('2026-07 月度合计');
   expect(mocks.detail).not.toHaveBeenCalled();
   await pointer('pointerdown',180);
   await pointer('pointerup',180);
   await press();
+  expect(mocks.detail).not.toHaveBeenCalled();
+  await press(first().querySelector('.sales-month-open'));
   expect(mocks.detail).toHaveBeenCalledWith(expect.objectContaining({ledgerId:'P'}));
 });

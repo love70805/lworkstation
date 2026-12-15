@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.6.8",
+  "version": "2.6.9",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/catalog-skc-2-6-8",
+  "integrationBranch": "codex/month-store-pin-2-6-9",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.6.7",
-      "commit": "fea67e490458b869ea78d5202c4c451f3828683f"
+      "module": "main-after-release-2.6.8",
+      "commit": "a395fbb6d7feddbff3bc55d0bb47f02b89ca4a9b"
     }
   ]
 }
