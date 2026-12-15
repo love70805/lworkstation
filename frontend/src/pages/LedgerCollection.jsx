@@ -82,10 +82,10 @@ function LedgerEntry({ ledger, labels, table, selectedId, loading, onOpen, onSou
   </Panel>;
 }
 
-export default function LedgerCollection({ items, labels, loading, ...actions }) {
+export default function LedgerCollection({ items, labels, loading, initialPending=false, ...actions }) {
   const [query, setQuery] = useState('');
   const [layout, setLayout] = useState(initialLayout);
-  const [onlyPending, setOnlyPending] = useState(false);
+  const [onlyPending, setOnlyPending] = useState(initialPending);
   function choose(next) {
     setLayout(next);
     try { localStorage.setItem(layoutKey, next); } catch { /* Use the current view for this visit. */ }

@@ -11,7 +11,8 @@ import { downloadReportFile } from "../lib/profitReportWorkbook";
 import { Exact, displayMoney, exactSum } from "../domain/profitReports";
 import ReportHistoryDialog from "./ReportHistoryDialog";
 import { displayMoneyToCents, groupAmountText } from "../domain/profitAmounts";
-import { reportReadiness } from "../domain/ledgerWorkflow";
+import { deductionCoverage, reportReadiness } from "../domain/ledgerWorkflow";
+import { monthlyExportPreview } from '../domain/monthlyProfitSummary';
 import { includesSearch } from '../lib/textSearch';
 import SupplementSupplierPicker, { ALL_SUPPLEMENT_MARKERS } from '../components/SupplementSupplierPicker';
 import DispatchImportStatus, { dispatchImportStatus, sourceDetails } from '../components/DispatchImportStatus';
@@ -33,7 +34,15 @@ function buildSupplementDraft({state,kind,current,mode,sources,selection,retaini
   const input={kind,ledgerId:state.ledger.id,workspaceId:state.ledger.workspaceId,period:state.ledger.period,mode,rows:[],sources:[],reviewedCrossFileConflicts:reviewed};
   const stats={addedRows:[],retainedCount:0,dated:0,skipped:0,duplicates:0,sourceCount:0,unassigned:[],unmappedSources:[]};
   try {
-    if(mode==='manual') {
+    if (mode === 'missing') {
+      if (!current?.id || kind !== 'deduction') return { ready:false, stats, error:'扣款来源已变化，请重新打开。' };
+      const { missingStores } = deductionCoverage(state.stores, current);
+      input.mode = 'manual';
+      input.appendMissingToId = current.id;
+      input.rows = missingStores.filter(store => String(amounts[store] ?? '').trim() !== '')
+        .map(store => ({ kind, manual:true, store, signedAmountExact:amounts[store], sourceName:'人工补录', businessId:'', sourceRow:1 }));
+      if (!input.rows.length) return {ready:false,stats};
+    } else if(mode==='manual') {
       if(kind==='dispatch') {
         input.rows=state.stores.filter(store=>String(amounts[store]??'').trim()!=='').map(store=>({kind,manual:true,store,quantityExact:amounts[store],sourceName:'人工录入',sourceRow:1}));
         if(!input.rows.length)return {ready:false,stats};
@@ -122,13 +131,15 @@ function buildSupplementDraft({state,kind,current,mode,sources,selection,retaini
   }
 }
 
-export function SupplementEditor({ state, kind, onClose }) {
+export function SupplementEditor({ state, kind, onClose, fillMissing = false }) {
   const {notify}=useToast(),current=state[kind];
   const dispatch=kind==='dispatch';
   const [caseId]=useState(newDispatchCase);
   const statusId=useId(), issueTarget=useRef(null);
   const [selection,setSelection]=useState(kind==='deduction'?[]:''),[search,setSearch]=useState(''),[reviewed,setReviewed]=useState(false),[excludedRows,setExcludedRows]=useState([]);
-  const [mode,setMode]=useState('files'),[sources,setSources]=useState([]),[retaining,setRetaining]=useState(true),[amounts,setAmounts]=useState({}),[zeroStores,setZeroStores]=useState([]);
+  const missingStores = dispatch ? [] : deductionCoverage(state.stores, current).missingStores;
+  const canAppend = Boolean(current && missingStores.length);
+  const [mode,setMode]=useState(fillMissing && canAppend ? 'missing' : 'files'),[sources,setSources]=useState([]),[retaining,setRetaining]=useState(true),[amounts,setAmounts]=useState({}),[zeroStores,setZeroStores]=useState([]);
   const [selectedPeriods,setSelectedPeriods]=useState(()=>new Set([state.ledger.period]));
   const periodIndex=useMemo(()=>new Map(kind==='dispatch' ? sources.map(source=>[source,dispatchSourcePeriods(source,state.ledger.period)]) : []),[sources,kind,state.ledger.period]);
   const availablePeriods=useMemo(()=>[...new Set([...periodIndex.values()].flatMap(source=>source.periods))].sort(),[periodIndex]);
@@ -216,7 +227,8 @@ export function SupplementEditor({ state, kind, onClose }) {
     try{
       await adoptMonthlySupplement(activePreview.input,activePreview);
       if(dispatch)recordSupport('dispatch_saved',{...logContext,rowCount:finalCandidate.rows.length});
-      notify(`${state.ledger.period} ${kind==='dispatch'?'代发':'扣款'}已导入${draft.stats.skipped?`，已跳过 ${draft.stats.skipped} 条无数量记录`:''}`);onClose();
+      notify(mode==='missing' ? state.ledger.period + ' 扣款已补录，原有扣款已保留。'
+        : `${state.ledger.period} ${kind==='dispatch'?'代发':'扣款'}已导入${draft.stats.skipped?`，已跳过 ${draft.stats.skipped} 条无数量记录`:''}`);onClose();
     }
     catch(error){reportFailure(error,'save');setPreview(null);}finally{setBusyStage('');}
   }
@@ -244,16 +256,26 @@ export function SupplementEditor({ state, kind, onClose }) {
     issueTarget.current?.scrollIntoView?.({block:'start'});
   }
   return <Modal open size="large" className="report-import" title={`${state.ledger.period} · ${kind==='dispatch'?'代发':'扣款'}来源`} description={kind==='dispatch'?'默认只计入核算月的代发记录。':'本工作区整月全部店铺，收到或录入日期不改变账本月份。'} onClose={()=>!busy&&onClose()} footer={<>
-    {current&&finalCandidate?<p className="report-replacement">整月 {showTotal(oldTotal)} → {showTotal(finalTotal)} {unit}；导入后更新 r{current.revision}，旧版本保留。{mode==='files'&&retaining?'已有来源保留。':'全部已有来源将被本次内容替换。'}</p>:null}
+    {current&&finalCandidate?<p className="report-replacement">整月 {showTotal(oldTotal)} → {showTotal(finalTotal)} {unit}；导入后更新 r{current.revision}，旧版本保留。{mode==='missing'||(mode==='files'&&retaining)?'已有来源保留。':'全部已有来源将被本次内容替换。'}</p>:null}
     {status && <DispatchImportStatus id={statusId} status={status} context={logContext} conflicts={visibleConflicts.length}
       sources={sources} jump={!failure && (status.code==='overlap' || draft.rowErrors) ? jumpToIssue : null}
       retry={failure && draft.ready && !busy && !previewPending ? ()=>setRetry(value=>value+1) : null} />}
     <div className="report-import-buttons">
       <Button disabled={busy} onClick={onClose}>取消</Button><Button variant="primary" loading={busy} disabled={importDisabled}
-        aria-describedby={status?statusId:undefined} onClick={adopt}>{current?'导入并更新本月来源':'导入本月来源'}</Button>
+        aria-describedby={status?statusId:undefined} onClick={adopt}>{mode==='missing'?'保存补录':current?'导入并更新本月来源':'导入本月来源'}</Button>
     </div>
   </>}>
-    <label className="report-mode">来源方式<select disabled={busy} value={mode} onChange={event=>{invalidate('mode');setMode(event.target.value);}}><option value="files">导入来源表</option><option value="manual">手工录入{kind==='dispatch'?'各店代发件数':'各店扣款'}</option></select></label>
+    <label className="report-mode">来源方式<select disabled={busy} value={mode} onChange={event=>{
+      invalidate('mode');
+      if (mode === 'missing' || event.target.value === 'missing') setAmounts({});
+      setMode(event.target.value);
+    }}>
+      <option value="files">导入来源表</option>
+      {canAppend || mode === 'missing' ? <option value="missing">只补未登记店铺，保留已录扣款</option> : null}
+      <option value="manual">手工录入{dispatch?'各店代发件数':current?'各店扣款，替换全月来源':'各店扣款'}</option>
+    </select></label>
+    {!dispatch && missingStores.length > 0 && <p className="report-missing-shops">待补扣款（{missingStores.length} 家店） {missingStores.join('、')}</p>}
+    {mode === 'missing' && !canAppend && <p role="status">扣款状态已变化，请重新打开核对。</p>}
     {kind==='dispatch' && retaining && current ? <AdoptedDispatchNotice rows={state.adoptedRows} /> : null}
     {mode==='files'?<>
       <label className="report-upload">选择文件<input type="file" multiple accept={kind==='dispatch'?'.xlsx,.csv':'.xlsx'} disabled={busy} onChange={event=>{void upload(event.target.files);event.target.value='';}} /></label>
@@ -283,7 +305,7 @@ export function SupplementEditor({ state, kind, onClose }) {
           </details>
         </div>;
       })}</div>
-    </>:kind==='dispatch'?state.stores.map(store=><label className="form-field" key={store}>{store} 代发件数<input className="text-input" aria-label={`${store} 代发件数`} type="number" min="0" step="1" placeholder="未登记可留空" disabled={busy} value={amounts[store]??''} onChange={event=>{invalidate();setAmounts(previous=>({...previous,[store]:event.target.value}));}}/></label>):state.stores.map(store=><label className="form-field" key={store}>{store} 扣款金额（保留正负，真实零填 0，未取得留空）<input className="text-input" type="number" step="any" disabled={busy} value={amounts[store]??''} onChange={event=>{invalidate();setAmounts(previous=>({...previous,[store]:event.target.value}));}}/></label>)}
+    </>:kind==='dispatch'?state.stores.map(store=><label className="form-field" key={store}>{store} 代发件数<input className="text-input" aria-label={`${store} 代发件数`} type="number" min="0" step="1" placeholder="未登记可留空" disabled={busy} value={amounts[store]??''} onChange={event=>{invalidate();setAmounts(previous=>({...previous,[store]:event.target.value}));}}/></label>):(mode === 'missing' ? missingStores : state.stores).map(store=><label className="form-field" key={store}>{store} 扣款金额（保留正负，真实零填 0，未取得留空）<input className="text-input" type="number" step="any" disabled={busy} value={amounts[store]??''} onChange={event=>{invalidate();setAmounts(previous=>({...previous,[store]:event.target.value}));}}/></label>)}
     {kind==='deduction'&&mode==='files'?<details><summary>没有扣款来源的店铺：明确真实零值</summary>{state.stores.map(store=><label key={store}><input type="checkbox" disabled={busy} checked={zeroStores.includes(store)} onChange={event=>{invalidate();setZeroStores(previous=>event.target.checked?[...previous,store]:previous.filter(name=>name!==store));}}/>{store} 本月扣款为 0</label>)}</details>:null}
     {notice?<p role="status">{notice}</p>:null}
     {draft.stats.skipped?<p role="status">已跳过 {draft.stats.skipped} 条无数量记录，来源位置已保留。</p>:null}
@@ -336,7 +358,7 @@ function SourceActions({ data, busy, onEdit, missingStores }) {
   </div>;
 }
 
-export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits, onProcurementImported }) {
+export default function MonthlyReportManager({ ledgerId, workspaceId, missingCostCount, calculation, onOpenCosts, onState, editor, onEdit, compact = false, selectedStore = 'all', procurementProfits, onProcurementImported }) {
   const costGuard = useCostEditingGuard(workspaceId, ledgerId);
   const {notify}=useToast();
   const [retry,setRetry]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -351,10 +373,14 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
   const missing=missingCostCount===undefined?data.ledger.costSummary?.missingCount:missingCostCount;
   const readiness=reportReadiness({...data,ledger:{...data.ledger,operationWorkflow:2},missingCount:missing});
   const nextKind=readiness.financialReady?'financial':'pre_deduction';
+  const preview = !costGuard.blocked && readiness.baseReady ? monthlyExportPreview(data, calculation, nextKind) : null;
+  const awaitingPreview = calculation !== undefined && readiness.baseReady && !preview;
+  const money = amount => '¥' + groupAmountText(displayMoneyToCents(amount));
   const financialReady = nextKind === 'financial' && !costGuard.blocked && missing === 0;
   let costStatus = nextKind === 'financial' ? '本次包含各店扣款' : '本次为未扣款利润';
   if (costGuard.blocked) costStatus = costGuard.title;
   else if (missing == null) costStatus = '正在核对成本';
+  else if (awaitingPreview) costStatus = data.stores?.length ? '正在核对整月导出金额…' : '请先导入本月台账';
   else if (missing > 0) costStatus = [costGuard.title, `还有 ${missing} 条店铺 SKU 待补成本`].filter(Boolean).join('，');
   async function exportCurrent(){
     if(exportingRef.current || costGuard.blocked)return;
@@ -362,7 +388,7 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
     setBusy(true);setError('');
     let archived;
     try{
-      const input={ledgerId,kind:nextKind};
+      const input={ledgerId,kind:nextKind,...(preview ? { expectedSummary: preview } : {})};
       archived=await createCurrentProfitReport(input,{onProgress:setExportStage});
       setExportStage('正在准备 Excel 下载…');
       await downloadReportFile(archived);
@@ -378,13 +404,16 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
       <p role="status" className={financialReady ? 'report-ready' : 'report-notice'}>
         {financialReady
           ? <CheckCircle2 size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
-        {costStatus}
+        {preview ? <span className="report-export-summary">
+          <span>导出全部 {preview.stores.length} 家店 · {nextKind === 'financial' ? '扣后利润' : '未扣款利润'} <strong>{money(preview.amount)}</strong></span>
+          {preview.excludedDeduction != null && <small>本次未计入已登记扣款 {money(preview.excludedDeduction)}</small>}
+        </span> : costStatus}
       </p>
       {missing>0&&onOpenCosts?<Button onClick={onOpenCosts}>{costGuard.lastConfirmedFinished?'查看缺成本项':costGuard.blocked?'查看临时结果':'补齐成本'}</Button>:null}
       <SourceActions data={data} busy={busy} onEdit={onEdit} missingStores={readiness.missingStores} />
       <div className="report-export-actions">
         <Button icon={History} aria-haspopup="dialog" disabled={busy} onClick={() => setHistoryOpen(true)}>导出记录</Button>
-        <Button icon={Download} variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button>
+        <Button icon={Download} variant="primary" loading={busy} disabled={busy||costGuard.blocked||!readiness.baseReady||awaitingPreview} onClick={exportCurrent}>{nextKind==='financial'?'导出利润表':'导出未扣款报告'}</Button>
       </div>
     </div>
 
@@ -392,7 +421,8 @@ export default function MonthlyReportManager({ ledgerId, workspaceId, missingCos
     <AdoptedDispatchNotice rows={data.adoptedRows} />
     {historyOpen && <ReportHistoryDialog key={JSON.stringify([workspaceId, ledgerId])} ledgerId={ledgerId} workspaceId={workspaceId} period={data.ledger.period} onClose={() => setHistoryOpen(false)} />}
     {editor==='procurement' ? <StoreProcurementEditor key={ledgerId} state={data} defaultStore={selectedStore} profits={procurementProfits} onImported={onProcurementImported} onClose={()=>onEdit(null)} />
-      : editor ? <SupplementEditor key={ledgerId+'/'+editor} state={data} kind={editor} onClose={()=>onEdit(null)} /> : null}
+      : editor ? <SupplementEditor key={ledgerId+'/'+editor} state={data} kind={editor === 'missing-deductions' ? 'deduction' : editor}
+          fillMissing={editor === 'missing-deductions'} onClose={()=>onEdit(null)} /> : null}
     {error?<p role="alert">{error}</p>:null}
   </Panel>;
 }

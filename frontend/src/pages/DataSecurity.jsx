@@ -29,6 +29,7 @@ import { runtimeConfig } from "../config/runtimeConfig";
 import { validateCloudSeedPayload } from "../domain/cloudSeed";
 import { replaySyncRecoveryPayload, validateSyncRecoveryPayload } from "../domain/syncRecovery";
 import { backupSaveMessage, createAndDownloadWorkspaceBackup, downloadWorkspaceBackup, requireSavedWorkspaceBackup } from "../lib/workspaceBackupDownload";
+import { readWorkspaceBackupFile } from '../lib/workspaceBackupStream';
 
 const ROLLBACK_BEFORE_RESTORE_KEY = "shopeers-rollback-before-restore";
 
@@ -130,7 +131,9 @@ export function WorkspaceBackupTools({ check }) {
   const [rollbackBeforeRestore, setRollbackBeforeRestore] = useState(() => localStorage.getItem(ROLLBACK_BEFORE_RESTORE_KEY) !== "false");
   const [restoreCandidate, setRestoreCandidate] = useState(null);
   const [loadingRestoreFile, setLoadingRestoreFile] = useState(false);
+  const [backupProgress, setBackupProgress] = useState('');
   const [restoring, setRestoring] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState('');
   const [restoreError, setRestoreError] = useState('');
   const [operationNotice, setOperationNotice] = useState('');
   const [cloudRecoveryError, setCloudRecoveryError] = useState('');
@@ -167,7 +170,7 @@ export function WorkspaceBackupTools({ check }) {
     let savedBackup = null;
     setExporting(true);
     try {
-      const {payload,download} = await createAndDownloadWorkspaceBackup(createWorkspaceBackupPayload, {prefix});
+      const {payload,download} = await createAndDownloadWorkspaceBackup(createWorkspaceBackupPayload, {prefix,onProgress:setBackupProgress});
       const notice = backupSaveMessage(download);
       if (notice) { notify(notice, 'info'); return null; }
       savedBackup = download;
@@ -177,7 +180,7 @@ export function WorkspaceBackupTools({ check }) {
         generatedAt: payload.generatedAt,
       });
       await refreshStorageEstimate();
-      notify(successMessage ?? `本机备份已保存：${download.fileName}。`, "success");
+      notify(successMessage ?? `本机备份已保存：${download.fileName}（${formatBytes(download.sizeBytes)}）。`, "success");
       return { payload, download };
     } catch (error) {
       const message = savedBackup ? `备份文件已保存：${savedBackup.fileName}；记录或检查状态暂未更新：${error.message}。请保留已保存的文件。` : `备份导出失败：${error.message}`;
@@ -186,6 +189,7 @@ export function WorkspaceBackupTools({ check }) {
       return null;
     } finally {
       exportPendingRef.current = false;
+      setBackupProgress('');
       setExporting(false);
     }
   };
@@ -304,8 +308,10 @@ export function WorkspaceBackupTools({ check }) {
     try {
       let rollback;
       const receipt = await restoreWorkspaceSyncRecoveryPayload(cloudRecoveryCandidate.payload, 'local-user', { beforeRestore: async () => {
-        const currentPayload = await createWorkspaceBackupPayload();
-        const download = requireSavedWorkspaceBackup(await downloadWorkspaceBackup(currentPayload, { prefix: "shopeers-before-cloud-recovery" }));
+        let currentPayload;
+        const download = requireSavedWorkspaceBackup(await downloadWorkspaceBackup(createWorkspaceBackupPayload, {
+          prefix: "shopeers-before-cloud-recovery", onPayload:value=>{currentPayload=value;}
+        }));
         rollback = { ...download, recordCount: currentPayload.recordCount, generatedAt: currentPayload.generatedAt };
       } });
       await recordWorkspaceBackupExport(rollback);
@@ -329,7 +335,7 @@ export function WorkspaceBackupTools({ check }) {
 
     setLoadingRestoreFile(true);
     try {
-      const payload = JSON.parse(await file.text());
+      const payload = await readWorkspaceBackupFile(file, setBackupProgress);
       const inspection = inspectWorkspaceBackupPayload(payload);
       setRestoreCandidate({
         fileName: file.name,
@@ -341,6 +347,7 @@ export function WorkspaceBackupTools({ check }) {
     } catch (error) {
       notify(`无法使用该备份文件：${error.message}`, "error");
     } finally {
+      setBackupProgress('');
       setLoadingRestoreFile(false);
     }
   };
@@ -354,10 +361,12 @@ export function WorkspaceBackupTools({ check }) {
     setRestoreError('');
     try {
       let rollback = null;
-      const inspection = await restoreWorkspaceBackupPayload(restoreCandidate.payload, 'local-user', { beforeRestore: async () => {
+      const inspection = await restoreWorkspaceBackupPayload(restoreCandidate.payload, 'local-user', { onProgress:setRestoreProgress, beforeRestore: async () => {
         if (rollbackBeforeRestore && !restoreCandidate.payload.desktopInbox) {
-          const currentPayload = await createWorkspaceBackupPayload();
-          const download = requireSavedWorkspaceBackup(await downloadWorkspaceBackup(currentPayload, { prefix: "shopeers-before-restore" }));
+          let currentPayload;
+          const download = requireSavedWorkspaceBackup(await downloadWorkspaceBackup(createWorkspaceBackupPayload, {
+            prefix: "shopeers-before-restore", onPayload:value=>{currentPayload=value;}
+          }));
           rollback = {
             ...download,
             recordCount: currentPayload.recordCount,
@@ -381,6 +390,7 @@ export function WorkspaceBackupTools({ check }) {
       }
     } finally {
       restorePendingRef.current = false;
+      setRestoreProgress('');
       setRestoring(false);
     }
   };
@@ -417,17 +427,20 @@ export function WorkspaceBackupTools({ check }) {
           <div className="panel-title"><DatabaseBackup size={20} /><h2 id="backup-title">数据备份</h2></div>
           <div className="action-row">
             <Button icon={FileUp} loading={loadingRestoreFile} disabled={loadingRestoreFile || restoring || exporting || clearing} onClick={chooseRestoreFile}>导入备份</Button>
-            <Button variant="primary" icon={Download} loading={exporting} disabled={exporting || restoring || clearing} onClick={() => exportBackup()}>导出本机备份</Button>
+            <Button variant="primary" icon={Download} loading={exporting} disabled={exporting || loadingRestoreFile || restoring || clearing} onClick={() => exportBackup()}>导出本机备份</Button>
           </div>
         </div>
         <input ref={restoreInputRef} className="visually-hidden" type="file" accept="application/json,.json" aria-label="选择 Lworkstation JSON 备份文件" onChange={readRestoreFile} />
         <div className="backup-settings">
-          <p>完整备份包含业务数据、货号组和导入筛选；桌面版同时保存本机收件与采集任务，不包含账号登录信息。</p>
+          <p>完整备份包含业务数据、货号组和导入筛选。桌面版还会保存本机收件与采集任务，账号登录信息除外。
+            {security?.lastBackup?.sizeBytes > 0 && <><br/>最近导出 {formatDateTime(security.lastBackup.generatedAt)} · <strong>{formatBytes(security.lastBackup.sizeBytes)}</strong></>}
+          </p>
           <Switch aria-label="恢复前保存回滚备份" className="backup-rollback-switch" isSelected={rollbackBeforeRestore} onChange={setRollbackPreference} isDisabled={restoring || exporting || clearing}>
             <span className="switch-indicator" aria-hidden="true"><span /></span>
             <span className="switch-copy"><strong>恢复前保存回滚备份</strong><small>{rollbackBeforeRestore ? "保存成功后才恢复；取消保存会停止恢复。" : "已关闭；恢复包含桌面任务的完整备份时，仍会保存回滚备份。"}</small></span>
           </Switch>
-          <p className="backup-validation"><CheckCircle2 size={16} />恢复前自动校验文件和 SKU 唯一性，恢复期间暂停后台收件。</p>
+          <p className="backup-validation" role="status"><CheckCircle2 size={16} />{backupProgress ||
+            (security?.lastBackup?.sizeBytes >= 400 * 1024 ** 2 ? '上次备份较大，请为临时文件和恢复前的回滚副本预留磁盘空间。' : '恢复前自动校验文件和 SKU 唯一性，恢复期间暂停后台收件。')}</p>
         </div>
         <details className="backup-history">
           <summary>备份与恢复记录{security ? `（${events.length} 条）` : ''}</summary>
@@ -541,6 +554,9 @@ export function WorkspaceBackupTools({ check }) {
           <span>备份生成时间 <strong>{formatDateTime(restoreCandidate?.inspection.generatedAt)}</strong></span>
           <span>待写入记录 <strong className="mono">{restoreCandidate?.inspection?.recordCount?.toLocaleString("zh-CN") ?? "--"}</strong></span>
         </div>
+        {restoring && restoreProgress && <div className="erp-collection-meter" role="status">
+          <span>{restoreProgress}</span><progress aria-label="工作区恢复进度" />
+        </div>}
         {restoreError ? <p className="system-check-error" role="alert">{restoreError}</p> : null}
         <p className="modal-note">{restoreCandidate?.inspection.businessPreferencesIncluded ? '同时恢复备份中各工作区的货号组和导入筛选。' : '旧备份未包含业务筛选配置，现有货号组和导入筛选将保留。'}{restoreCandidate?.payload.desktopInbox?'该文件还包含桌面收件和任务；恢复前将自动保存当前完整回滚备份，恢复中的采集会暂停待继续。':rollbackBeforeRestore ? "请先在保存窗口中保存当前状态作为回滚备份，保存成功后才执行恢复。" : "恢复前回滚备份已关闭，当前状态不会自动保存。"}</p>
       </Modal>

@@ -10,6 +10,12 @@ export function buildWorkspaceTaskItems(summary) {
     const query = `ledger=${encodeURIComponent(task.ledgerId)}`;
     if (task.kind === "cost") {
       items.push({ kind: "cost", tone: "warning", title: `${month} 成本${task.missingCount > 0 ? "待补" : "待核对"}`, detail: task.missingCount > 0 ? `${task.missingCount} 条平台 SKU 待补成本` : "核对本月正式成本与待确认项", action: "核对成本", path: `/cost-matching?${query}` });
+    } else if (task.kind === "deduction") {
+      const names = task.missingStores;
+      const detail = names.length === 1 ? '待补店铺 · ' + names[0]
+        : names.length + ' 家店待补扣款 · ' + names.slice(0, 2).join('、') + (names.length > 2 ? ' 等' : '');
+      items.push({ kind: 'deduction', tone: 'warning', title: month + ' 扣款未齐', detail,
+        action: '补录扣款', path: '/profit?' + query + '&store=all&missing=0&view=detail&edit=deduction' });
     } else if (task.kind === "profit") {
       continue;
     } else {

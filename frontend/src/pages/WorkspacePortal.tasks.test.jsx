@@ -8,7 +8,8 @@ import { ToastProvider } from "../components/UI";
 import { buildWorkspaceOperationalSummary } from "../domain/workspaceSummary";
 
 const mocks = vi.hoisted(() => ({ portal: null, scope: null, month: null }));
-vi.mock("dexie-react-hooks", () => ({ useLiveQuery: (_, deps) => deps.length === 2 ? mocks.month : mocks.portal }));
+vi.mock("dexie-react-hooks", () => ({ useLiveQuery: (_, deps) => deps.length === 2 ? mocks.month : deps.length === 3
+  ? (mocks.checking ? null : { summary:mocks.portal?.summary, ...mocks.check }) : mocks.portal }));
 vi.mock("../components/AppShell", () => ({ default: ({ children }) => <main>{children}</main> }));
 vi.mock("./SalesAnalytics", () => ({ default: () => null }));
 vi.mock("../components/WorkspaceCostObservation", () => ({ default: () => null }));
@@ -23,6 +24,7 @@ function Location() {
 }
 async function render(ledgers, captures = []) {
   mocks.portal = { refresh: 0, summary: buildWorkspaceOperationalSummary({ ledgers, captures }), auditEvents: [], referenceRows: [] };
+  mocks.portal.summary.readyMonths = ledgers.filter(ledger=>ledger.status==='ready');
   await act(async () => root.render(<MemoryRouter initialEntries={["/workspace"]}><ToastProvider><WorkspacePortal /><Location /></ToastProvider></MemoryRouter>));
 }
 beforeEach(() => {
@@ -30,6 +32,7 @@ beforeEach(() => {
   mocks.portal = null;
   mocks.scope = null;
   mocks.month = null;
+  mocks.checking = false; mocks.check = null;
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 
@@ -222,4 +225,21 @@ it("a cost task targets the month that needs costs rather than the latest draft"
   expect(container.querySelector(".tasks-panel").textContent).toContain("2026-06 成本待补");
   await act(async () => container.querySelector('button[aria-label="2026-06 成本待补：核对成本"]').click());
   expect(container.querySelector("output").textContent).toBe("/cost-matching?ledger=old-cost");
+});
+
+it('opens the missing shop editor for the affected ledger, with old shop filters cleared',async()=>{
+  mocks.check = {tasks:[{kind:'deduction',ledgerId:'old/1',period:'2026-11',missingStores:['680']}]};
+  await render([{id:'old/1',period:'2026-11',status:'ready'},{id:'later',period:'2026-12',status:'ready'}]);
+  expect(container.textContent).toContain('其中 1 个月待补扣款');
+  expect(container.textContent).toContain('待补店铺 · 680');
+  expect(container.textContent).not.toContain('暂无待办');
+  await act(async()=>container.querySelector('button[aria-label="2026-11 扣款未齐：补录扣款"]').click());
+  expect(container.querySelector('output').textContent).toBe('/profit?ledger=old%2F1&store=all&missing=0&view=detail&edit=deduction');
+});
+
+it.each([true,false])('never shows a false all-clear while checking or after a read error (%s)',async checking=>{
+  mocks.checking=checking; mocks.check={error:'unavailable'};
+  await render([{id:'L',period:'2026-11',status:'ready'}]);
+  expect(container.textContent).not.toMatch(/暂无待办|暂无待处理账本/);
+  expect(container.textContent).toContain(checking?'正在核对各月扣款':'扣款待办读取失败');
 });

@@ -1423,6 +1423,7 @@ async function createWindow() {
 }
 
 registerWorkspaceSystemIpc({ ipcMain, diagnostics, getContents: () => views.get('workspace')?.webContents,
+  transferDirectory: path.join(app.getPath('userData'), 'runtime', 'backup-staging'),
   getWindow: () => mainWindow, getLifecycle: () => desktopLifecycle, dialog, devUrl: DEV_URL,
   backupDirectory: desktopEdition.backupDirectory, manualBackupDirectory: edition === 'beta' ? desktopEdition.backupDirectory : undefined,
   productName, getInboxService: () => inboxService });

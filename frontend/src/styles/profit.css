@@ -581,6 +581,11 @@
 .report-primary-actions p > svg { flex: none; }
 .report-primary-actions .report-ready { color: var(--success); }
 .report-primary-actions .report-notice { color: var(--warning); }
+.report-export-summary { display:grid; gap:1px; line-height:1.5; font-variant-numeric:tabular-nums; }
+.report-export-summary strong { font-size:15px; font-weight:650; margin-inline-start:3px; }
+.report-export-summary small { color:var(--text-muted); font-size:12px; }
+.report-import .report-missing-shops { color:var(--warning); overflow-wrap:anywhere; }
+.profit-report-top .report-primary-actions > p:has(.report-export-summary) { flex-basis:244px; }
 .report-current > .report-download-actions { flex-direction:row; justify-content:flex-end; gap:10px; }
 .report-export-name { overflow-wrap:anywhere; }
 .profit-next-step > .button { flex-shrink:0; }

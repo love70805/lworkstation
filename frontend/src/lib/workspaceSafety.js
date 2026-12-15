@@ -1,5 +1,5 @@
 import {getDesktopRuntime,isDesktopRuntime} from './desktopRuntime';
-import {serializeWorkspaceBackup} from './workspaceBackupDownload';
+import {withBackupRequest} from './workspaceBackupDownload';
 export async function callWorkspaceSafety(method,input,{optional=false}={}) {
   const runtime=getDesktopRuntime();
   if(!isDesktopRuntime(runtime)||typeof runtime[method]!=='function') {
@@ -11,9 +11,10 @@ export async function callWorkspaceSafety(method,input,{optional=false}={}) {
   return receipt;
 }
 export async function prepareDesktopRestore(snapshot,currentPayload,targetPayload) {
-  const {json}=serializeWorkspaceBackup(currentPayload);
-  const targetWorkspace={fileName:'restore-target.json',json:serializeWorkspaceBackup({...targetPayload,desktopInbox:undefined}).json};
-  const receipt=await callWorkspaceSafety('prepareInboxRestore',{snapshot,currentWorkspace:{fileName:'before-restore.json',json},targetWorkspace});
+  const receipt=await withBackupRequest(currentPayload,(_,current)=>
+    withBackupRequest({...targetPayload,desktopInbox:undefined},(_,target)=>
+      callWorkspaceSafety('prepareInboxRestore',{snapshot,currentWorkspace:{fileName:'before-restore.json',...current},
+        targetWorkspace:{fileName:'restore-target.json',...target}})));
   if(!receipt?.ok||!receipt.id)throw new Error('桌面恢复保护未就绪，未恢复数据。');
   return receipt;
 }

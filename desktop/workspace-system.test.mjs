@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createBackupSaver } = require('./workspace-backup.cjs');
+const { createBackupTransfers, bodyOf } = require('./workspace-backup-stream.cjs');
 const { registerWorkspaceSystemIpc } = require('./workspace-system-ipc.cjs');
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lworkstation-backup-test-'));
 const target = path.join(root, 'backup.json');
@@ -119,6 +120,44 @@ try {
   } });
   assert.equal((await navigated(input)).status, 'failed');
   assert.deepEqual(await fs.readdir(root), ['backup.json']);
+  const stage = path.join(root, 'staging');
+  await fs.mkdir(stage);
+  await fs.writeFile(path.join(stage,'tables-12345678-1234-1234-1234-123456789012.part'),'interrupted');
+  await fs.writeFile(path.join(stage,'keep.json'),'unrelated');
+  const transfers = createBackupTransfers(stage);
+  await transfers.cleanInterrupted();
+  assert.deepEqual(await fs.readdir(stage),['keep.json']);
+  const frame = contents.mainFrame;
+  async function withSource(run) {
+    const {transferId} = await transfers.transfer(frame,{action:'begin'});
+    const request = {fileName:'backup.json',transferId,sequence:1,header:{format:'shopeers-local-backup',
+      formatVersion:2,manifest:{tableCounts:{products:1}},recordCount:1}};
+    await assert.rejects(transfers.use({},request,run),/分块/);
+    await transfers.transfer(frame,{action:'append',transferId,name:'products',sequence:0,text:'[{"id":"test"}]'});
+    return transfers.use(frame,request,run);
+  }
+  const badBody = await withSource(async source=>{
+    await fs.appendFile(bodyOf(source).file,'corrupt');
+    return save(source);
+  });
+  assert.equal(badBody.status,'failed');
+  const unreadable = createBackupSaver({showSaveDialog:async()=>({filePath:target}),operations:{
+    ...fs,open:async(file,flag,...args)=>{
+      if (flag==='r' && file.endsWith('.tmp')) await fs.appendFile(file,'corrupt');
+      return fs.open(file,flag,...args);
+    },
+  }});
+  assert.match((await withSource(unreadable)).error,/回读校验失败/);
+  const full = createBackupSaver({showSaveDialog:async()=>({filePath:target}),operations:{
+    ...fs,open:async(file,flag,...args)=>{
+      if (flag==='wx') throw Error('ENOSPC');
+      return fs.open(file,flag,...args);
+    },
+  }});
+  assert.match((await withSource(full)).error,/ENOSPC/);
+  assert.equal(await fs.readFile(target,'utf8'),input.json,'a failed stream never replaces a known backup');
+  assert.deepEqual(await fs.readdir(stage),['keep.json']);
+  assert.deepEqual((await fs.readdir(root)).sort(),['backup.json','staging']);
   console.log('workspace system: saved/canceled/write failure/sync failure, atomic target protection, sender/frame/origin and close preference checks passed');
 } finally {
   assert(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));

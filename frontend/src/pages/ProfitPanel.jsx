@@ -42,6 +42,7 @@ const amountHint = (row, key) => {
 const currency = (value) => `¥${groupedAmount(value, 2)}`;
 const sameProfitLedger = (a, b) => Boolean(a?.id && b && a.id === b.id && a.workspaceId === b.workspaceId
   && a.period === b.period && a.accountingMode === b.accountingMode);
+const EMPTY_PROFIT_ROWS = Object.freeze([]);
 const filterIdentity = value => JSON.stringify([value.query, value.storeFilter, value.supplierSelection ?? null, value.supplierStoreSelection ?? null, value.missingOnly, value.supplierScopeError ?? '']);
 
 const ledgerStatusLabels = {
@@ -126,7 +127,7 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
     return () => { active = false; };
   }, [snapshot, warehouseRate, retryCalculation]);
   const sameLedger = sameProfitLedger(computed?.snapshot?.ledger, snapshot?.ledger);
-  const calculation = computed?.snapshot === snapshot && computed?.warehouseRate === warehouseRate ? computed : { rows: sameLedger && snapshot?.rows?.length ? computed.rows : [], loading: Boolean(snapshot?.rows?.length) };
+  const calculation = computed?.snapshot === snapshot && computed?.warehouseRate === warehouseRate ? computed : { rows: sameLedger && snapshot?.rows?.length ? computed.rows : EMPTY_PROFIT_ROWS, loading: Boolean(snapshot?.rows?.length) };
   const calculated = calculation.rows;
 
   const scopeRows = suppliedSnapshot?.rows ?? calculated;
@@ -211,8 +212,10 @@ export function ProfitWorkspaceContent({ suppliedSnapshot, onReadiness, reportSt
   useEffect(() => {
     const pending = calculation.loading || calculation.error;
     onReadiness?.({ ledgerId: snapshot?.ledger?.id, mode: snapshot?.ledger?.accountingMode,
+      workspaceId: snapshot?.ledger?.workspaceId, period: snapshot?.ledger?.period, warehouseRate: snapshot?.ledger?.warehouseRate,
+      productProfitExact: ledgerSummary.exactTotals.profit, profitFraction: ledgerSummary.profitFraction,
       missingCount: pending ? null : ledgerSummary.missing, procurementProfits: pending ? null : procurementProfits });
-  }, [onReadiness, snapshot?.ledger?.id, snapshot?.ledger?.accountingMode, calculation.loading, calculation.error, ledgerSummary.missing, procurementProfits]);
+  }, [onReadiness, snapshot?.ledger, calculation.loading, calculation.error, ledgerSummary, procurementProfits]);
   const nextStep = ledgerNextStep(snapshot?.ledger, { missingCount: ledgerSummary.missing, loading: calculation.loading });
   const { revenue, totalUnits, purchaseCosts, warehouseFees, matchedProfit, missing, missingErp } = filteredSummary;
   const monthlySummary = snapshot?.ledger ? monthlyProfitSummary({ ledger: snapshot.ledger, reportState, productProfitExact: ledgerSummary.exactTotals?.profit, productProfitFraction: ledgerSummary.profitFraction, missingCostCount: calculation.loading || calculation.error ? null : ledgerSummary.missing }) : null;
@@ -439,6 +442,13 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
     if (headerLedgerId) void listErpCostInbox({ ledgerId:headerLedgerId, displayOnly:true, statuses:[] }).catch(() => {});
   }, [headerLedgerId]);
   useEffect(() => { setSupplementEditor(null); setCostTarget(null); setLastProcurement(null); }, [snapshot?.ledger?.id, snapshot?.ledger?.workspaceId]);
+  useEffect(() => {
+    if (params.get('edit') !== 'deduction' || !snapshot?.ledger || snapshot.ledger.id !== params.get('ledger')) return;
+    const next = new URLSearchParams(params);
+    next.delete('edit');
+    setParams(next, { replace: true, state: location.state });
+    setSupplementEditor('missing-deductions');
+  }, [params, setParams, snapshot?.ledger, location.state]);
   const filter = useMemo(() => readProfitFilter(params, snapshot?.ledger?.id, { workspaceId: snapshot?.ledger?.workspaceId }), [params, snapshot?.ledger?.id, snapshot?.ledger?.workspaceId]);
   const store = filter.storeFilter;
   const stores = useMemo(() => [...new Set((snapshot?.rows ?? []).map(row => row.store))], [snapshot?.rows]);
@@ -467,6 +477,7 @@ export function ProfitViewsContent({ monthControl = null, selectedLedger = null 
     {header}
     <section id="monthly-report-section" className="profit-report-section profit-report-top" tabIndex={-1} aria-label="本月报告">
       <MonthlyReportManager compact key={'report/'+snapshot.ledger.id} ledgerId={snapshot.ledger.id} workspaceId={snapshot.ledger.workspaceId}
+        calculation={readiness}
         onState={setReportState} editor={supplementEditor} onEdit={setSupplementEditor} selectedStore={store} onProcurementImported={setLastProcurement}
         missingCostCount={readiness?.ledgerId === snapshot.ledger.id && readiness.mode === snapshot.ledger.accountingMode ? readiness.missingCount : null}
         procurementProfits={readiness?.ledgerId === snapshot.ledger.id && readiness.mode === snapshot.ledger.accountingMode ? readiness.procurementProfits : null}

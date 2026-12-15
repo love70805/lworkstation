@@ -25,7 +25,7 @@ async function mount(patch={},controls={}){
  mock.state={ledgerId:'L',workspaceId:'W',reportsLoaded:true,data:{ledger,stores:['甲'],dispatch,deduction,adoptedRows:[],reports:[],...patch}};
  mock.preview.mockResolvedValue({report:formal,fingerprint:'checked'});mock.save.mockResolvedValue(formal);mock.read.mockResolvedValue({report:formal,dispatchRows:[{ownerMarker:'张三'}]});
  container=document.createElement('div');document.body.append(container);root=createRoot(container);
- await act(async()=>root.render(<ToastProvider><MonthlyReportManager ledgerId="L" workspaceId="W" missingCostCount={0} editor={controls.editor} onEdit={controls.onEdit??vi.fn()}/></ToastProvider>));
+ await act(async()=>root.render(<ToastProvider><MonthlyReportManager ledgerId="L" workspaceId="W" missingCostCount={0} editor={controls.editor} calculation={controls.calculation} selectedStore={controls.selectedStore} onEdit={controls.onEdit??vi.fn()}/></ToastProvider>));
 }
 afterEach(async()=>{if(root)await act(async()=>root.unmount());container?.remove();root=null;});
 it('directly exports the checked current report in one click without a finalization dialog',async()=>{
@@ -43,6 +43,30 @@ it('uses current data for legacy finalized ledgers and permits source updates di
  const onEdit=vi.fn();await mount({ledger:{...ledger,status:'finalized',currentBaseReportId:'B'},reports:[base]},{onEdit});
  expect(button('导出利润表').disabled).toBe(false);await act(async()=>button('更新代发').click());expect(onEdit).toHaveBeenCalledWith('dispatch');
  await act(async()=>button('导出利润表').click());expect(mock.save).toHaveBeenCalledWith({ledgerId:'L',kind:'financial'},expect.any(Object));
+});
+const calculation={...scope,mode:'weighted',missingCount:0,warehouseRate:0.7,productProfitExact:'93',profitFraction:['93','1']};
+it('shows whole-month export with a single shop filter and explains the excluded partial refund',async()=>{
+ await mount({stores:['甲','乙'],deduction:{...deduction,signedAmountExact:'-2'}},{selectedStore:'乙',calculation});
+ const banner=container.querySelector('.report-export-summary').textContent;
+ expect(banner).toContain('全部 2 家店 · 未扣款利润 ¥100.00');
+ expect(banner).toContain('本次未计入已登记扣款 ¥-2.00');
+ await act(async()=>button('导出未扣款报告').click());
+ expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({expectedSummary:expect.objectContaining({
+   stores:['乙','甲'],amount:'100',dispatchId:'D',deductionId:'K',kind:'pre_deduction'
+ })}),expect.any(Object));
+});
+it('prevents exporting the last month amount during a month switch',async()=>{
+ await mount({},{calculation:{...calculation,period:'2026-08'}});
+ expect(container.textContent).toContain('正在核对整月导出金额');
+ expect(button('导出利润表').disabled).toBe(true);
+});
+it('publishes the checked amount with confirmed zero',async()=>{
+ await mount({deduction:{...deduction,signedAmountExact:'0'}},{calculation});
+ expect(container.querySelector('.report-export-summary').textContent).toContain('全部 1 家店 · 扣后利润 ¥100.00');
+ await act(async()=>button('导出利润表').click());
+ expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({expectedSummary:expect.objectContaining({
+   amount:'100',excludedDeduction:null,kind:'financial'
+ })}),expect.any(Object));
 });
 async function openHistory() {
  expect(container.querySelector('.monthly-report-manager > details')).toBeNull();

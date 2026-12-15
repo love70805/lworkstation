@@ -188,7 +188,7 @@ export default function MonthlyLedger() {
       {!result ? <Panel><p role="status">正在读取月度账本与报告结果…</p></Panel> : result.error ? <Panel><p role="alert">账本读取失败：{result.error}</p><Button onClick={() => setRefresh(value => value + 1)}>重试</Button></Panel> : items.length === 0 ? (
         <Panel><EmptyState icon={FileSpreadsheet} title="还没有月度账本" description="导入第一个月度销售台账后，系统会保存来源批次并进入成本核对。" action={<Button variant="primary" icon={Plus} onClick={startImport}>导入月度台账</Button>} /></Panel>
       ) : (
-        <LedgerCollection items={items} labels={ledgerStateLabels} loading={loadingResults}
+        <LedgerCollection items={items} labels={ledgerStateLabels} loading={loadingResults} initialPending={location.state?.onlyPending === true}
           selectedId={scope.context?.selected?.id} onOpen={openProfit} onSources={setSourceLedger} onDelete={setDeleteTarget}
           onImport={id => navigate('/import-preview?' + new URLSearchParams({ledger:id}), { state:{ importReturnTo:'/ledger' + location.search } })} />
       )}

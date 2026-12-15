@@ -1,6 +1,7 @@
 const { isAllowedWorkspaceUrl } = require('./workspace-navigation.cjs');
 const { checkBackupFile,createBackupSaver,validateBackupRequest } = require('./workspace-backup.cjs');
 const { createWorkspaceSafety } = require('./workspace-safety.cjs');
+const { createBackupTransfers } = require('./workspace-backup-stream.cjs');
 
 function isTrustedWorkspaceSender(event, contents, devUrl) {
   return Boolean(contents && !contents.isDestroyed() && event.sender === contents
@@ -8,9 +9,17 @@ function isTrustedWorkspaceSender(event, contents, devUrl) {
     && isAllowedWorkspaceUrl(event.senderFrame?.url, devUrl));
 }
 
-function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecycle, dialog, devUrl, operations, backupDirectory, manualBackupDirectory, productName, getInboxService, diagnostics }) {
+function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecycle, dialog, devUrl, operations, backupDirectory, manualBackupDirectory, transferDirectory, productName, getInboxService, diagnostics }) {
   let activeEvent;
   const trusted = event => isTrustedWorkspaceSender(event, getContents(), devUrl);
+  const transfers = createBackupTransfers(transferDirectory, operations);
+  if (transferDirectory) void transfers.cleanInterrupted().catch(() => {});
+  ipcMain.handle('workspace:backup-chunk', async (event,input) => {
+    if (!trusted(event)) return {ok:false,error:'无效的工作站请求。'};
+    if (!transferDirectory) return {ok:false,error:'本机备份目录未就绪。'};
+    try { return await transfers.transfer(event.senderFrame,input); }
+    catch (error) { return {ok:false,error:error.message}; }
+  });
   ipcMain.handle('workspace:read-runtime-diagnostics', event => {
     if (!trusted(event) || !diagnostics) return { ok:false };
     try { return { ok:true, report:diagnostics.snapshot() }; }
@@ -34,7 +43,15 @@ function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecy
     if (!trusted(event)) return { ok: false, error: '无效的工作站请求。' };
     return runSafety(event,'clear',input);
   });
-  for(const [channel,method] of Object.entries({'prepare-inbox-restore':'prepareRestore','recover-inbox-restore':'recoverRestore','finish-inbox-restore':'finishRestore'})) {
+  ipcMain.handle('workspace:prepare-inbox-restore', async (event,input) => {
+    if (!trusted(event)) return {ok:false,error:'无效的工作站请求。'};
+    try {
+      return await transfers.use(event.senderFrame, input?.currentWorkspace, currentWorkspace =>
+        transfers.use(event.senderFrame, input?.targetWorkspace, targetWorkspace =>
+          runSafety(event,'prepareRestore',{snapshot:input?.snapshot,currentWorkspace,targetWorkspace})));
+    } catch (error) { return {ok:false,status:'failed',error:error.message}; }
+  });
+  for(const [channel,method] of Object.entries({'recover-inbox-restore':'recoverRestore','finish-inbox-restore':'finishRestore'})) {
     ipcMain.handle(`workspace:${channel}`,async(event,input)=>{
       return runSafety(event,method,input);
     });
@@ -53,12 +70,14 @@ function registerWorkspaceSystemIpc({ ipcMain, getContents, getWindow, getLifecy
     if (activeEvent) return { status: 'failed', error: '已有备份正在保存，请完成后再试。' };
     activeEvent = event;
     try {
-      const {payload}=validateBackupRequest(input);
-      if(payload.format!=='shopeers-local-backup')return await save(input);
-      const onCaptured=Number.isSafeInteger(captureId)?()=>{
-        if(trusted(event))event.senderFrame.send('workspace:backup-captured',captureId);
-      }:undefined;
-      return await runSafety(event,'exportBackup',input,payload,onCaptured);
+      return await transfers.use(event.senderFrame, input, async request => {
+        const {payload}=validateBackupRequest(request);
+        if(payload.format!=='shopeers-local-backup')return save(request);
+        const onCaptured=Number.isSafeInteger(captureId)?()=>{
+          if(trusted(event))event.senderFrame.send('workspace:backup-captured',captureId);
+        }:undefined;
+        return runSafety(event,'exportBackup',request,payload,onCaptured);
+      });
     }catch(error){return {status:'failed',error:error.message};}
     finally { activeEvent = null; }
   });
