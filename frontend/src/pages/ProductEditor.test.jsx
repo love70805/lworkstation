@@ -11,6 +11,7 @@ import { ToastProvider } from "../components/UI";
 import { db, saveProductCatalogRecord, createManualCaptureRecord, updateCaptureDraft, setActiveMemberContext } from "../data/database";
 import { saveManualCostOverride } from "../data/repositories/profitRepository";
 import { erpProductCatalogFixture } from "../testFixtures/erpProductCatalog";
+import * as catalogPresentation from "../domain/erpCatalogPresentation";
 import { createContinuousCatalogQueue, continuousCatalogPath } from "../domain/continuousCatalogQueue";
 
 const delayedWrite = vi.hoisted(() => ({ wait: null, input: null }));
@@ -76,6 +77,34 @@ afterEach(async () => {
 });
 
 describe("product editing workflow", () => {
+  it("updates the title without rebuilding ERP evidence and refreshes links on supplier edits", async () => {
+    const { product } = await saveProductCatalogRecord({ draft: { ...draft, platformSkc: "SKC-CATALOG", variants: [{ platformSku: "SKU-RED", attribute: "红色" }] } });
+    await db.erpCostRows.add(erpProductCatalogFixture());
+    const links = vi.spyOn(catalogPresentation, "erpSupplierLinks");
+    const purchases = vi.spyOn(catalogPresentation, "groupErpCatalogPurchases");
+    try {
+      await mount(`/products/edit?product=${product.id}`);
+      expect(links).toHaveBeenCalled();
+      expect(purchases).toHaveBeenCalled();
+      links.mockClear();
+      purchases.mockClear();
+      for (const name of ["shou", "收纳", "收纳架"]) {
+        await change(input("商品名称"), name);
+        expect(container.querySelector("h1").textContent).toBe(name);
+      }
+      expect(links).not.toHaveBeenCalled();
+      expect(purchases).not.toHaveBeenCalled();
+      expect((await db.products.get(product.id)).name).toBe(draft.name);
+      const url = "https://detail.1688.com/offer/900000000019.html";
+      await change(input("1688 来源链接"), url);
+      expect(links).toHaveBeenCalled();
+      expect([...container.querySelectorAll(".supplier-source-links a")].map(a => a.href)).toContain(url);
+    } finally {
+      links.mockRestore();
+      purchases.mockRestore();
+    }
+  });
+
   it("retains multiple suppliers and links across save/reopen without choosing a unique source", async () => {
     const { product } = await saveProductCatalogRecord({ draft: { name: "来源核对商品", platformSkc: "SKC-CATALOG", supplierName: "供应商甲", variants: [{ platformSku: "SKU-RED", attribute: "红色 · 大号" }] } });
     const fixture = erpProductCatalogFixture();

@@ -48,11 +48,20 @@ export function erpSupplierLinks(supplier, candidates = []) {
   const identified = matchingErpCatalogSuppliers(supplier, candidates);
   const matches = [supplier, ...(identified.length === 1 ? identified : [])];
   const links = new Map();
-  for (const match of matches) for (const item of [{ url: match.sourceUrl }, ...(match.sourceLinks ?? [])]) {
-    const link = erpSupplierLink(item.url);
-    if (!link) continue;
-    if (!links.has(link.url)) links.set(link.url, { ...link, sources: [] });
-    for (const source of match.sourceRecords ?? []) addSource(links.get(link.url).sources, source);
+  for (const match of matches) {
+    const urls = new Set([match.sourceUrl, ...(match.sourceLinks ?? []).map(item => item.url)]);
+    let records;
+    for (const url of urls) {
+      const link = erpSupplierLink(url);
+      if (!link) continue;
+      if (!links.has(link.url)) links.set(link.url, { ...link, sources: new Map() });
+      const { sources } = links.get(link.url);
+      // All links for this supplier share the same evidence. Key it once, only for valid URLs.
+      records ??= (match.sourceRecords ?? []).filter(Boolean).map(source => [objectKey(source), source]);
+      for (const [key, source] of records) {
+        if (!sources.has(key)) sources.set(key, source);
+      }
+    }
   }
-  return [...links.values()];
+  return [...links.values()].map(link => ({ ...link, sources: [...link.sources.values()] }));
 }

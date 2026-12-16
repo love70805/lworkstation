@@ -133,10 +133,14 @@ function syncSupplierVariantRenamed(suppliers, previous, nextSku, variantIndex) 
   });
 }
 
+function primarySource(supplierName, sourceUrl) {
+  return { id: "primary", supplierName, sourceUrl };
+}
+
 function editableSuppliers(draft) {
   return draft.suppliers?.length ? draft.suppliers : [{
-    id: "primary", supplierCode: draft.supplierCode, supplierName: draft.supplierName,
-    sourceProductId: draft.sourceProductId, sourceUrl: draft.sourceUrl,
+    ...primarySource(draft.supplierName, draft.sourceUrl), supplierCode: draft.supplierCode,
+    sourceProductId: draft.sourceProductId,
     shippingAmount: draft.shippingAmount, handlingFee: draft.handlingFee,
     variants: draft.variants.map(variant => ({ ...variant })),
   }];
@@ -199,6 +203,12 @@ function ProductEditor() {
   const submitAfterRead = useRef(null);
   const [form, setDraft] = useState(null);
   const draft = useMemo(() => withAttributeEdits(form), [form]);
+  const { suppliers, supplierName, sourceUrl } = draft ?? {};
+  const erpSuppliers = snapshot?.prefill?.suppliers;
+  const supplierLinks = useMemo(() => {
+    const rows = suppliers?.length ? suppliers : [primarySource(supplierName, sourceUrl)];
+    return rows.map(row => erpSupplierLinks(row, erpSuppliers));
+  }, [suppliers, supplierName, sourceUrl, erpSuppliers]);
   const referenceScopeSkc = draft?.platformSkc ?? snapshot?.draft?.platformSkc ?? referenceSkc;
   const referenceScopeSkus = JSON.stringify((draft?.variants ?? snapshot?.draft?.variants ?? []).map(row => row.platformSku).filter(Boolean));
   const readReferenceSnapshot = useCallback(() => {
@@ -874,7 +884,7 @@ function ProductEditor() {
             <div className="supplier-card-heading"><strong>{supplier.supplierName || `供应商 ${index + 1}`}</strong><span>{supplier.sourceUrl ? <a className="inline-link" href={supplier.sourceUrl} target="_blank" rel="noreferrer">打开来源<ExternalLink size={14} /></a> : null}{index > 0 ? <button type="button" className="icon-button danger" aria-label={`删除供应商 ${index + 1}`} onClick={() => removeSupplier(index)}><Trash2 size={16} /></button> : null}</span></div>
             <div className="form-field"><label htmlFor={`supplier-${index}-name`}>供应商名称</label><input id={`supplier-${index}-name`} aria-label={index === 0 ? "供应商名称" : `供应商 ${index + 1} 名称`} className="text-input" value={supplier.supplierName ?? ""} onChange={event => index === 0 ? updateDraft("supplierName", event.target.value) : updateSupplier(index, "supplierName", event.target.value)} /></div>
             <div className="form-field"><label htmlFor={`supplier-${index}-url`}>1688 来源链接（可选常用链接）</label><input id={`supplier-${index}-url`} aria-label={index === 0 ? "1688 来源链接" : `供应商 ${index + 1} 来源链接`} className="text-input" value={supplier.sourceUrl ?? ""} onChange={event => index === 0 ? updateDraft("sourceUrl", event.target.value) : updateSupplier(index, "sourceUrl", event.target.value)} placeholder="可后续补充" /></div>
-            {(() => { const links = erpSupplierLinks(supplier, prefill?.suppliers); return links.length ? <ErpSupplierLinks links={links} /> : null; })()}
+            {supplierLinks[index].length > 0 && <ErpSupplierLinks links={supplierLinks[index]} />}
             <small className="supplier-associated-skus">{(supplier.variants ?? []).map(variant => variant.platformSku).filter(Boolean).join(" · ") || "保存后可补充 SKU 关联"}</small>
             {index > 0 ? <details className="editor-secondary-details"><summary>参考报价与单位换算</summary><div className="supplier-sku-grid supplier-sku-grid-detailed">{draft.variants.map((variant, rowIndex) => { const offers = supplier.variants ?? []; const offer = offers[supplierRow(offers, variant, rowIndex)] ?? {}; return <div className="supplier-sku-row" key={variant.id ?? rowIndex}><span className="mono">{variant.platformSku || "未填写 SKU"}</span>{[["purchaseUnitPrice", "采购价", "0.01", "0"], ["purchasePackCount", "采购份数", "1", "0"], ["unitsPerPack", "每份单品数", "1", "1"]].map(([field, label, step, min]) => <label className="supplier-quote-field" key={field}><span>{label}</span><input disabled={!variant.platformSku?.trim()} aria-label={`${supplier.supplierName || "供应商"} ${variant.platformSku || "SKU"} ${label}`} className="table-input mono" type="number" min={min} step={step} value={offer[field] ?? (field === "unitsPerPack" ? 1 : "")} onChange={event => updateSupplierVariant(index, rowIndex, field, event.target.value)} /></label>)}</div>; })}</div></details> : null}
           </div>)}</div>

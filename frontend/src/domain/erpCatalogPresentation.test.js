@@ -39,6 +39,32 @@ it("only offers validated links for the matching supplier identity and preserves
   expect(erpSupplierLinks({ sourceLinks: [{ url: links[0].url }, { url: links[1].url }] }).map(item => item.url)).toEqual(links.map(item => item.url));
 });
 
+it("groups repeated URLs once and keeps distinct sources in first-seen order for each link", () => {
+  const url = "https://detail.1688.com/offer/900000000003.html";
+  const store = "https://shop-a.1688.com/";
+  const other = { ...source, batchId: "B-2" };
+  const duplicate = Object.fromEntries(Object.entries(source).reverse());
+  const supplier = { stableSupplierId: "A", sourceUrl: url, sourceLinks: [{ url }], sourceRecords: [source, null] };
+  const candidate = { stableSupplierId: "A", sourceUrl: url, sourceLinks: [{ url: store }], sourceRecords: [duplicate, other] };
+  const links = erpSupplierLinks(supplier, [candidate]);
+  expect(links.map(link => link.url)).toEqual([url, store]);
+  expect(links[0].sources).toEqual([source, other]);
+  expect(links[0].sources[0]).toBe(source);
+  expect(links[1].sources).toEqual([duplicate, other]);
+  expect(links[1].sources[0]).toBe(duplicate);
+});
+
+it("reads each purchase source once when several links share a large history", () => {
+  let reads = 0;
+  const sourceRecords = Array.from({ length: 144 }, (_, index) => ({
+    get recordId() { reads += 1; return String(index); },
+  }));
+  const sourceUrl = "https://detail.1688.com/offer/900000000003.html";
+  const links = erpSupplierLinks({ sourceUrl, sourceLinks: [{ url: sourceUrl }, { url: "https://shop-a.1688.com/" }], sourceRecords });
+  expect(links.map(link => link.sources.length)).toEqual([144, 144]);
+  expect(reads).toBe(sourceRecords.length);
+});
+
 it("renders partial metadata and does not merge purchases whose record identity is missing", () => {
   expect(groupErpCatalogSources([{ platformSku: "SKU-A" }])[0].versions).toHaveLength(1);
   expect(groupErpCatalogPurchases([{}, {}])[0].records).toHaveLength(2);
