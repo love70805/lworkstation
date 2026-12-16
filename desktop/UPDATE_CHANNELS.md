@@ -18,7 +18,7 @@
 - stable 读取 GitHub `/releases/latest`，再验证标签与 `latest.yml`；beta 只从 Atom feed 中选择最高 SemVer beta 标签，再读取该标签的 `beta.yml`。不回退到 stable、其他预发布或 `latest.yml`。Atom 没有 beta 时显示可重试错误；feed 有限窗口之外的旧 beta 不猜测、不跨通道补位。
 - 标签与元数据版本必须一致。实际 AppUpdater 的 `isUpdateSupported`、应用下载入口、下载完成事件、安装入口均复核版本；安装还复核 updater 的候选及缓存版本。设置 channel 后显式重置 `allowDowngrade=false`。
 - `autoDownload=false`、`autoInstallOnAppQuit=false`，仅用户点击下载、显式重启安装。正常退出或“稍后”不会安装。
-- 复用锁定的 electron-updater 6.8.9 GitHub 基类/资产解析；`builder-util-runtime@9.7.0`、`semver@7.7.4` 从其既有依赖提升为直接依赖。升级 updater 时必须复跑实际 provider 测试，核验内部候选/缓存字段。
+- 复用锁定的 electron-updater 6.8.9 GitHub 基类和资产解析。直接依赖 `builder-util-runtime@9.7.0` 和 `semver@7.8.6`。更新器和打包工具也使用修复后的 semver 7.8.6。升级 updater 或 semver 时复跑实际 provider 测试，核验内部候选和缓存字段。
 
 ## 自动验证（不联网、不真实安装）
 
