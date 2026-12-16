@@ -2,6 +2,9 @@ allowBuilds:
   electron: true
   electron-winstaller: false
 overrides:
+  # GHSA-rfgr-cjwv-66j6. Both packages pin ~7.7.3, below the fixed 7.x release.
+  'app-builder-lib@26.15.3>semver': 7.8.6
+  'electron-updater@6.8.9>semver': 7.8.6
   # CVE-2026-118764: use the maintained implementation for all glob consumers.
   # Older consumers need the callable CommonJS export, retained by a tiny adapter.
   'minimatch@>=3 <6': 'file:build-compat/minimatch-legacy'

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ExternalLink } from "lucide-react";
 import { groupErpCatalogPurchases, groupErpCatalogSources } from "../domain/erpCatalogPresentation";
 
@@ -10,7 +11,7 @@ function Sources({ sources }) {
   </li>)}</ul></details>;
 }
 
-export default function ErpCatalogEvidence({ sources = [], purchases = [] }) {
+export default memo(function ErpCatalogEvidence({ sources = [], purchases = [] }) {
   const skus = groupErpCatalogSources(sources), groups = groupErpCatalogPurchases(purchases);
   const purchaseCount = groups.reduce((total, group) => total + group.records.length, 0);
   return <div className="catalog-evidence-groups">
@@ -44,4 +45,4 @@ export default function ErpCatalogEvidence({ sources = [], purchases = [] }) {
       </details>; })}
     </section> : null}
   </div>;
-}
+});

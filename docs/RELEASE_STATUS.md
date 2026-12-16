@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.7.2 稳定版
+
+修复采购记录较多时修改商品名称的输入卡顿。标题仍随输入更新，保存时写入新名称。[商品资料与预存区](USER_GUIDE.md#商品资料与预存区) · [2.7.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.7.2)
+
 ## 2.7.1 稳定版
 
 两种模式均以选中的原始单价核算采购成本和利润。页面与新利润表显示两位小数，可点击金额或选中单元格查看原值。保留历史报告原件。[核对示例](USER_GUIDE.md#导出和下载原件) · [2.7.1 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.7.1)

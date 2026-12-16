@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/unit-cost-precision-2-7-1",
+  "integrationBranch": "codex/product-name-input-2-7-2",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.7.0",
-      "commit": "367b16d53e2b712b21627713af18cd4ab0d3dacd"
+      "module": "main-after-release-2.7.1",
+      "commit": "b32d671d13d4611d353a0a99ed56000eaf88982b"
     }
   ]
 }
