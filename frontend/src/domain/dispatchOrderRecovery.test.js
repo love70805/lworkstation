@@ -8,6 +8,15 @@ it('recovers a missing merged order from the exact original file and row without
  expect(recoverDispatchOrdersFromSources([{...row,sourceRow:4,platformSkc:'C',businessId:'O3',quantityExact:'4'}],[source])[0].order1688).toBe('');
  expect(recoverDispatchOrdersFromSources([{...row,order1688:'PRESERVED'}],[source])[0].order1688).toBe('PRESERVED');
 });
+it('checks the original quantity column for both old and new reports from the same purchase export',()=>{
+ const original={...source,merges:[],cells:[
+  ['完成日期','登记人','店铺','SKC','订单号','SKC 数量（件）','SHEIN 入仓件数','1688订单号'],
+  [], ['8/1','人员','甲','B','O2',3,1,'00012']]};
+ const receipt=Object.freeze({...row,quantityColumn:7,quantityExact:'1'});
+ expect(recoverDispatchOrdersFromSources([row,receipt],[original])).toMatchObject([
+  {order1688:'00012',quantityExact:'3'},{order1688:'00012',quantityExact:'1'}]);
+ expect(()=>recoverDispatchOrdersFromSources([{...receipt,quantityExact:'3'}],[original])).toThrow('冻结记录不一致');
+});
 it('refuses a different file, stale identities, wrong quantities and imprecise numeric orders',()=>{
  expect(()=>recoverDispatchOrdersFromSources([row],[{...source,fileHash:'CHANGED'}])).toThrow('原始来源不一致');
  for(const patch of [{platformSkc:'OTHER'},{businessId:'OTHER'},{quantityExact:'9'}])expect(()=>recoverDispatchOrdersFromSources([{...row,...patch}],[source])).toThrow('冻结记录不一致');

@@ -2,6 +2,10 @@
 
 本页列出正式版和独立 Beta 的发布记录。[开发历史](DEVELOPMENT_HISTORY.md)
 
+## 2.7.3 稳定版
+
+新版「已完成采购代发」表优先按 SHEIN 入仓件数匹配店铺和核算，保留 0 件，跳过空白行。预览中可以按订单号或行号核对数量差异。默认仍按完成日期筛选月份。[代发核对](USER_GUIDE.md#核对整月利润) · [2.7.3 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.7.3)
+
 ## 2.7.2 稳定版
 
 修复采购记录较多时修改商品名称的输入卡顿。标题仍随输入更新，保存时写入新名称。[商品资料与预存区](USER_GUIDE.md#商品资料与预存区) · [2.7.2 发布页](https://github.com/love70805/lworkstation/releases/tag/v2.7.2)

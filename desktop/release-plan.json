@@ -1,13 +1,13 @@
 {
   "product": "Lworkstation",
-  "version": "2.7.2",
+  "version": "2.7.3",
   "edition": "stable",
   "candidateOnly": true,
-  "integrationBranch": "codex/product-name-input-2-7-2",
+  "integrationBranch": "codex/shein-dispatch-receipts-2-7-3",
   "requiredCommits": [
     {
-      "module": "main-after-release-2.7.1",
-      "commit": "b32d671d13d4611d353a0a99ed56000eaf88982b"
+      "module": "main-after-release-2.7.2",
+      "commit": "3d86e24081b1c141d12ac21ca6c2f6c3350818a5"
     }
   ]
 }

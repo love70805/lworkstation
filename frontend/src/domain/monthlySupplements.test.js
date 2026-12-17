@@ -71,6 +71,29 @@ it.each([
       period:'2026-08', rows:result.rows}, {...context, stores})).toThrow('无法唯一对应');
   }
 });
+const receiptHeaders = ['完成日期','登记人','店铺','订单号','SKC 数量（件）','数量总计','SHEIN 发货件数','SHEIN 入库件数'];
+it('prefers an exact receipt header only on completed purchase exports and requires a choice for ambiguous columns', () => {
+  expect(suggestSupplementMapping(receiptHeaders).quantity).toBe('7');
+  expect(suggestSupplementMapping(receiptHeaders,'deduction').quantity).toBe('4');
+  expect(suggestSupplementMapping(['登记人','数量','SHEIN 入库件数']).quantity).toBe('1');
+  expect(suggestSupplementMapping(receiptHeaders.slice(0,6)).quantity).toBe('4');
+  expect(suggestSupplementMapping(receiptHeaders.slice(0,7)).quantity).toBe('-1');
+  expect(suggestSupplementMapping([...receiptHeaders,' SHEIN 入仓件数 ']).quantity).toBe('-1');
+  const cells = [[...receiptHeaders,'SHEIN 入仓件数'], ['8/1','甲人','样例SH42','O1',8,8,8,6,4]];
+  const options = {kind:'dispatch',stores:['42店'],includeAll:true};
+  expect(() => inspectSupplementSource({...source([]),cells},options)).toThrow('未识别数量列');
+  const mapping = {...suggestSupplementMapping(cells[0]),quantity:'8'};
+  expect(inspectSupplementSource({...source([]),cells},{...options,mapping}).rows[0])
+    .toMatchObject({store:'42店',quantityExact:'4',quantityColumn:9});
+});
+it('never replaces invalid, missing or zero receipts with purchase quantities, and rejects ambiguous store numbers', () => {
+  const cells = [receiptHeaders,...['',0,'0',-2,3.5,'错误'].map((qty,i) => ['8/1','甲人',i?'甲SH43':'乙SH43','R'+i,12,12,12,qty])];
+  const result = inspectSupplementSource({...source([]),cells}, {kind:'dispatch',includeAll:true,stores:['43']});
+  expect(result.ignored).toMatchObject([{sourceRow:2, reason:'missing_quantity'}]);
+  expect(result.rows.map(row=>row.quantityExact)).toEqual(['0','0']);
+  expect(result.errors.map(row=>row.code)).toEqual(['quantity_invalid','quantity_invalid','quantity_invalid']);
+  expect(() => candidate('dispatch',result.rows)).toThrow('同号店铺');
+});
 const completedStoreRows = (labels, fileHash = 'A', stores = context.stores) => inspectSupplementSource({
   ...source([]), fileHash, cells: [['完成日期', '登记人', '店铺', 'SKC 数量（件）'],
     ...labels.map(label => ['8/1', '甲人', label, 2])],

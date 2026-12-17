@@ -542,6 +542,25 @@ it('replaces a legacy shared-order source without changing source identities and
  await (previewMonthlySupplement(input));
  expect((await readSavedProfitReport(saved.id)).fileBase64).toBe(saved.fileBase64);
 });
+it('adopts SHEIN receipts once, preserving the column, real zeros, missing positions and exported quantities',async()=>{
+ const source={fileHash:'RECEIPTS',fileName:'sample.xlsx',sheetName:'已完成采购代发',sourceFormat:'xlsx',cells:[
+   ['完成日期','店铺','登记人','订单号','SKC 数量（件）','SHEIN 发货件数','SHEIN 入仓件数','SHEIN 次品件数'],
+   ['8/1','甲','人员','ORDER-A',12,12,10,2],['8/2','乙','人员','ORDER-B',13,13,0,0],
+   ['8/2','乙','人员','EMPTY',40,40,'',0]]};
+ const parsed=inspectSupplementSource(source,{kind:'dispatch',ownerMarker:'人员',stores:['甲','乙']});
+ const input={...scope,kind:'dispatch',mode:'files',rows:parsed.rows,sources:[parsed.source]};
+ const batch=await adoptMonthlySupplement(input,await previewMonthlySupplement(input));
+ expect(batch).toMatchObject({rowCount:2,adoptedQuantityExact:'10',sources:[{mapping:{quantity:'6'},
+   ignored:[{businessId:'EMPTY',sourceRow:4,reason:'missing_quantity'}]}]});
+ db.close();await db.open();
+ const saved=await report();
+ expect(saved.totalsExact).toMatchObject({dispatchQuantityExact:'10',dispatchAmountExact:'7'});
+ const frozen=await readProfitReportDownload(saved.id);
+ expect(frozen.dispatchRows).toMatchObject([{quantityColumn:7,quantityExact:'10'},{quantityColumn:7,quantityExact:'0'}]);
+ const sheet=XLSX.read(await prepareReportDownload(saved),{type:'array'}).Sheets['代发表'];
+ expect(XLSX.utils.sheet_to_json(sheet,{header:1}).slice(1,3).map(row=>row.slice(2,4)))
+   .toEqual([['ORDER-A',10],['ORDER-B',0]]);
+});
 it('persists skipped CSV record locations outside calculation rows across reopen and backup restore',async()=>{
  const source={fileHash:'SYNTHETIC',fileName:'synthetic.csv',sheetName:'CSV',sourceFormat:'csv',headerRow:1,cells:[['登记人','店铺','订单号','数量'],['人员','甲','EMPTY',''],['','甲','VALID',2],['','甲','ZERO',0]],sourceRows:[1,2,4,5],recordRows:[1,2,3,4]};
  const parsed=inspectSupplementSource(source,{kind:'dispatch',ownerMarker:'人员'});

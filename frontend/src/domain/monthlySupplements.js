@@ -2,7 +2,7 @@ import { exact, exactSum, canonicalJson } from "./profitReports";
 import { decimalSource } from "./salesAnalytics";
 import { dispatchOrderHeaders } from './dispatchOrderNumber';
 
-export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@14-deduction-totals";
+export const SUPPLEMENT_PARSER_VERSION = "monthly-supplement@15-dispatch-receipts";
 export const DEDUCTION_STORE_RULE = 'deduction-store@1-sh-number';
 const completedDateHeader = '完成日期';
 const skcQuantityHeader = 'SKC数量(件)';
@@ -76,11 +76,32 @@ export function suggestDeductionStore(sourceName, stores=[]) {
   const matches=stores.filter(store=>/^\d+(?:店)?$/.test(normalized(store))&&normalized(store).replace(/店$/,'')===match[1]);
   return matches.length===1?matches[0]:'';
 }
-export function suggestSupplementMapping(headers) {
-  return Object.fromEntries(Object.entries(supplementFields).map(([field, aliases]) => [field, String(aliases.map(alias=>headers.findIndex(header=>headerKey(header)===headerKey(alias))).find(index=>index>=0)??-1)]));
+// Identify the export from its original headers. Choosing a different quantity
+// or date in the editor must not turn off its store matching rules.
+export function dispatchReceiptLayout(headers) {
+  const keys = headers.map(headerKey);
+  if (!keys.includes(headerKey(completedDateHeader)) || !supplementFields.store.some(name => keys.includes(headerKey(name)))
+    || !supplementFields.owner.some(name => keys.includes(headerKey(name)))) return null;
+  const skc = keys.indexOf(headerKey(skcQuantityHeader));
+  if (skc < 0 && !keys.includes('订单号')) return null;
+  const receipts = keys.flatMap((key, index) => /^shein入[仓库]件数(?:\(件\))?$/.test(key) ? [index] : []);
+  if (!receipts.length && !keys.some(key => /^shein(?:发货|收货|次品)件数(?:\(件\))?$/.test(key))) return null;
+  return { receipts, skc:keys.lastIndexOf(headerKey(skcQuantityHeader)) === skc ? skc : -1 };
+}
+
+// Older reports may have been frozen before platform receipts were recognised.
+export function standardSupplementMapping(headers) {
+  const keys = headers.map(headerKey);
+  return Object.fromEntries(Object.entries(supplementFields).map(([field, aliases]) => [field, String(aliases.map(alias=>keys.indexOf(headerKey(alias))).find(index=>index>=0)??-1)]));
+}
+export function suggestSupplementMapping(headers, kind = 'dispatch') {
+  const fields = standardSupplementMapping(headers);
+  const layout = kind === 'dispatch' && dispatchReceiptLayout(headers);
+  if (layout) fields.quantity = layout.receipts.length === 1 ? String(layout.receipts[0]) : '-1';
+  return fields;
 }
 export function supplementMarkers(source, kind) {
-  const mapping=source.mapping??suggestSupplementMapping(supplementHeaders(source,source.headerRow));
+  const mapping=source.mapping??suggestSupplementMapping(supplementHeaders(source,source.headerRow),kind);
   const column=Number(mapping[kind==='dispatch'?'owner':'supplierNumber']);
   const start=source.sourceRows?source.sourceRows.indexOf(source.headerRow):source.headerRow-1;
   return [...new Set(source.cells.slice(start+1).map(row=>normalized(row[column])).filter(value=>value&&!['登记人','姓名','供方货号','货号','无'].includes(value)))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
@@ -111,7 +132,7 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
   const headerIndex=source.sourceRows?source.sourceRows.indexOf(Number(headerRow)):Number(headerRow)-1;
   if(headerIndex<0||headerIndex>=cells.length)throw new Error("表头行不在来源记录中。");
   const headers = cells[headerIndex] ?? [];
-  const fields = mapping ?? suggestSupplementMapping(headers);
+  const fields = mapping ?? suggestSupplementMapping(headers, kind);
   const marker = normalized(ownerMarker);
   if (supplierNumbers !== undefined && (kind !== 'deduction' || !Array.isArray(supplierNumbers))) throw new Error('多选货号须为扣款来源的完整货号数组。');
   const selectedNumbers = supplierNumbers === undefined ? null : [...new Set(supplierNumbers.map(normalized).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
@@ -120,9 +141,10 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
   if (!includeAll && !(selectedSet ? selectedSet.size : marker)) throw new Error(kind==='dispatch'?"请选择登记人或全部登记人。":"请选择供方货号或全部记录。");
   if (!includeAll && !(Number(fields[ownerField]) >= 0)) throw new Error(kind==='dispatch'?"未识别登记人列，请在高级设置中映射。":"未识别供方货号列，请在高级设置中映射。");
   if (!(Number(fields[kind === "dispatch" ? "quantity" : "amount"]) >= 0)) throw new Error(kind==='dispatch'?"未识别数量列，请在高级设置中映射。":"未识别扣款金额列，请在高级设置中映射。");
+  const receiptLayout = kind === 'dispatch' && dispatchReceiptLayout(headers);
   const completedDispatch = kind === 'dispatch' && Number(fields.store) >= 0
-    && headerKey(headers[Number(fields.date)]) === headerKey(completedDateHeader)
-    && headerKey(headers[Number(fields.quantity)]) === headerKey(skcQuantityHeader);
+    && (receiptLayout || (headerKey(headers[Number(fields.date)]) === headerKey(completedDateHeader)
+    && headerKey(headers[Number(fields.quantity)]) === headerKey(skcQuantityHeader)));
   const storeAliases = completedDispatch
     ? completedDispatchStoreAliases(cells.slice(headerIndex + 1).map(row => row[Number(fields.store)]), stores) : null;
   const rows = [], errors = [], ignored = [];
@@ -164,7 +186,8 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
       if (date&&date!==group?.date) group=null;
       // A registrant can span stores; changing stores resets product/order identity only.
       if (group&&sourceStore&&sourceStore!==group.store) group={owner:group.owner,date:group.date,sourceRow:group.sourceRow,store:sourceStore};
-      const hasOrder=normalized(get('businessId'))||(owner&&normalized(get('quantity')));
+      const receiptDetail = receiptLayout && (platformSkc || normalized(values[receiptLayout.skc]));
+      const hasOrder=normalized(get('businessId'))||(owner&&(normalized(get('quantity'))||receiptDetail));
       if(!hasOrder){group=owner?{owner,store:sourceStore,date,sourceRow,platformSkc,skcRow:sourceRow,order1688,order1688Row:sourceRow}:null;ignored.push({...position,reason:'separator'});continue;}
       if(owner){
         if(group?.owner!==owner)group=null;
@@ -200,6 +223,7 @@ export function inspectSupplementSource(source, { kind, headerRow = 1, mapping, 
     if (identifiers.some(field => typeof get(field) === "number" && (!Number.isSafeInteger(get(field)) || Math.abs(get(field)) >= 1e15))) { errors.push({ ...position, code:'identifier_unsafe', message:"源表数字标识符可能已丢失精度，请使用原始文本单号。" }); continue; }
     const matchedStore = sourceStore && (kind === 'deduction' ? suggestDeductionStore(sourceStore, stores) : suggestSupplementStore(sourceStore, stores, storeAliases));
     const targetStore = matchedStore || sourceStore || fallbackStore;
+    if (receiptLayout) position.quantityColumn = Number(fields.quantity) + 1;
     if (completedDispatch && matchedStore && !stores.includes(matchedStore)) position.sourceOnlyStore = true;
     if (completedDispatch && sourceStore && !matchedStore) position.ambiguousStore = true;
     if (kind === "deduction" && !targetStore) { errors.push({ ...position, code:'missing_store', message:"请为此工作表选择实际店铺。" }); continue; }

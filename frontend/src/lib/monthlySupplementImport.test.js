@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { readSupplementWorkbook } from "./monthlySupplementImport";
 import { inspectSupplementSource, suggestSupplementMapping } from "../domain/monthlySupplements";
 import { dispatchSourcePeriods } from "../domain/dispatchPeriods";
+import { dispatchReceiptReview } from "../domain/dispatchReceiptReview";
 it('preserves actual source coordinates for a non-A1 XLSX range',async()=>{
  const sheet={B5:{t:'s',v:'姓名'},C5:{t:'s',v:'数量'},B6:{t:'s',v:'测试人员'},C6:{t:'n',v:3},'!ref':'B5:C6'};
  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'来源');
@@ -66,6 +67,40 @@ it('reads a shared XLSX purchase merge across SKCs and leaves out-of-range blank
  expect(inspectSupplementSource(sources[1],{kind:'dispatch',includeAll:true}).rows[0].order1688).toBe('');
  const roundTrip=XLSX.read(bytes,{type:'array'});
  expect(roundTrip.Sheets['甲'].G2).toMatchObject({t:'s',v:anchor});
+});
+it('uses individual SHEIN receipts across merged purchase orders, keeping zero and skipping missing receipts', async () => {
+  const headers = ['完成日期','店铺','登记人','订单号','SKC 数量（件）','数量总计','SHEIN 发货件数',
+    'SHEIN 收货件数','SHEIN 次品件数','Ｓｈｅｉｎ 入 仓 件数','SHEIN 入库时间'];
+  const sheet = XLSX.utils.aoa_to_sheet([['导出记录'], headers,
+    ['2026-04-30','样例SH42','登记甲','P1',10,16,10,10,1,8,'2026-05-02'],
+    [null,null,null,'P2',4,null,4,4,0,0],
+    [null,null,null,'P3',2,null,2,2,0,null],
+    ['2026-04-30','样例SH43','登记甲','P4',2,2,2,2,0,'3'],
+    ['2026-05-01','样例SH42','登记甲','P5',7,7,7,7,0,7],
+    ['2026-04-30','样例SH42','登记乙','P6',9,9,9,9,0,9]]);
+  sheet['!merges'] = [0,1,2,5].map(c => ({s:{r:2,c},e:{r:4,c}}));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, '已完成采购代发');
+  const bytes = XLSX.write(book, {type:'array',bookType:'xlsx'});
+  const [source] = await readSupplementWorkbook({name:'导出.xlsx',arrayBuffer:async()=>bytes}, 'dispatch');
+  expect(source.headerRow).toBe(2);
+  source.mapping = suggestSupplementMapping(source.cells[1]);
+  expect(source.mapping).toMatchObject({date:'0',quantity:'9'});
+  const scope = dispatchSourcePeriods(source, '2026-04');
+  const parsed = inspectSupplementSource(source,{kind:'dispatch', headerRow:2, mapping:source.mapping, ownerMarker:'登记甲',
+    stores:['42店'],periodScope:{...scope,selected:new Set(['2026-04'])}});
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.rows).toMatchObject([
+    {sourceRow:3, store:'42店', quantityExact:'8', dispatchDate:'2026-04-30', quantityColumn:10},
+    {sourceRow:4, store:'42店', quantityExact:'0', dispatchDateSourceRow:3},
+    {sourceRow:6, store:'43', sourceOnlyStore:true, quantityExact:'3', quantityFromText:true}]);
+  expect(parsed.ignored).toMatchObject([{sourceRow:5,businessId:'P3',reason:'missing_quantity'},{sourceRow:8,reason:'owner_excluded'}]);
+  const review=dispatchReceiptReview(source,parsed.rows,parsed.ignored);
+  expect(review).toMatchObject({quantity:'11',count:3,changed:3,delta:'-5',missing:1,zero:1,blankDates:2});
+  expect(review.issues.map(issue=>issue.row.businessId)).toEqual(['P1','P2','P3','P4']);
+  const dated={...source,merges:[...source.merges,{s:{r:2,c:10},e:{r:3,c:10}}]};
+  expect(dispatchReceiptReview(dated,parsed.rows,parsed.ignored).blankDates).toBe(1);
+  expect(dispatchReceiptReview(source,parsed.rows.slice(2),parsed.ignored)).toMatchObject({count:1,changed:1,delta:'1',missing:1});
 });
 it('detects completed-purchase detail quantities beside order totals and splits merged and serial dates by month', async () => {
   const headers = ['数量总计', '完成日期', '店铺', '登记人', '订单号', 'SKC', 'ＳＫＣ 数量（件）', '1688订单号', '1688整单实付'];
