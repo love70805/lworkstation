@@ -141,6 +141,63 @@ it('defaults to no registrant, searches identified names and previews append/rep
  await change(field('已有来源处理'),'replace');expect(container.textContent).toContain('整月 10 → 3 件');expect(container.textContent).toContain('全部已有来源将被本次内容替换');
  expect(state.dispatch.sources).toHaveLength(1);await act(async()=>button('导入并更新本月来源').click());expect(mock.adopt).toHaveBeenCalledTimes(1);expect(mock.adopt.mock.calls[0][0].rows).toHaveLength(1);
 });
+it('shows the chosen SHEIN columns, compares only matching rows and finds zero or blank orders before adoption', async()=>{
+ const exported=source('RECEIPTS',[
+   ['完成日期','登记人','店铺','订单号','SKC 数量（件）','数量总计','SHEIN 发货件数','SHEIN 入仓件数','SHEIN 入库时间'],
+   ['8/1','甲人','示例SH42','ORDER-A',7,18,7,5,'8/2'],
+   ['8/2','甲人','示例SH42','ORDER-ZERO',3,null,3,0,''],
+   ['8/3','甲人','示例SH42','ORDER-EMPTY',8,null,8,'',''],
+   ['8/4','甲人','示例SH43','ORDER-MORE',1,1,1,2,''],
+   ['8/5','甲人','示例SH42','SAME',2,2,2,2,''],
+   ['8/6','乙人','示例SH42','OTHER',100,100,100,1,''],
+   ['9/6','甲人','示例SH42','OTHER-MONTH',200,200,200,1,'']]);
+ await mount({...base,stores:['42']});
+ await upload([exported]);
+ const notice=()=>container.querySelector('.dispatch-receipt');
+ expect(notice().textContent).toContain('数量取 H 列「SHEIN 入仓件数」，按 A 列「完成日期」筛选月份');
+ await change(field('登记人'),'甲人');
+ expect(notice().textContent).toContain('本次新增 4 行，入仓 9 件，含 1 行 0 件。1 行入仓空白');
+ expect(notice().textContent).toContain('3 行有差异，入仓合计少 4 件');
+ expect(notice().textContent).toContain('3 行入库时间为空');
+ expect(notice().textContent).not.toMatch(/OTHER|SAME/);
+ expect(container.textContent).toContain('代发金额 ¥6.30');
+ expect(container.textContent).toContain('43（2 件）');
+ const search=notice().querySelector('input[type=search]');
+ await change(search,'empty');
+ expect(notice().textContent).toContain('ORDER-EMPTY');
+ expect(notice().textContent).not.toContain('ORDER-ZERO');
+ await change(search,'3');
+ expect(notice().textContent).toContain('ORDER-ZERO');
+ expect(notice().textContent).not.toContain('ORDER-EMPTY');
+ await change(field('数量'),'4');
+ expect(notice().textContent).toContain('当前使用其他数量列');
+ expect(notice().textContent).not.toContain('行有差异');
+ expect(container.textContent).toContain('最终整月：采用 21 件');
+ await change(field('数量'),'7');
+ await act(async()=>button('导入本月来源').click());
+ const saved=mock.adopt.mock.calls[0][0];
+ expect(saved.rows.map(row=>row.quantityExact)).toEqual(['5','0','2','2']);
+ expect(saved.sources[0].mapping.quantity).toBe('7');
+ expect(saved.sources[0].ignored).toContainEqual(expect.objectContaining({businessId:'ORDER-EMPTY',reason:'missing_quantity'}));
+ expect(JSON.stringify(readSupportLog().events)).not.toMatch(/ORDER-EMPTY|ORDER-ZERO|ORDER-A/);
+});
+it('keeps ambiguous receipt headers blocked until explicitly mapped and never falls back from blanks',async()=>{
+ const sheet=source('AMBIG',[
+  ['完成日期','登记人','店铺','订单号','SKC 数量（件）','SHEIN 入库件数','SHEIN 入仓件数'],
+  ['8/2','甲人','甲','P1',40,'',2]]);
+ await mount();
+ await upload([sheet]);
+ await change(field('登记人'),'甲人');
+ expect(disabledReason()).toContain('未识别数量列');
+ expect(container.textContent).toContain('多个 SHEIN 入仓件数列');
+ await change(field('数量'),'5');
+ expect(disabledReason()).toContain('没有有效记录');
+ expect(container.textContent).toContain('入仓空白，已跳过');
+ expect(mock.preview).not.toHaveBeenCalled();
+ await change(field('数量'),'6');
+ expect(container.textContent).toContain('最终整月：采用 2 件');
+ expect(button('导入本月来源').disabled).toBe(false);
+});
 it('enriches adopted rows from the same immutable file without adding the quantities again', async () => {
  const csv=source('SAME',[['日期','登记人','店铺','SKC','订单号','数量'],['8月6日','甲人','甲','STYLE','A',3]]);
  const prior={kind:'dispatch',fileHash:'SAME',sourceSheet:'CSV',sourceRow:2,ownerMarker:'甲人',platformSkc:'STYLE',businessId:'A',store:'甲',quantityExact:'3'};

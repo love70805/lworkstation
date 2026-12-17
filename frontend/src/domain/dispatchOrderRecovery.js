@@ -1,5 +1,5 @@
 import { dispatchOrderNumberForExport } from './dispatchOrderNumber';
-import { suggestSupplementMapping, supplementHeaders } from './monthlySupplements';
+import { standardSupplementMapping, supplementHeaders } from './monthlySupplements';
 import { exact } from './profitReports';
 import { decimalSource } from './salesAnalytics';
 
@@ -13,11 +13,12 @@ export function recoverDispatchOrdersFromSources(frozenRows, sources) {
     const source = matchedSources.find(item => item.fileHash === row.fileHash && item.sheetName === row.sourceSheet);
     if (!source) return { ...row };
     const index = source.sourceRows ? source.sourceRows.indexOf(row.sourceRow) : row.sourceRow - 1;
-    const values = source.cells[index], mapping = suggestSupplementMapping(supplementHeaders(source,source.headerRow));
+    const values = source.cells[index], mapping = standardSupplementMapping(supplementHeaders(source,source.headerRow));
+    if (row.quantityColumn != null) mapping.quantity = row.quantityColumn - 1;
     if (!values || Number(mapping.order1688) < 0) throw new Error(`${source.fileName} / ${source.sheetName}：未识别 1688 单号列，请核对原表表头。`);
     const get = field => {
       const column = Number(mapping[field]), value = values[column];
-      if (String(value ?? '').trim() || column < 0 || source.sourceFormat === 'csv') return value;
+      if (String(value ?? '').trim() || column < 0 || source.sourceFormat === 'csv' || (field === 'quantity' && row.quantityColumn != null)) return value;
       const merge = source.merges?.find(range => range.s.c === column && range.e.c === column && range.s.r < index && range.e.r >= index);
       return merge ? source.cells[merge.s.r]?.[column] : value;
     };

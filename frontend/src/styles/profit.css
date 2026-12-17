@@ -157,6 +157,11 @@
 .report-source-notice p + p, .report-source-notice details { margin-top:8px; }
 .report-source-notice summary { cursor:pointer; }
 .report-source-notice summary:focus-visible { outline:2px solid var(--primary); outline-offset:3px; }
+.dispatch-receipt { border-inline-start:3px solid var(--primary); border-radius:6px; font-variant-numeric:tabular-nums; }
+.dispatch-receipt summary { color:var(--primary); }
+.dispatch-receipt [role="alert"] { color:var(--warning); }
+.dispatch-receipt-rows { max-height:240px; overflow:auto; }
+.dispatch-receipt-rows p { font-size:var(--text-sm); }
 .report-preview-rows { overflow-x:auto; }
 .report-preview-rows td, .report-preview-rows th { padding:8px; white-space:nowrap; }
 .report-import .report-selection label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }

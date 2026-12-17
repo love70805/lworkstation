@@ -2,6 +2,7 @@ import { parseSalesAddedDate } from './salesAnalytics';
 
 export const UNKNOWN_DISPATCH_MONTH = '未识别月份';
 const text = value => String(value ?? '').normalize('NFKC').trim();
+export const isReceiptDateHeader = value => /^shein入[仓库](?:时间|日期)$/i.test(text(value).replace(/\s/g, ''));
 
 function namedMonth(name, year) {
   const value = text(name);
@@ -37,7 +38,9 @@ export function dispatchSourcePeriods(source, ledgerPeriod) {
   const start = source.sourceRows ? source.sourceRows.indexOf(Number(source.headerRow)) : source.headerRow - 1;
   if (start < 0 || start >= source.cells.length) return { rows: [], periods: [], dates: [] };
   const { date, owner, quantity, businessId } = source.mapping;
-  const monthColumn = /月份|年月/.test(text(source.cells[start]?.[Number(date)]));
+  const dateHeader = text(source.cells[start]?.[Number(date)]);
+  const monthColumn = /月份|年月/.test(dateHeader);
+  const receiptDate = isReceiptDateHeader(dateHeader);
   const mergedDates = new Map();
   for (const range of source.merges ?? []) {
     if (range.s.c !== Number(date) || range.e.c !== Number(date)) continue;
@@ -59,7 +62,9 @@ export function dispatchSourcePeriods(source, ledgerPeriod) {
     const ownerValue = text(cells[Number(owner)]);
     const continuation = !ownerValue || ownerValue === previousOwner;
     const parsed = dateValue ? rowDate(dateValue, dateYear, source.date1904, monthColumn) : null;
-    const period = parsed ? parsed.month : (continuation ? previous : null) ?? fallback;
+    // A blank platform timestamp is a pending order, even after another order
+    // for this same registrant. An explicit Excel merge is handled above.
+    const period = parsed ? parsed.month : receiptDate ? UNKNOWN_DISPATCH_MONTH : (continuation ? previous : null) ?? fallback;
     if (parsed) {
       const startRow = mergedDates.get(index)?.start ?? index;
       dateBlock = parsed.date ? { date: parsed.date, sourceRow: source.sourceRows?.[startRow] ?? startRow + 1 } : null;

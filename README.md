@@ -2,7 +2,7 @@
 
 面向运营人员的 Windows 中文桌面软件。用同一份月度账本汇总多家店铺的销售，核对 ERP 采购成本、仓储、代发和扣款，导出可追溯的 Excel 利润表。业务数据保存在本机。
 
-**[下载 Windows x64 稳定版](https://github.com/love70805/lworkstation/releases/latest)** · **[2.7.2 使用指南](docs/USER_GUIDE.md)** · [版本记录](docs/RELEASE_STATUS.md) · [开发指南](docs/DEVELOPMENT_WORKSPACE.md)
+**[下载 Windows x64 稳定版](https://github.com/love70805/lworkstation/releases/latest)** · **[2.7.3 使用指南](docs/USER_GUIDE.md)** · [版本记录](docs/RELEASE_STATUS.md) · [开发指南](docs/DEVELOPMENT_WORKSPACE.md)
 
 首次使用请下载发布页中以 `.exe` 结尾的安装包。已经安装稳定版的用户可点窗口左上角的版本号，选择「检查更新」。[换机或从独立 Beta 转入稳定版](docs/USER_GUIDE.md#备份与换机)前，请先导出本机备份。
 
@@ -21,7 +21,7 @@
 
 商品资料可以稍后补齐。导入时，身份明确的新 SKU 自动建立预存草稿。销售台账提供收入，正式核算使用账本实际采用的单件成本。1688 报价仅供选品参考。
 
-## 2.7.2 常用入口
+## 2.7.3 常用入口
 
 - **[月末对账](docs/USER_GUIDE.md#代发代采与扣款)**　从首页「待处理账本」进入待处理月份，或在「当前待办」直接补录未登记店铺。导出前可查看整月店铺数、报告金额和未计入的扣款。
 - **[工作区首页](docs/USER_GUIDE.md#首页趋势与店铺对账)**　切换总览月份，点销售额或利润进入对应账本或利润明细。点「商品利润率」上下对照利润率折线与商品利润柱图。点「最高」或「最低」定位日期，查看与前一日和上月同日的差值。

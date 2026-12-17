@@ -7,6 +7,8 @@ import { readMonthlyReportState, previewMonthlySupplement, adoptMonthlySupplemen
 import { inspectSupplementSource, suggestSupplementMapping, supplementFields, supplementHeaders, supplementMarkers, suggestSupplementStore, suggestDeductionStore, supplementRowIdentity, supplementRowLabel, normalizeSupplementCandidate, legacyUnassignedDispatchRows } from "../domain/monthlySupplements";
 import { readSupplementWorkbook } from "../lib/monthlySupplementImport";
 import { dispatchSourcePeriods } from '../domain/dispatchPeriods';
+import { dispatchReceiptReview } from '../domain/dispatchReceiptReview';
+import DispatchReceiptNotice from '../components/DispatchReceiptNotice';
 import { downloadReportFile } from "../lib/profitReportWorkbook";
 import { Exact, displayMoney, exactSum } from "../domain/profitReports";
 import ReportHistoryDialog from "./ReportHistoryDialog";
@@ -32,7 +34,7 @@ function sourceSelected(source,kind,selection) {
 }
 function buildSupplementDraft({state,kind,current,mode,sources,selection,retaining,amounts,zeroStores,reviewed,excludedRows,periodIndex,selectedPeriods}) {
   const input={kind,ledgerId:state.ledger.id,workspaceId:state.ledger.workspaceId,period:state.ledger.period,mode,rows:[],sources:[],reviewedCrossFileConflicts:reviewed};
-  const stats={addedRows:[],retainedCount:0,dated:0,skipped:0,duplicates:0,sourceCount:0,unassigned:[],unmappedSources:[]};
+  const stats={addedRows:[],retainedCount:0,dated:0,skipped:0,duplicates:0,sourceCount:0,unassigned:[],unmappedSources:[],receipts:new Map()};
   try {
     if (mode === 'missing') {
       if (!current?.id || kind !== 'deduction') return { ready:false, stats, error:'扣款来源已变化，请重新打开。' };
@@ -94,7 +96,7 @@ function buildSupplementDraft({state,kind,current,mode,sources,selection,retaini
           }
           throw new Error(`${source.fileName} / ${source.sheetName}：${parsed.errors.length} 条异常，${parsed.errors.slice(0,10).map(supplementRowLabel).join('；')}${parsed.errors.length>10?'等':''}。${parsed.errors[0].message}`);
         }
-        const removed=[];
+        const removed=[], firstAdded=stats.addedRows.length;
         for(const row of parsed.rows) {
           const key=supplementRowIdentity(row);
           if(excludedRows.includes(key)){removed.push({sourceRow:row.sourceRow,recordRow:row.recordRow,businessId:row.businessId});continue;}
@@ -109,7 +111,8 @@ function buildSupplementDraft({state,kind,current,mode,sources,selection,retaini
           }
           seen.add(key);input.rows.push(row);stats.addedRows.push(row);
         }
-        if(removed.length||stats.addedRows.some(row=>row.fileHash===source.fileHash&&row.sourceSheet===source.sheetName)||parsed.ignored.some(row=>['missing_quantity','unassigned_owner'].includes(row.reason)))input.sources.push({...parsed.source,excludedRows:removed});
+        if (kind==='dispatch') stats.receipts.set(source, dispatchReceiptReview(source,stats.addedRows.slice(firstAdded),parsed.ignored));
+        if(removed.length||stats.addedRows.length>firstAdded||parsed.ignored.some(row=>['missing_quantity','unassigned_owner'].includes(row.reason)))input.sources.push({...parsed.source,excludedRows:removed});
       }
       if(stats.unmappedSources.length)return {ready:false,error:'涉及来源仍有未映射实际店铺，请先完成店铺选择。',stats};
       if(kind==='deduction')for(const store of zeroStores){
@@ -201,7 +204,7 @@ export function SupplementEditor({ state, kind, onClose, fillMissing = false }) 
         catch (error) { failedFile??=file.name; throw error; }
       }))).flat();
       const keys=new Set(sources.map(item=>`${item.fileHash}/${item.sheetName}`));
-      const added=loaded.filter(source=>{const key=`${source.fileHash}/${source.sheetName}`;if(keys.has(key))return false;keys.add(key);return true;}).map(source=>({...source,headerRow:source.headerRow??1,mapping:suggestSupplementMapping(supplementHeaders(source,source.headerRow??1)),store:(kind==='deduction'?suggestDeductionStore:suggestSupplementStore)(source.sheetName,state.stores)}));
+      const added=loaded.filter(source=>{const key=`${source.fileHash}/${source.sheetName}`;if(keys.has(key))return false;keys.add(key);return true;}).map(source=>({...source,headerRow:source.headerRow??1,mapping:suggestSupplementMapping(supplementHeaders(source,source.headerRow??1),kind),store:(kind==='deduction'?suggestDeductionStore:suggestSupplementStore)(source.sheetName,state.stores)}));
       if(added.length){
         if (dispatch) added.slice(0,12).forEach((source,index)=>recordSupport('dispatch_loaded',
           {caseId,sourceCount:sources.length+added.length,...sourceDetails(source,sources.length+index)}));
@@ -300,7 +303,8 @@ export function SupplementEditor({ state, kind, onClose, fillMissing = false }) 
         return <div className="report-source" key={`${source.fileHash}/${source.sheetName}`}><div className="report-source-heading"><strong>{source.fileName} / {source.sheetName}</strong><Button disabled={busy} onClick={()=>{invalidate('sources');setSources(items=>items.filter((_,i)=>i!==index));}}>移除此来源</Button></div>
           <p>{source.cells.length} 条表格记录 · {missing.length?`未识别${missing.map(field=>fieldLabels[field]).join('、')}列，请展开高级设置修复。`:`已识别${kind==='dispatch'?'登记人、数量':'供方货号、金额'}${kind==='deduction'?`（${supplementHeaders(source,source.headerRow)[Number(source.mapping.amount)]}）`:''}`}</p>
           {<><label>店铺号（源记录为空时采用）<select aria-label={`${source.sheetName} 实际店铺`} ref={node=>{if(node)storeInputs.current.set(index,node);else storeInputs.current.delete(index);}} disabled={busy} value={source.store} onChange={event=>patch(index,{store:event.target.value})}><option value="">请选择实际店铺</option>{state.stores.map(store=><option key={store}>{store}</option>)}</select></label>{kind==='deduction'&&source.store&&suggestDeductionStore(source.sheetName,state.stores)===source.store?<p className="report-store-match">已识别工作表 {source.sheetName} 对应 {source.store}，可在上方修改。</p>:null}</>}
-          <details><summary>高级设置 · 表头与字段映射</summary><label>表头行（{source.sourceFormat==='csv'?'CSV 物理行':'工作表行'}）<input disabled={busy} type="number" min="1" max={source.sourceRows?.at(-1)??source.cells.length} value={source.headerRow} onChange={event=>patch(index,{headerRow:Number(event.target.value),mapping:suggestSupplementMapping(supplementHeaders(source,Number(event.target.value)))})}/></label>
+          {dispatch && <DispatchReceiptNotice source={source} review={draft.stats.receipts.get(source)} />}
+          <details><summary>高级设置 · 表头与字段映射</summary><label>表头行（{source.sourceFormat==='csv'?'CSV 物理行':'工作表行'}）<input disabled={busy} type="number" min="1" max={source.sourceRows?.at(-1)??source.cells.length} value={source.headerRow} onChange={event=>patch(index,{headerRow:Number(event.target.value),mapping:suggestSupplementMapping(supplementHeaders(source,Number(event.target.value)),kind)})}/></label>
             <div className="report-mapping">{Object.keys(supplementFields).filter(field=>kind==='dispatch'?field!=='amount':field!=='quantity').map(field=><label key={field}>{fieldLabels[field]}<select disabled={busy} value={source.mapping[field]} onChange={event=>patch(index,{mapping:{...source.mapping,[field]:event.target.value}})}><option value="-1">未映射</option>{supplementHeaders(source,source.headerRow).map((header,column)=><option key={column} value={column}>{column+1} · {String(header)}</option>)}</select></label>)}</div>
           </details>
         </div>;
